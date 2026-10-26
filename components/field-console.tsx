@@ -1,12 +1,29 @@
 "use client";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
-import { CHECKLIST, clearRecord, createDefaultRecord, EvidenceItem, EvidenceKind, FieldRecord, loadRecord, saveRecord, validateForSubmission } from "@/lib/field-state";
+import Link from "next/link";
+import { CHECKLIST, clearRecord, createDefaultRecord, EvidenceItem, EvidenceKind, FieldRecord, loadRecord, restoreEvidenceAt, saveRecord, validateForSubmission } from "@/lib/field-state";
+import DemoWorkspace from "@/components/demo-workspace";
 
-type View = "field" | "review" | "closeout";
+type View = "workspace" | "field" | "review" | "messages" | "closeout";
 type SaveState = "loading" | "saving" | "saved" | "unavailable";
 const evidenceKinds: { id: EvidenceKind; label: string }[] = [
   { id: "coverage", label: "Coverage view" }, { id: "device", label: "Installed device" }, { id: "verification", label: "VMS verification" },
 ];
+const FIELD_STEPS = ["Assignment", "Install checks", "Site evidence", "Field notes", "Review & send"];
+const FIELD_STEP_COPY: [string, string][] = [
+  ["Confirm the site and scope.", "Review the work order and approved coverage reference before you begin."],
+  ["Verify the installation in the field.", "Work through each required check. Your progress saves on this device as you go."],
+  ["Show what was installed.", "Add the coverage and device photos the project manager needs to review."],
+  ["Leave the next team a clear note.", "Record the site details that matter for support, operations and closeout."],
+  ["Review the record before handoff.", "Check every item below, then send the installation record to project management."],
+];
+const FIELD_REVIEW_COPY: Record<FieldRecord["phase"], [string, string]> = {
+  work: FIELD_STEP_COPY[4],
+  submitted: ["Waiting on project review.", "Your installation record is locked while the project manager reviews it."],
+  "changes-requested": ["Review the requested correction.", "Address the project manager’s note, update the field record and send it back."],
+  approved: ["Your installation is approved.", "The project manager has cleared this record for closeout."],
+  closed: ["This field record is closed out.", "The approved snapshot and generated closeout are ready to view."],
+};
 const phaseLabels: Record<FieldRecord["phase"], string> = { work: "In progress", submitted: "Ready for review", "changes-requested": "Needs correction", approved: "Approved", closed: "Closed out" };
 
 function dateLabel(value: string | null) {
@@ -15,7 +32,9 @@ function dateLabel(value: string | null) {
 }
 
 export default function FieldConsole() {
-  const [view, setView] = useState<View>("field");
+  const [view, setView] = useState<View>("workspace");
+  const [demoResetKey, setDemoResetKey] = useState(0);
+  const [fieldStep, setFieldStep] = useState(0);
   const [record, setRecord] = useState<FieldRecord>(() => createDefaultRecord());
   const [ready, setReady] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("loading");
@@ -23,13 +42,17 @@ export default function FieldConsole() {
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [correctionDraft, setCorrectionDraft] = useState("");
   const [notice, setNotice] = useState("");
+  const [removedPhoto, setRemovedPhoto] = useState<{ item: EvidenceItem; index: number } | null>(null);
   const [online, setOnline] = useState(true);
 
   useEffect(() => {
     let active = true;
     loadRecord().then((saved) => {
       if (!active) return;
-      setRecord(saved ?? createDefaultRecord()); setReady(true); setSaveState("saved");
+      const restored = saved ?? createDefaultRecord();
+      setRecord(restored);
+      setFieldStep(restored.phase === "changes-requested" ? 3 : ["submitted", "approved", "closed"].includes(restored.phase) ? 4 : 0);
+      setReady(true); setSaveState("saved");
     }).catch(() => {
       if (!active) return;
       setReady(true); setSaveState("unavailable");
@@ -45,9 +68,9 @@ export default function FieldConsole() {
   }, [record, ready]);
 
   useEffect(() => {
-    const urls = Object.fromEntries(record.evidence.map((item) => [item.id, URL.createObjectURL(item.blob)]));
+    const urls = Object.fromEntries(record.evidence.map((item) => [item.id, item.imageUrl ?? (item.blob ? URL.createObjectURL(item.blob) : "")]));
     setPreviews(urls);
-    return () => Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+    return () => record.evidence.forEach((item) => { if (item.blob && !item.imageUrl) URL.revokeObjectURL(urls[item.id]); });
   }, [record.evidence]);
 
   useEffect(() => {
@@ -59,12 +82,28 @@ export default function FieldConsole() {
   const canEdit = record.phase === "work" || record.phase === "changes-requested";
   const completion = Math.round(record.checked.length / CHECKLIST.length * 100);
   const missing = useMemo(() => validateForSubmission(record), [record]);
+  const fieldPageCopy = fieldStep === 4 ? FIELD_REVIEW_COPY[record.phase] : FIELD_STEP_COPY[fieldStep];
+  const readinessTitle = record.phase === "closed" ? "Closeout package generated." : record.phase === "approved" ? "Approved for closeout." : record.phase === "submitted" ? "Awaiting project manager review." : record.phase === "changes-requested" ? "Correction requested." : missing.length ? `${missing.length} item${missing.length === 1 ? "" : "s"} to complete` : "Your field record is ready.";
+  const readinessDescription = record.phase === "closed" ? "The approved field record is locked and ready to export." : record.phase === "approved" ? "The review is complete. Open Closeout to generate the final package." : record.phase === "submitted" ? "The field record and its evidence are with the project manager." : record.phase === "changes-requested" ? "Resolve the requested change before sending the record again." : missing.length ? "Resolve the items below before sending this record for review." : "Your checks, photos and field note will be sent together.";
   const coverageCount = record.evidence.filter((item) => item.kind === "coverage").length;
   const deviceCount = record.evidence.filter((item) => item.kind === "device").length;
   const saveLabel = saveState === "loading" ? "Opening local draft" : saveState === "saving" ? "Saving on this device" : saveState === "saved" ? "Draft saved on this device" : "Local storage unavailable";
 
   function updateRecord(change: (previous: FieldRecord) => FieldRecord) {
-    setRecord((previous) => change(previous)); setNotice("");
+    setRecord((previous) => change(previous)); setNotice(""); setRemovedPhoto(null);
+  }
+  function removePhoto(id: string) {
+    const index = record.evidence.findIndex((photo) => photo.id === id);
+    if (index < 0) return;
+    const item = record.evidence[index];
+    updateRecord((previous) => ({ ...previous, evidence: previous.evidence.filter((photo) => photo.id !== id) }));
+    setRemovedPhoto({ item, index });
+  }
+  function undoRemovePhoto() {
+    if (!removedPhoto || !canEdit) return;
+    const { item, index } = removedPhoto;
+    updateRecord((previous) => ({ ...previous, evidence: restoreEvidenceAt(previous.evidence, item, index) }));
+    setNotice("Photo restored to this local draft.");
   }
   function toggleCheck(id: string) {
     updateRecord((previous) => {
@@ -80,7 +119,7 @@ export default function FieldConsole() {
     const remaining = Math.max(0, 8 - record.evidence.length);
     const accepted: EvidenceItem[] = [];
     const rejected: string[] = [];
-    let totalBytes = record.evidence.reduce((total, item) => total + item.blob.size, 0);
+    let totalBytes = record.evidence.reduce((total, item) => total + (item.sizeBytes ?? item.blob?.size ?? 0), 0);
     for (const file of files) {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) rejected.push(file.name + " is not a JPEG, PNG or WebP image");
       else if (file.size > 12 * 1024 * 1024) rejected.push(file.name + " exceeds the 12 MB limit");
@@ -98,13 +137,14 @@ export default function FieldConsole() {
     if (rejected.length) setNotice("Some photos were skipped: " + rejected.join("; ") + ".");
   }
   async function persistAction(next: FieldRecord, message: string) {
-    setRecord(next); setNotice(message);
+    setRecord(next); setNotice(message); setRemovedPhoto(null);
     try { await saveRecord(next); setSaveState("saved"); } catch { setSaveState("unavailable"); }
   }
   async function submitForReview() {
     const missingRequirements = validateForSubmission(record);
     if (missingRequirements.length) {
       const last = missingRequirements.pop();
+      setFieldStep(record.checked.length !== CHECKLIST.length ? 1 : !coverageCount || !deviceCount ? 2 : !record.note.trim() ? 3 : 4);
       setNotice("Before you submit, " + missingRequirements.join(", ") + (missingRequirements.length ? " and " : "") + last + ".");
       return;
     }
@@ -124,9 +164,9 @@ export default function FieldConsole() {
     await persistAction({ ...record, phase: "closed", closedAt: new Date().toISOString() }, "Closeout package generated from the reviewed field record.");
   }
   async function resetRecord() {
-    if (!window.confirm("Clear this local demo record and its uploaded photos from this browser?")) return;
+    if (!window.confirm("Reset the local demo record, jobs and messages on this device? This removes its saved photos too.")) return;
     try {
-      await clearRecord(); setRecord(createDefaultRecord()); setView("field"); setNotice("Local demo record cleared."); setSaveState("saved");
+      await clearRecord(); setRecord(createDefaultRecord()); setRemovedPhoto(null); setView("workspace"); setFieldStep(0); setDemoResetKey((current) => current + 1); setNotice("Local demo reset."); setSaveState("saved");
     } catch { setNotice("The local record could not be cleared. Please try again."); }
   }
 
@@ -135,28 +175,32 @@ export default function FieldConsole() {
       <a className="brand" href="#work" onClick={() => setView("field")} aria-label="GTS Field home"><img className="brand-logo" src="/brand/gts-field-wordmark.png" alt="" width="493" height="105" /></a>
       <div className="rail-label">WORKSPACE</div>
       <nav className="rail-nav" aria-label="Workspace">
-        <NavButton active={view === "field"} number="01" label="Field work" onClick={() => setView("field")} />
-        <NavButton active={view === "review"} number="02" label="PM review" onClick={() => setView("review")} badge={record.phase === "submitted" ? "1" : undefined} />
-        <NavButton active={view === "closeout"} number="03" label="Closeout" onClick={() => setView("closeout")} />
+        <NavButton active={view === "workspace"} number="01" label="Work orders" onClick={() => setView("workspace")} />
+        <NavButton active={view === "field"} number="02" label="Field work" onClick={() => setView("field")} />
+        <NavButton active={view === "review"} number="03" label="PM review" onClick={() => setView("review")} badge={record.phase === "submitted" ? "1" : undefined} />
+        <NavButton active={view === "messages"} number="04" label="Messages" onClick={() => setView("messages")} />
+        <NavButton active={view === "closeout"} number="05" label="Closeout" onClick={() => setView("closeout")} />
       </nav>
       <div className="rail-job"><div className="rail-label">ACTIVE WORK ORDER</div><strong>DEMO-1048</strong><span>Public safety · Video</span><div className="rail-progress"><span style={{ width: completion + "%" }} /></div><small>{completion}% of installation checks</small></div>
       <div className="rail-bottom"><span className="demo-lock">◎ SYNTHETIC DEMO</span><p>Design · Install<br />Document · Support</p></div>
     </aside>
     <div className="main-shell">
-      <header className="topbar"><div className="crumb"><span>FIELD OPERATIONS</span><b>/</b><strong>{view === "field" ? "INSTALLATION" : view === "review" ? "PROJECT REVIEW" : "CLOSEOUT"}</strong></div>
-        <div className="topbar-right"><span className={"save-indicator " + (saveState === "unavailable" ? "is-error" : "")}><i />{saveLabel}</span><span className="connection" title={online ? "Browser is online" : "Offline — changes stay on this device"}><i />{online ? "ONLINE" : "OFFLINE"}</span><span className="role-chip"><span className="role-avatar">FT</span><span>Field technician</span><b>DEMO</b></span></div>
+      <header className="topbar"><div className="crumb"><span>FIELD OPERATIONS</span><b>/</b><strong>{view === "workspace" ? "WORKSPACE" : view === "field" ? "INSTALLATION" : view === "review" ? "PROJECT REVIEW" : view === "messages" ? "TEAM MESSAGES" : "CLOSEOUT"}</strong></div>
+        <div className="topbar-right"><span className={"save-indicator " + (saveState === "unavailable" ? "is-error" : "")}><i />{saveLabel}</span><span className="connection" title={online ? "Local demo; no server sync" : "Offline — changes stay on this device"}><i />{online ? "LOCAL" : "OFFLINE"}</span><button className="reset-demo-action" type="button" onClick={resetRecord} disabled={!ready}>Reset demo</button><span className="role-chip"><span className="role-avatar">FT</span><span>Field technician</span><b>DEMO</b></span></div>
       </header>
-      <div className="mobile-brand"><a className="brand" href="#work" onClick={() => setView("field")} aria-label="GTS Field home"><img className="brand-logo" src="/brand/gts-field-wordmark.png" alt="" width="493" height="105" /></a><span className="mobile-demo">LOCAL DEMO</span></div>
-      <nav className="mobile-nav" aria-label="Workflow stages"><NavButton active={view === "field"} number="01" label="Field" onClick={() => setView("field")} /><NavButton active={view === "review"} number="02" label="Review" onClick={() => setView("review")} badge={record.phase === "submitted" ? "1" : undefined} /><NavButton active={view === "closeout"} number="03" label="Closeout" onClick={() => setView("closeout")} /></nav>
+      <div className="mobile-brand"><button className="mobile-demo" type="button" onClick={resetRecord} disabled={!ready}>Reset demo</button><a className="mobile-home" href="#work" onClick={() => setView("field")} aria-label="GTS Field home"><span className="mobile-mark"><BrandMark /></span></a><span className={"mobile-presence" + (!online ? " is-offline" : "")}><i />{online ? "LOCAL" : "OFFLINE"}</span></div>
+      <nav className="mobile-nav" aria-label="Workspace sections"><NavButton active={view === "workspace"} number="01" label="Jobs" onClick={() => setView("workspace")} /><NavButton active={view === "field"} number="02" label="Field" onClick={() => setView("field")} /><NavButton active={view === "review"} number="03" label="Review" onClick={() => setView("review")} badge={record.phase === "submitted" ? "1" : undefined} /><NavButton active={view === "messages"} number="04" label="Messages" onClick={() => setView("messages")} /><NavButton active={view === "closeout"} number="05" label="Closeout" onClick={() => setView("closeout")} /></nav>
       <main className="page-content">
         {!ready && <div className="loading-strip" role="status">Opening this device’s saved work record…</div>}
-        <div className="demo-notice"><span className="demo-symbol">i</span><p><strong>Local demo · synthetic project record</strong><span>No sign-in, server sync or live GTS/customer data is connected. Draft text and photos stay in this browser.</span></p><span className="demo-pill">NOT PRODUCTION</span></div>
+        <div className="demo-notice"><span className="demo-symbol">i</span><p><strong>Local demo · synthetic project record</strong><span>No sign-in, server sync or live GTS/customer data is connected. Draft text and photos stay in this browser.</span>{/* Temporary sales entry point; remove this link when the buyer converts. */}<Link className="temporary-walkthrough-link" href="/demo/walkthrough">Watch the workflow <span aria-hidden="true">↗</span></Link></p><span className="demo-pill">NOT PRODUCTION</span></div>
+        <div className="demo-workspace-shell" hidden={view !== "workspace" && view !== "messages"}><DemoWorkspace key={demoResetKey} screen={view === "messages" ? "messages" : "work"} record={record} onOpenField={() => setView("field")} onOpenReview={() => setView("review")} onOpenCloseout={() => setView("closeout")} /></div>
         {view === "field" && <>
-          <PageHeading eyebrow="SURVEILLANCE INSTALLATION / DEMO-1048" title="A clean install is a documented install." description="Complete the field checks, capture the evidence and leave a record the next person can trust." phase={record.phase} />
+          <PageHeading eyebrow={`SURVEILLANCE INSTALLATION / STEP ${String(fieldStep + 1).padStart(2, "0")} OF 05`} title={fieldPageCopy[0]} description={fieldPageCopy[1]} phase={record.phase} />
           {record.phase === "changes-requested" && <div className="correction-callout"><span className="correction-mark">↳</span><div><strong>Returned by Maya Chen · Project manager</strong><p>{record.managerNote}</p></div><span className="callout-tag">ACTION REQUIRED</span></div>}
-          {(record.phase === "approved" || record.phase === "closed") && <div className="approved-callout"><span>✓</span><p><strong>{record.phase === "closed" ? "Closeout package generated." : "Project manager approved this installation."}</strong> {record.phase === "closed" ? "This record is complete on this device." : "Continue to closeout when ready."}</p><button onClick={() => setView("closeout")}>{record.phase === "closed" ? "View package" : "Open closeout"} <b>↗</b></button></div>}
-          <div className="stage-strip"><div className="stage-current"><span>FIELD RECORD</span><strong>Installation & commissioning</strong></div><div className="stage-next"><span>HANDOFF</span><strong>Project manager review</strong></div><div className="stage-end"><span>DELIVERY</span><strong>Closeout package</strong></div><div className="stage-progress"><span style={{ width: record.phase === "closed" ? "100%" : record.phase === "approved" ? "80%" : record.phase === "submitted" ? "58%" : completion * .58 + "%" }} /></div></div>
-          <div className="work-grid">
+          <nav className="field-stepper" aria-label="Installation steps">{FIELD_STEPS.map((label, index) => <button type="button" key={label} className={fieldStep === index ? "is-current" : fieldStep > index ? "is-complete" : ""} onClick={() => index < fieldStep && setFieldStep(index)} aria-current={fieldStep === index ? "step" : undefined} disabled={index > fieldStep}><span>{fieldStep > index ? "✓" : String(index + 1).padStart(2, "0")}</span><strong>{label}</strong></button>)}</nav>
+          <div className="field-context"><span>ACTIVE WORK ORDER</span><strong>DEMO-1048 · Public Safety Annex</strong><span>Cedar Grove, Georgia</span></div>
+          {fieldStep === 4 && <section className="field-review-summary" aria-labelledby="field-review-title"><div><span className="section-label">SUBMISSION READINESS</span><h2 id="field-review-title">{readinessTitle}</h2><p>{readinessDescription}</p></div><div className="field-review-items"><div><span>INSTALLATION CHECKS</span><strong>{record.checked.length} / {CHECKLIST.length} verified</strong></div><div><span>COVERAGE PHOTO</span><strong>{coverageCount ? `${coverageCount} added` : "Required"}</strong></div><div><span>DEVICE PHOTO</span><strong>{deviceCount ? `${deviceCount} added` : "Required"}</strong></div><div><span>FIELD NOTE</span><strong>{record.note.trim() ? "Added" : "Required"}</strong></div></div>{missing.length > 0 && <ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul>}</section>}
+          <div className="work-grid" data-field-step={fieldStep}>
             <div className="work-main">
               <section className="panel checklist-panel"><PanelHeading index="01" label="INSTALLATION CHECKLIST" title="Verify it in the field." aside={<span className="count-label">{record.checked.length} <i>/</i> {CHECKLIST.length} COMPLETE</span>} />
                 <div className="checklist">{CHECKLIST.map((item, index) => {
@@ -172,13 +216,13 @@ export default function FieldConsole() {
                 <div className="evidence-requirements"><Requirement met={coverageCount > 0} label="Coverage view" count={coverageCount} /><Requirement met={deviceCount > 0} label="Installed device" count={deviceCount} /></div>
                 {record.evidence.length > 0 && <div className="evidence-grid">{record.evidence.map((item) => <article className="evidence-item" key={item.id}>
                   <div className="evidence-image">{previews[item.id] ? <img src={previews[item.id]} alt={item.caption || item.name} /> : <span>Loading photo…</span>}<span className="evidence-type">{evidenceKinds.find((kind) => kind.id === item.kind)?.label}</span>
-                    {canEdit && <button className="remove-photo" onClick={() => updateRecord((previous) => ({ ...previous, evidence: previous.evidence.filter((photo) => photo.id !== item.id) }))} aria-label={"Remove " + item.name}>×</button>}</div>
+                    {canEdit && <button className="remove-photo" type="button" onClick={() => removePhoto(item.id)} aria-label={"Remove " + item.name} title={"Remove " + item.name}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" /></svg></button>}</div>
                   <label className="caption-field"><span>PHOTO NOTE</span><input value={item.caption} onChange={(event) => updateRecord((previous) => ({ ...previous, evidence: previous.evidence.map((photo) => photo.id === item.id ? { ...photo, caption: event.target.value } : photo) }))} disabled={!canEdit} placeholder="Add context for the reviewer" /></label>
-                  <div className="evidence-meta"><span>{item.name}</span><span>{Math.max(1, Math.round(item.blob.size / 1024))} KB</span></div>
+                  <div className="evidence-meta"><span>{item.name}</span><span>{Math.max(1, Math.round((item.sizeBytes ?? item.blob?.size ?? 0) / 1024))} KB</span></div>
                 </article>)}</div>}
                 {canEdit ? <div className="upload-row"><label className="select-wrap"><span>PHOTO TYPE</span><select value={evidenceKind} onChange={(event) => setEvidenceKind(event.target.value as EvidenceKind)}><option value="coverage">Coverage view</option><option value="device">Installed device</option><option value="verification">VMS verification</option></select></label>
                   <label className="upload-button"><input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={addPhotos} disabled={record.evidence.length >= 8} /><span aria-hidden="true">＋</span><span>Add field photos</span><small>JPEG · PNG · WEBP / 12 MB EACH · 40 MB TOTAL</small></label></div> : <div className="locked-message">Evidence is locked after submission.</div>}
-                {notice && <p className="inline-notice" role="status">{notice}</p>}
+                {canEdit && removedPhoto ? <p className="inline-notice" role="status">Photo removed from this local draft.<button className="undo-action" type="button" onClick={undoRemovePhoto}>Undo</button></p> : notice && <p className="inline-notice" role="status">{notice}</p>}
               </section>
               <section className="panel notes-panel"><PanelHeading index="03" label="FIELD NOTES" title="Leave a useful trail." aside={<span className="optional-tag">REQUIRED FOR SUBMISSION</span>} /><p className="section-intro">Record anything the next technician or the site team needs to know.</p>
                 <label className="notes-field"><span className="visually-hidden">Field notes</span><textarea value={record.note} onChange={(event) => updateRecord((previous) => ({ ...previous, note: event.target.value }))} disabled={!canEdit} maxLength={1200} placeholder="Example: North entry camera re-aimed to clear the canopy edge. VMS recording confirmed with the site contact." rows={4} /><span>{record.note.length} / 1,200</span></label></section>
@@ -186,14 +230,14 @@ export default function FieldConsole() {
             <aside className="job-rail"><section className="job-card"><div className="job-card-top"><span className="job-kicker">WORK ORDER</span><span className="job-id">DEMO-1048</span></div>
               <h2>Public Safety<br />Annex</h2><p className="job-address">Cedar Grove, Georgia <span>· synthetic site</span></p>
               <div className="job-meta"><div><span>SCOPE</span><strong>Video surveillance</strong></div><div><span>DEVICES</span><strong>12 cameras · 4 zones</strong></div><div><span>FIELD LEAD</span><strong>Jordan Ellis <i>· demo</i></strong></div><div><span>PROJECT MANAGER</span><strong>Maya Chen <i>· demo</i></strong></div></div>
-              <div className="coverage-wrap"><div className="coverage-heading"><span>COVERAGE REFERENCE</span><span>01 / 04</span></div><CoverageSketch /><p className="sketch-disclaimer">Illustrative layout for this demo; use the approved site plan on a real job.</p></div></section>
+              <div className="coverage-wrap"><div className="coverage-heading"><span>APPROVED SITE PLAN</span><span>REV 03 · SAMPLE</span></div><CoverageSketch /><p className="sketch-disclaimer">Synthetic sample. A project manager uploads a revision to the work order, approves it, and the assigned technician sees it here.</p></div></section>
               <section className="handoff-card"><span className="handoff-rule" /><span className="handoff-kicker">RECORD READINESS</span><strong>{record.phase === "submitted" ? "With the project manager." : record.phase === "approved" ? "Ready to close out." : record.phase === "closed" ? "Record complete." : "Every detail has a next reader."}</strong>
                 <p>{record.phase === "submitted" ? "The field entry is locked until the PM review is complete." : record.phase === "changes-requested" ? "Resolve the note, update evidence if needed, then resubmit." : record.phase === "approved" || record.phase === "closed" ? "The review trail and field evidence travel together." : "The install checklist, photos and notes become one reviewable record."}</p>
-                {canEdit ? <button className="primary-button" onClick={submitForReview}><span>{record.phase === "changes-requested" ? "Resubmit for review" : "Submit for PM review"}</span><b>↗</b></button> : <button className="secondary-button" onClick={() => setView(record.phase === "closed" || record.phase === "approved" ? "closeout" : "review")}><span>{record.phase === "closed" || record.phase === "approved" ? "Continue to closeout" : "Open review record"}</span><b>↗</b></button>}
                 {canEdit && missing.length > 0 && <small className="validation-hint">Complete all checks, add one coverage view and one device photo, and write a field note.</small>}<div className="saved-line"><i />{saveLabel}</div>
               </section>
             </aside>
           </div>
+          <div className="field-step-actions"><button className="step-back" type="button" onClick={() => setFieldStep((current) => Math.max(0, current - 1))} disabled={fieldStep === 0}>← <span>Back</span></button><span>{saveLabel}</span>{fieldStep < FIELD_STEPS.length - 1 ? <button className="primary-button" type="button" onClick={() => setFieldStep((current) => Math.min(FIELD_STEPS.length - 1, current + 1))}><span>{fieldStep === 0 ? "Confirm assignment" : fieldStep === 1 ? "Continue to site evidence" : fieldStep === 2 ? "Continue to field notes" : "Review installation record"}</span><b>→</b></button> : canEdit ? <button className="primary-button" type="button" onClick={submitForReview}><span>{record.phase === "changes-requested" ? "Resubmit for review" : "Submit for project review"}</span><b>↗</b></button> : <button className="primary-button" type="button" onClick={() => setView(record.phase === "closed" || record.phase === "approved" ? "closeout" : "review")}><span>{record.phase === "closed" || record.phase === "approved" ? "View closeout package" : "Open project review"}</span><b>↗</b></button>}</div>
         </>}
         {view === "review" && <ReviewView record={record} previews={previews} onApprove={approveRecord} onRequest={requestCorrection} correctionDraft={correctionDraft} setCorrectionDraft={setCorrectionDraft} goField={() => setView("field")} goCloseout={() => setView("closeout")} notice={notice} />}
         {view === "closeout" && <>
@@ -201,7 +245,7 @@ export default function FieldConsole() {
           {record.phase !== "approved" && record.phase !== "closed" ? <section className="closeout-gate panel"><span className="gate-number">03</span><div><span className="section-label">CLOSEOUT PACKAGE</span><h2>Project manager approval comes first.</h2><p>After the PM approves this installation, generate the closeout package from the reviewed record.</p><button className="text-action" onClick={() => setView("review")}>Open PM review <b>↗</b></button></div><div className="gate-progress"><span>WORKFLOW</span><strong>FIELD <b>→</b> REVIEW <b>→</b> CLOSEOUT</strong><div><i style={{ width: record.phase === "submitted" || record.phase === "changes-requested" ? "66%" : "33%" }} /></div></div></section>
             : <CloseoutView record={record} previews={previews} generated={record.phase === "closed"} onGenerate={generateCloseout} />}
         </>}
-        <footer className="app-footer"><span>GTS FIELD <i>·</i> PRODUCT CONCEPT / LOCAL PROTOTYPE</span><button onClick={resetRecord}>Reset local demo record</button><a href="https://georgiatechnologysystems.net/solutions/video-surveillance/" target="_blank" rel="noreferrer">GTS surveillance capabilities ↗</a></footer>
+        <footer className="app-footer"><span>GTS FIELD <i>·</i> PRODUCT CONCEPT / LOCAL PROTOTYPE</span><a href="/workspace">Secure team workspace ↗</a><a href="https://georgiatechnologysystems.net/solutions/video-surveillance/" target="_blank" rel="noreferrer">GTS surveillance capabilities ↗</a></footer>
       </main>
     </div>
   </div>;
@@ -210,10 +254,12 @@ export default function FieldConsole() {
 function BrandMark() { return <img className="brand-mark" src="/brand/gts-field-symbol.png" alt="" width="29" height="29" />; }
 function StatusDot({ phase }: { phase: FieldRecord["phase"] }) { return <span className={"status-dot status-" + phase} aria-hidden="true" />; }
 function NavButton({ active, number, label, badge, onClick }: { active: boolean; number: string; label: string; badge?: string; onClick: () => void }) {
-  return <button className={"nav-button " + (active ? "active" : "")} aria-current={active ? "page" : undefined} onClick={onClick}><span className="nav-number">{number}</span><span>{label}</span>{badge && <b className="nav-badge">{badge}</b>}<i aria-hidden="true">↗</i></button>;
+  const name = label.toLowerCase();
+  const icon = name.includes("field") ? <><path d="M4 11 12 4l8 7" /><path d="M6.5 10v9h11v-9M9.5 19v-5h5v5" /></> : name.includes("review") ? <><path d="M5 4.5h14v15H5z" /><path d="m8 12 2.5 2.5L16 9" /></> : name.includes("message") ? <><path d="M5 5.5h14v11H9l-4 3z" /><path d="M8.5 9.5h7M8.5 12.5h5" /></> : name.includes("job") || name.includes("work") ? <><path d="M4 8h16v12H4z" /><path d="M9 8V5h6v3M4 12h16M10 12v2h4v-2" /></> : <><path d="M6 3.5h9l4 4V20H6z" /><path d="M14 3.5V8h5M9 12h7M9 15.5h7" /></>;
+  return <button className={"nav-button " + (active ? "active" : "")} aria-current={active ? "page" : undefined} onClick={onClick}><span className="nav-number">{number}</span><svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon}</svg><span>{label}</span>{badge && <b className="nav-badge">{badge}</b>}<i aria-hidden="true">↗</i></button>;
 }
 function PageHeading({ eyebrow, title, description, phase }: { eyebrow: string; title: string; description: string; phase: FieldRecord["phase"] }) {
-  return <section className="page-heading"><div><div className="page-eyebrow"><span className="eyebrow-mark" />{eyebrow}</div><h1>{title}</h1><p>{description}</p></div><div className="record-state"><span className="record-state-label">RECORD STATE</span><span className={"phase-chip phase-" + phase}><StatusDot phase={phase} />{phaseLabels[phase]}</span></div></section>;
+  return <section className="page-heading"><div><div className="page-eyebrow"><span className="eyebrow-mark" />{eyebrow}</div><h1 aria-live="polite" aria-atomic="true">{title}</h1><p>{description}</p></div><div className="record-state"><span className="record-state-label">RECORD STATE</span><span className={"phase-chip phase-" + phase}><StatusDot phase={phase} />{phaseLabels[phase]}</span></div></section>;
 }
 function PanelHeading({ index, label, title, aside }: { index: string; label: string; title: string; aside?: React.ReactNode }) {
   return <div className="panel-heading"><div className="panel-heading-main"><span className="panel-index">{index}</span><div><span className="section-label">{label}</span><h2>{title}</h2></div></div>{aside}</div>;
@@ -267,14 +313,14 @@ function ReviewView({ record, previews, onApprove, onRequest, correctionDraft, s
 
 function CloseoutView({ record, previews, generated, onGenerate }: { record: FieldRecord; previews: Record<string, string>; generated: boolean; onGenerate: () => void }) {
   return <div className="closeout-layout">
-    <div className="closeout-action"><span><StatusDot phase={record.phase} />{generated ? "PACKAGE GENERATED · " + dateLabel(record.closedAt) : "APPROVED · " + dateLabel(record.reviewedAt)}</span>{generated ? <button className="primary-button print-button" onClick={() => window.print()}><span>Print / Save as PDF</span><b>↓</b></button> : <button className="primary-button" onClick={onGenerate}><span>Generate closeout package</span><b>↗</b></button>}</div>
-    <article className="closeout-sheet"><div className="closeout-sheet-head"><div className="closeout-wordmark"><BrandMark /><span>GTS FIELD</span></div><span className="closeout-doc-type">INSTALLATION<br />CLOSEOUT RECORD</span></div>
+    <div className="closeout-action"><span><StatusDot phase={record.phase} />{generated ? "PACKAGE GENERATED · " + dateLabel(record.closedAt) : "APPROVED · " + dateLabel(record.reviewedAt)}</span>{generated ? <button className="primary-button print-button" onClick={() => window.print()}><span>Print / Save as PDF</span><b>↓</b></button> : <button className="primary-button" onClick={onGenerate}><span>Generate closeout package</span><b>↗</b></button>}{generated && <a className="closeout-next-job" href="/workspace">Open work order register <b aria-hidden="true">→</b></a>}</div>
+    <article className="closeout-sheet"><div className="closeout-sheet-head"><div className="closeout-wordmark"><img src="/brand/gts-field-wordmark.png" width="156" height="32" alt="GTS Field by Georgia Technology Systems" /></div><span className="closeout-doc-type">INSTALLATION<br />CLOSEOUT RECORD</span></div>
       <div className="closeout-title"><span>DEMO-1048 <i>·</i> VIDEO SURVEILLANCE</span><h2>Public Safety Annex</h2><p>Cedar Grove, Georgia <b>·</b> Synthetic site record</p></div>
-      <div className="closeout-facts"><div><span>FIELD LEAD</span><strong>Jordan Ellis <i>· demo</i></strong></div><div><span>PROJECT MANAGER</span><strong>Maya Chen <i>· demo</i></strong></div><div><span>REVIEW DECISION</span><strong>Approved · {dateLabel(record.reviewedAt)}</strong></div><div><span>PACKAGE STATUS</span><strong>{generated ? "Generated · " + dateLabel(record.closedAt) : "Ready to generate"}</strong></div></div>
+      <div className="closeout-facts"><div><span>FIELD LEAD</span><strong>Jordan Ellis <i>· demo</i></strong></div><div><span>PROJECT MANAGER</span><strong>Maya Chen <i>· demo</i></strong></div><div><span>REVIEW DECISION</span><strong>Approved · {dateLabel(record.reviewedAt)}</strong></div><div><span>PACKAGE STATUS</span><strong>{generated ? "Generated · " + dateLabel(record.closedAt) : "Ready to generate"}</strong></div><div><span>SITE PLAN</span><strong>Rev 03 · illustrative sample</strong></div></div>
       <section className="closeout-section"><div className="closeout-section-head"><span>01 / INSTALLATION RECORD</span><span>{record.checked.length} / {CHECKLIST.length} CHECKS VERIFIED</span></div><div className="closeout-checks">{CHECKLIST.map((item) => <div key={item.id}><span className={record.checked.includes(item.id) ? "review-check-pass" : "review-check-miss"}>{record.checked.includes(item.id) ? "✓" : "—"}</span><p>{item.title}</p><small>{item.group}</small></div>)}</div></section>
       <section className="closeout-section"><div className="closeout-section-head"><span>02 / FIELD EVIDENCE</span><span>{record.evidence.length} PHOTOS</span></div><div className="closeout-photos">{record.evidence.map((item) => <figure key={item.id}><div>{previews[item.id] && <img src={previews[item.id]} alt={item.caption || item.name} />}</div><figcaption><span>{evidenceKinds.find((kind) => kind.id === item.kind)?.label}</span><strong>{item.caption || item.name}</strong></figcaption></figure>)}</div></section>
       <section className="closeout-section closeout-notes"><div className="closeout-section-head"><span>03 / FIELD NOTE</span><span>SUBMITTED BY JORDAN ELLIS</span></div><p>{record.note || "No field note supplied."}</p></section>
-      <section className="closeout-section closeout-approval"><div><span>04 / PROJECT REVIEW</span><p>{record.managerNote ? "Correction resolved: " + record.managerNote : "Approved by Maya Chen, project manager."}</p></div><span className="approved-stamp">GTS<br />FIELD</span></section>
+      <section className="closeout-section closeout-approval"><div><span>04 / PROJECT REVIEW</span><p>{record.managerNote ? "Correction resolved: " + record.managerNote : "Approved by Maya Chen, project manager."}</p></div><span className="approved-stamp"><img src="/brand/gts-field-symbol.png" width="28" height="28" alt="" /></span></section>
       <footer className="closeout-sheet-foot"><span>GTS FIELD · LOCAL PROTOTYPE</span><span>THIS DOCUMENT CONTAINS SYNTHETIC DEMO DATA</span></footer>
     </article>
   </div>;
