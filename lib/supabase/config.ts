@@ -13,3 +13,7 @@ export function getSupabaseConfig(): SupabaseConfig | null {
 export function isSupabaseConfigured(): boolean {
   return getSupabaseConfig() !== null;
 }
+
+export function hasSupabaseSessionCookie(cookieList: ReadonlyArray<{ name: string }>): boolean {
+  return cookieList.some((cookie) => cookie.name.startsWith("sb-"));
+}

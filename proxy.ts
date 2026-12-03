@@ -1,13 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseConfig } from "@/lib/supabase/config";
+import { getSupabaseConfig, hasSupabaseSessionCookie } from "@/lib/supabase/config";
 
 export async function proxy(request: NextRequest) {
   const config = getSupabaseConfig();
   if (!config) return NextResponse.next();
 
-  const hasAuthCookie = request.cookies.getAll().some((cookie) => cookie.name.startsWith("sb-"));
-  if (!hasAuthCookie) {
+  if (!hasSupabaseSessionCookie(request.cookies.getAll())) {
     const response = NextResponse.next({ request });
     response.headers.set("Cache-Control", "private, no-store");
     return response;

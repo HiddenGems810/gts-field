@@ -31,11 +31,11 @@
 ## 3. Authenticated Workspace Audit Note (`components/team-workspace.tsx`)
 
 - Fixed a React `useEffect` dependency defect in `components/team-workspace.tsx` where `workOrders` was included in the Supabase Realtime channel setup effect, causing repeated subscription teardown/re-creation whenever orders updated.
-- Observed that `proxy.ts` and `app/page.tsx` previously issued `supabase.auth.getClaims()` even with no Supabase session cookie present; updated both to bypass auth claim checks cleanly when no `sb-*` cookie is present and handle offline/unreachable errors safely.
+- Observed that `proxy.ts`, `app/page.tsx`, and `app/login/page.tsx` previously risked issuing `supabase.auth.getClaims()` with no active session cookie (and `app/page.tsx` had `redirect()` inside `try/catch`); extracted `hasSupabaseSessionCookie` into `lib/supabase/config.ts` and moved `redirect("/workspace")` outside `try/catch` so `NEXT_REDIRECT` propagates cleanly while unauthenticated/offline requests bypass spurious auth lookups.
 
 ## 4. Known Limitations & Advisories
 
 1. **Local Prototype Boundary**: Client-side role switching (`Tech` / `PM`), IndexedDB storage, simulated messaging, and closeout documents in `/` and `/demo` operate strictly locally on synthetic data and are not live multi-user enterprise auth.
-2. **Next.js Framework Security Advisory**: `next@16.4.2` prints an upstream security vulnerability upgrade notice during `next build` (`SecurityFatalError` nudge on first run, continuing on retry). No unrequested dependency upgrade was executed; owner confirmation should be obtained before running `next upgrade`.
+2. **Next.js Security Patch Applied (`next@16.5.0`)**: Upgraded `next` from `16.4.2` to `16.5.0` with `experimental.agentUpgrade: "security"` in `next.config.ts` (`0` npm audit vulnerabilities on install).
 3. **Remote Supabase State**: The linked project `soyispnlyjaudagosvcv` currently has no applied migrations, tables, or buckets; `/workspace` remains gated until remote migrations and admin bootstrap are explicitly authorized.
 4. **Device Storage Persistence**: Browser-local IndexedDB drafts and blobs remain subject to user/OS browser storage eviction unless `navigator.storage.persist()` is granted by the user's browser.

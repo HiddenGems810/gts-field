@@ -1,26 +1,29 @@
 import FieldConsole from "@/components/field-console";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { hasSupabaseSessionCookie, isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
+  let hasActiveSession = false;
+
   if (isSupabaseConfigured()) {
     try {
       const cookieStore = await cookies();
-      const hasAuthCookie = cookieStore.getAll().some((cookie) => cookie.name.startsWith("sb-"));
-      if (hasAuthCookie) {
+      if (hasSupabaseSessionCookie(cookieStore.getAll())) {
         const supabase = await createSupabaseServerClient();
         const { data } = await supabase.auth.getClaims();
-        if (data?.claims) {
-          redirect("/workspace");
-        }
+        hasActiveSession = Boolean(data?.claims);
       }
     } catch {
       // Fall back safely to local prototype workspace if auth check cannot run offline
     }
+  }
+
+  if (hasActiveSession) {
+    redirect("/workspace");
   }
 
   return <FieldConsole />;
