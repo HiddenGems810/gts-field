@@ -1,7 +1,8 @@
-const CACHE_NAME = "gts-field-shell-v2-1";
+const CACHE_NAME = "gts-field-shell-v2-2";
 
 const PRECACHE_URLS = [
   "/",
+  "/os",
   "/demo",
   "/demo/walkthrough",
   "/icon.png",
@@ -20,6 +21,7 @@ function isAllowedCachePath(pathname) {
   }
   if (
     pathname === "/" ||
+    pathname === "/os" ||
     pathname === "/demo" ||
     pathname === "/demo/walkthrough" ||
     pathname === "/manifest.webmanifest" ||

@@ -792,6 +792,10 @@ export default function FieldConsole() {
             <button type="button" className="rail-diag-btn" onClick={() => void openDiagnosticsModal()}>
               Storage &amp; offline diagnostics ↗
             </button>
+            <br />
+            <Link className="rail-diag-btn" href="/os" prefetch={false}>
+              Open GTS OS Platform ↗
+            </Link>
           </p>
         </div>
       </aside>
@@ -953,6 +957,9 @@ export default function FieldConsole() {
               </span>
               <Link className="temporary-walkthrough-link" href="/demo/walkthrough" prefetch={false}>
                 Guided walkthrough <span aria-hidden="true">↗</span>
+              </Link>
+              <Link className="temporary-walkthrough-link" href="/os" prefetch={false}>
+                Open GTS OS Hub <span aria-hidden="true">↗</span>
               </Link>
               <Link className="temporary-walkthrough-link" href="/login" prefetch={false}>
                 Team sign-in <span aria-hidden="true">↗</span>

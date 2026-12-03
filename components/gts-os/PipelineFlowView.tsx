@@ -1,0 +1,407 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import type { FieldRecord, WorkOrderPriority } from "@/lib/domain/types";
+import {
+  computeEstimateTotals,
+  formatUsdFromCents,
+} from "@/lib/os/finance-engine";
+import type { GtsOsWorkspace, OsRole } from "@/lib/os/types";
+
+type Props = {
+  workspace: GtsOsWorkspace;
+  recordsByOrderId: Record<string, FieldRecord>;
+  activeRole: OsRole;
+  busy: boolean;
+  onCreateEstimate: (input: {
+    customerId: string;
+    siteName: string;
+    siteLocation: string;
+    scope: string;
+    priority: WorkOrderPriority;
+    sitePlanRequired: boolean;
+    cameraQty: number;
+    unitCameraPriceUsd: number;
+    laborHours: number;
+  }) => Promise<void>;
+  onConvertEstimate: (
+    estimateId: string,
+    customerApproverName: string,
+    assignedLeadId: string,
+    scheduledDate: string,
+  ) => Promise<void>;
+  onOpenProjectInField: (workOrderId: string) => void;
+  onJumpToModule: (moduleId: "finance" | "operations" | "client") => void;
+};
+
+const PIPELINE_STAGES = [
+  "01 Customer",
+  "02 Estimate",
+  "03 Project + WO",
+  "04 Crew Schedule",
+  "05 Field Execution",
+  "06 Operational QC",
+  "07 Billing Review",
+  "08 Invoice + AR",
+];
+
+export default function PipelineFlowView({
+  workspace,
+  recordsByOrderId,
+  activeRole,
+  busy,
+  onCreateEstimate,
+  onConvertEstimate,
+  onOpenProjectInField,
+  onJumpToModule,
+}: Props) {
+  const [customerId, setCustomerId] = useState(workspace.customers[0]?.id ?? "");
+  const [siteName, setSiteName] = useState("");
+  const [siteLocation, setSiteLocation] = useState("");
+  const [scope, setScope] = useState("");
+  const [priority, setPriority] = useState<WorkOrderPriority>("priority");
+  const [sitePlanRequired, setSitePlanRequired] = useState(true);
+  const [cameraQty, setCameraQty] = useState(4);
+  const [unitCameraPriceUsd, setUnitCameraPriceUsd] = useState(1150);
+  const [laborHours, setLaborHours] = useState(16);
+  const [formError, setFormError] = useState("");
+
+  const [convertTargetId, setConvertTargetId] = useState<string | null>(null);
+  const [approverName, setApproverName] = useState("Approved Representative");
+  const [leadId, setLeadId] = useState(
+    workspace.employees.find((e) => e.role === "technician")?.id ?? "emp-jordan",
+  );
+  const [scheduledDate, setScheduledDate] = useState("2026-12-05");
+
+  const canManageEstimates =
+    activeRole === "admin" || activeRole === "project_manager" || activeRole === "billing_manager";
+  const canConvert = activeRole === "admin" || activeRole === "project_manager";
+
+  async function handleCreate(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setFormError("");
+    if (!siteName.trim() || !siteLocation.trim() || !scope.trim()) {
+      setFormError("Provide site name, location, and installation scope.");
+      return;
+    }
+    try {
+      await onCreateEstimate({
+        customerId,
+        siteName,
+        siteLocation,
+        scope,
+        priority,
+        sitePlanRequired,
+        cameraQty,
+        unitCameraPriceUsd,
+        laborHours,
+      });
+      setSiteName("");
+      setSiteLocation("");
+      setScope("");
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not create estimate.");
+    }
+  }
+
+  return (
+    <div className="os-stack">
+      <section className="os-section-intro">
+        <div>
+          <span className="os-kicker">UNIFIED OPERATIONAL WORKFLOW · ZERO DUPLICATE ENTRY</span>
+          <h2>Customer → Estimate → Project → Field → Billing → Payment.</h2>
+          <p>
+            Approving an estimate converts it atomically into a tracked Project, Field Work Order,
+            commissioned device schedule, and milestone billing plan in one transaction.
+          </p>
+        </div>
+      </section>
+
+      <div className="os-flow-strip" aria-label="Authoritative end-to-end pipeline stages">
+        {PIPELINE_STAGES.map((stage) => (
+          <div key={stage} className="os-flow-node">
+            <span>{stage}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="os-two-col">
+        <section className="os-panel">
+          <header className="os-panel-head">
+            <div>
+              <span>ESTIMATE-TO-PROJECT CONVERSION QUEUE</span>
+              <h3>Active Estimates ({workspace.estimates.length})</h3>
+            </div>
+            <span className="os-mono-count">30 / 40 / 30 MILESTONES</span>
+          </header>
+
+          <div className="os-card-list">
+            {workspace.estimates.map((est) => {
+              const customer = workspace.customers.find((c) => c.id === est.customerId);
+              const totals = computeEstimateTotals(
+                est.lines,
+                est.taxRateBps,
+                customer?.taxExempt ?? false,
+              );
+              const isExpanded = convertTargetId === est.id;
+              return (
+                <article key={est.id} className="os-entity-card">
+                  <div className="os-entity-top">
+                    <div>
+                      <span className="os-code">{est.number}</span>
+                      <span className={`os-badge is-${est.status}`}>{est.status}</span>
+                    </div>
+                    <strong>{formatUsdFromCents(totals.totalCents)}</strong>
+                  </div>
+                  <h4>{est.siteName}</h4>
+                  <p className="os-muted">
+                    {customer?.name ?? est.customerId} · {est.siteLocation}
+                  </p>
+                  <p className="os-scope-line">{est.scope}</p>
+
+                  {est.status === "converted" && est.convertedProjectId ? (
+                    <div className="os-entity-actions">
+                      <span className="os-tag-ok">Converted → Project {est.convertedProjectId}</span>
+                      <button
+                        type="button"
+                        className="os-ghost-btn"
+                        onClick={() => {
+                          const proj = workspace.projects.find((p) => p.id === est.convertedProjectId);
+                          if (proj) onOpenProjectInField(proj.workOrderId);
+                        }}
+                      >
+                        Open in GTS Field →
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="os-entity-actions">
+                      <button
+                        type="button"
+                        className="os-primary-btn"
+                        disabled={busy || !canConvert}
+                        onClick={() => {
+                          setConvertTargetId(isExpanded ? null : est.id);
+                          setApproverName(customer?.contactName ?? "Authorized Approver");
+                        }}
+                      >
+                        {canConvert
+                          ? isExpanded
+                            ? "Cancel conversion"
+                            : "Approve & Convert to Project + WO →"
+                          : "Switch role to PM or Admin to convert"}
+                      </button>
+                    </div>
+                  )}
+
+                  {isExpanded && canConvert && (
+                    <div className="os-inline-drawer">
+                      <div className="os-form-grid">
+                        <label>
+                          <span>Customer Sign-Off Name</span>
+                          <input
+                            value={approverName}
+                            onChange={(e) => setApproverName(e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          <span>Assigned Field Lead</span>
+                          <select value={leadId} onChange={(e) => setLeadId(e.target.value)}>
+                            {workspace.employees
+                              .filter((emp) => emp.role === "technician" && emp.active)
+                              .map((emp) => (
+                                <option key={emp.id} value={emp.id}>
+                                  {emp.name} ({emp.title})
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>Target Field Date</span>
+                          <input
+                            type="date"
+                            value={scheduledDate}
+                            onChange={(e) => setScheduledDate(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        className="os-primary-btn"
+                        disabled={busy}
+                        onClick={async () => {
+                          await onConvertEstimate(est.id, approverName, leadId, scheduledDate);
+                          setConvertTargetId(null);
+                        }}
+                      >
+                        Confirm Atomic Conversion (Create Project, WO, Devices &amp; Deposit Milestone)
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="os-panel">
+          <header className="os-panel-head">
+            <div>
+              <span>NEW COMMERCIAL ESTIMATE</span>
+              <h3>Create Surveillance Quote</h3>
+            </div>
+            <span className="os-mono-count">AUTO-SEEDS FIELD DEVICES</span>
+          </header>
+
+          <form className="os-form" onSubmit={handleCreate}>
+            <label>
+              <span>Customer</span>
+              <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                {workspace.customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.taxExempt ? "Tax Exempt" : "Taxable 7%"})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="os-form-grid">
+              <label>
+                <span>Site Name</span>
+                <input
+                  placeholder="City Annex Building C"
+                  value={siteName}
+                  onChange={(e) => setSiteName(e.target.value)}
+                />
+              </label>
+              <label>
+                <span>City / State</span>
+                <input
+                  placeholder="Cedar Grove, Georgia"
+                  value={siteLocation}
+                  onChange={(e) => setSiteLocation(e.target.value)}
+                />
+              </label>
+            </div>
+            <label>
+              <span>Installation Scope</span>
+              <input
+                placeholder="4 Axis exterior domes + PoE NVR + weather sealing"
+                value={scope}
+                onChange={(e) => setScope(e.target.value)}
+              />
+            </label>
+            <div className="os-form-grid">
+              <label>
+                <span>Camera Qty</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={cameraQty}
+                  onChange={(e) => setCameraQty(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                <span>Camera Unit Price (USD)</span>
+                <input
+                  type="number"
+                  min={100}
+                  value={unitCameraPriceUsd}
+                  onChange={(e) => setUnitCameraPriceUsd(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                <span>Install Labor Hours</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={200}
+                  value={laborHours}
+                  onChange={(e) => setLaborHours(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                <span>Priority</span>
+                <select
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as WorkOrderPriority)}
+                >
+                  <option value="routine">Routine</option>
+                  <option value="priority">Priority</option>
+                  <option value="critical">Critical</option>
+                </select>
+              </label>
+            </div>
+            <label className="os-checkbox-row">
+              <input
+                type="checkbox"
+                checked={sitePlanRequired}
+                onChange={(e) => setSitePlanRequired(e.target.checked)}
+              />
+              <span>Require approved floorplan revision prior to commissioning sign-off</span>
+            </label>
+
+            {formError && <p className="os-error-banner">{formError}</p>}
+
+            <button
+              type="submit"
+              className="os-primary-btn"
+              disabled={busy || !canManageEstimates}
+            >
+              {canManageEstimates
+                ? "Create Customer Estimate →"
+                : "Estimates require Admin, PM, or Billing role"}
+            </button>
+          </form>
+
+          <hr className="os-divider" />
+
+          <header className="os-panel-head">
+            <div>
+              <span>CONNECTED WORKFLOW LEDGER</span>
+              <h3>Live Project Pipeline ({workspace.projects.length})</h3>
+            </div>
+          </header>
+
+          <div className="os-card-list">
+            {workspace.projects.map((project) => {
+              const rec = recordsByOrderId[project.workOrderId];
+              const invoicedCount = project.milestones.filter((m) => m.status === "invoiced").length;
+              return (
+                <div key={project.id} className="os-pipeline-row">
+                  <div>
+                    <div className="os-entity-top">
+                      <span className="os-code">{project.code}</span>
+                      <span className="os-muted">{project.siteName}</span>
+                    </div>
+                    <small className="os-muted">
+                      Field: <strong>{rec?.phase ?? "work"}</strong> · Ops Approved:{" "}
+                      <strong>{project.operationalApprovedAt ? "Yes" : "Pending"}</strong> ·
+                      Billing Review: <strong>{project.billingReviewedAt ? "Released" : "Gated"}</strong> ·
+                      Milestones Billed: <strong>{invoicedCount}/{project.milestones.length}</strong>
+                    </small>
+                  </div>
+                  <div className="os-btn-group">
+                    <button
+                      type="button"
+                      className="os-ghost-btn"
+                      onClick={() => onOpenProjectInField(project.workOrderId)}
+                    >
+                      Field →
+                    </button>
+                    <button
+                      type="button"
+                      className="os-ghost-btn"
+                      onClick={() => onJumpToModule("finance")}
+                    >
+                      Billing
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
