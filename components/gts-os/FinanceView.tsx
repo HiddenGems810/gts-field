@@ -11,6 +11,7 @@ import {
 import type {
   ExpenseRecord,
   GtsOsWorkspace,
+  InvoiceRecord,
   OsRole,
   PaymentRecord,
 } from "@/lib/os/types";
@@ -74,6 +75,7 @@ export default function FinanceView({
   const [financeError, setFinanceError] = useState("");
 
   const [paymentTargetInvId, setPaymentTargetInvId] = useState<string | null>(null);
+  const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
   const [paymentAmountUsd, setPaymentAmountUsd] = useState("500");
   const [paymentMethod, setPaymentMethod] = useState<PaymentRecord["method"]>("ach");
   const [paymentRef, setPaymentRef] = useState("");
@@ -536,8 +538,15 @@ export default function FinanceView({
                   {inv.operationalApprovedRef && (
                     <small className="os-lime">Ops Sign-off Ref: {inv.operationalApprovedRef}</small>
                   )}
-                  {inv.balanceCents > 0 && canBill && (
-                    <div className="os-entity-actions">
+                  <div className="os-entity-actions">
+                    <button
+                      type="button"
+                      className="os-ghost-btn"
+                      onClick={() => setPrintInvoice(inv)}
+                    >
+                      View / Print Invoice PDF ↗
+                    </button>
+                    {inv.balanceCents > 0 && canBill && (
                       <button
                         type="button"
                         className="os-ghost-btn"
@@ -549,8 +558,8 @@ export default function FinanceView({
                       >
                         {payingThis ? "Close payment" : "Record Partial / Full Payment →"}
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {payingThis && (
                     <div className="os-inline-drawer">
@@ -653,6 +662,112 @@ export default function FinanceView({
           </div>
         </section>
       </div>
+
+      {printInvoice && (() => {
+        const customer = workspace.customers.find((c) => c.id === printInvoice.customerId);
+        const project = workspace.projects.find((p) => p.id === printInvoice.projectId);
+        return (
+          <div
+            className="os-invoice-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Printable Invoice ${printInvoice.invoiceNumber}`}
+          >
+            <div className="os-invoice-paper">
+              <div className="os-invoice-modal-bar os-no-print">
+                <span>PRINT-READY CLIENT INVOICE · {printInvoice.invoiceNumber}</span>
+                <div className="os-btn-group">
+                  <button
+                    type="button"
+                    className="os-primary-btn"
+                    onClick={() => window.print()}
+                  >
+                    Print / Save Invoice PDF ↗
+                  </button>
+                  <button
+                    type="button"
+                    className="os-ghost-btn"
+                    onClick={() => setPrintInvoice(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              <div className="os-invoice-header">
+                <div>
+                  <img
+                    src="/brand/gts-field-wordmark.png"
+                    alt="Georgia Technology Systems"
+                    className="os-invoice-wordmark"
+                  />
+                  <p>Georgia Technology Systems · Commercial Surveillance &amp; Field Engineering</p>
+                </div>
+                <div className="os-invoice-title-block">
+                  <span>CLIENT TAX INVOICE</span>
+                  <strong>{printInvoice.invoiceNumber}</strong>
+                  <small>Status: {printInvoice.status.toUpperCase()} · Due {printInvoice.dueOn}</small>
+                </div>
+              </div>
+
+              <div className="os-invoice-facts">
+                <div>
+                  <span>BILL TO</span>
+                  <strong>{customer?.name ?? "Customer Account"}</strong>
+                  <p>{customer?.contactName} · {customer?.contactEmail}</p>
+                  <p>{customer?.billingAddress}</p>
+                </div>
+                <div>
+                  <span>PROJECT &amp; GOVERNANCE</span>
+                  <strong>{project?.code} — {project?.siteName}</strong>
+                  <p>Milestone: {printInvoice.milestoneLabel}</p>
+                  <p>Terms: {customer?.paymentTerms ?? "Net 30"}</p>
+                  {printInvoice.operationalApprovedRef && (
+                    <p>Ops Approval Ref: {printInvoice.operationalApprovedRef}</p>
+                  )}
+                  <p>Billing Reviewed: {printInvoice.billingApprovedBy ?? "Verified"}</p>
+                </div>
+              </div>
+
+              <table className="os-invoice-table">
+                <thead>
+                  <tr>
+                    <th>Description</th>
+                    <th>Qty</th>
+                    <th>Unit Price</th>
+                    <th>Taxable</th>
+                    <th>Line Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {printInvoice.lines.map((line) => (
+                    <tr key={line.id}>
+                      <td>{line.description}</td>
+                      <td>{line.quantity}</td>
+                      <td>{formatUsdFromCents(line.unitPriceCents)}</td>
+                      <td>{line.taxable ? "Yes" : "No"}</td>
+                      <td>{formatUsdFromCents(line.amountCents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="os-invoice-totals">
+                <div><span>Subtotal</span><strong>{formatUsdFromCents(printInvoice.subtotalCents)}</strong></div>
+                <div><span>Sales Tax</span><strong>{formatUsdFromCents(printInvoice.taxCents)}</strong></div>
+                <div><span>Invoice Total</span><strong>{formatUsdFromCents(printInvoice.totalCents)}</strong></div>
+                <div><span>Paid to Date</span><strong>{formatUsdFromCents(printInvoice.paidCents)}</strong></div>
+                <div className="is-balance"><span>Balance Due</span><strong>{formatUsdFromCents(printInvoice.balanceCents)}</strong></div>
+              </div>
+
+              <footer className="os-invoice-foot">
+                <span>Remit ACH / Check referencing {printInvoice.invoiceNumber}</span>
+                <span>Idempotency Key: {printInvoice.idempotencyKey}</span>
+              </footer>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

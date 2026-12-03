@@ -285,13 +285,15 @@ create table if not exists public.gts_os_service_requests (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.gts_field_organizations(id) on delete cascade,
   customer_id uuid not null references public.gts_os_customers(id),
-  project_id uuid not null references public.gts_os_projects(id),
+  project_id uuid references public.gts_os_projects(id),
   subject text not null,
   severity text not null default 'routine' check (severity in ('routine', 'priority', 'urgent')),
   description text not null,
   status text not null default 'open' check (status in ('open', 'dispatched', 'resolved')),
   created_at timestamptz not null default now()
 );
+
+alter table public.gts_os_service_requests alter column project_id drop not null;
 
 create table if not exists public.gts_os_import_batches (
   id uuid primary key default gen_random_uuid(),
@@ -511,3 +513,392 @@ alter table public.gts_os_service_requests enable row level security;
 drop policy if exists os_service_requests_scoped on public.gts_os_service_requests;
 create policy os_service_requests_scoped on public.gts_os_service_requests for select to authenticated
   using (gts_field_private.is_customer_owner(organization_id, customer_id));
+
+-- 12. Operations Dispatch Shifts, Leave Requests & OS Audit Stream
+create table if not exists public.gts_os_shifts (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.gts_field_organizations(id) on delete cascade,
+  employee_id uuid not null references public.gts_os_employees(id) on delete cascade,
+  project_id uuid not null references public.gts_os_projects(id) on delete cascade,
+  work_order_code text not null,
+  shift_date date not null,
+  start_time text not null,
+  end_time text not null,
+  zone_label text not null default '',
+  status text not null default 'scheduled' check (status in ('scheduled', 'in_progress', 'completed', 'called_out')),
+  callout_reason text,
+  reassigned_from_employee_id uuid references public.gts_os_employees(id) on delete set null,
+  created_at timestamptz not null default now(),
+  check (start_time < end_time)
+);
+create index if not exists gts_os_shifts_emp_date_idx on public.gts_os_shifts (employee_id, shift_date);
+
+create table if not exists public.gts_os_leave_requests (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.gts_field_organizations(id) on delete cascade,
+  employee_id uuid not null references public.gts_os_employees(id) on delete cascade,
+  start_date date not null,
+  end_date date not null,
+  reason text not null default '',
+  status text not null default 'pending' check (status in ('pending', 'approved', 'denied')),
+  decided_by uuid references auth.users(id),
+  decided_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (start_date <= end_date)
+);
+
+create table if not exists public.gts_os_audit_events (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.gts_field_organizations(id) on delete cascade,
+  domain text not null check (domain in ('pipeline', 'operations', 'field', 'finance', 'client', 'control')),
+  action text not null,
+  entity_type text not null,
+  entity_id text not null,
+  actor_user_id uuid references auth.users(id) on delete set null,
+  actor_name text not null,
+  actor_role text not null,
+  summary text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists gts_os_audit_org_time_idx on public.gts_os_audit_events (organization_id, created_at desc);
+
+-- 13. Server-Side Guards: Invoice Gate, Time Entry Self-Approval Prevention, Shift Overlap Prevention, Immutable Audit
+create or replace function gts_field_private.guard_os_invoice()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  require_ops boolean := true;
+  require_billing boolean := true;
+  project_ops_approved timestamptz;
+begin
+  if new.total_cents is distinct from (new.subtotal_cents + new.tax_cents) then
+    raise exception 'Invoice total_cents must equal subtotal_cents + tax_cents' using errcode = '23514';
+  end if;
+
+  if new.paid_cents > new.total_cents then
+    raise exception 'Paid cents cannot exceed invoice total_cents' using errcode = '23514';
+  end if;
+
+  if tg_op = 'UPDATE' and (
+    new.organization_id is distinct from old.organization_id
+    or new.project_id is distinct from old.project_id
+    or new.customer_id is distinct from old.customer_id
+    or new.idempotency_key is distinct from old.idempotency_key
+  ) then
+    raise exception 'Invoice identity and idempotency key are immutable' using errcode = '23514';
+  end if;
+
+  select s.require_operational_approval_before_final_invoice, s.require_billing_review_before_invoice_issue
+    into require_ops, require_billing
+  from public.gts_os_org_settings s
+  where s.organization_id = new.organization_id;
+
+  if new.status in ('issued', 'partial', 'paid') then
+    if coalesce(require_billing, true) and new.billing_approved_at is null then
+      raise exception 'Billing review approval timestamp is required before issuing invoice' using errcode = '42501';
+    end if;
+
+    if coalesce(require_ops, true) and (lower(new.milestone_id) like '%final%' or lower(new.milestone_id) like '%close%') then
+      select p.operational_approved_at into project_ops_approved
+      from public.gts_os_projects p
+      where p.id = new.project_id;
+      if project_ops_approved is null and new.operational_approved_ref is null then
+        raise exception 'Operational PM approval is required before issuing final invoice' using errcode = '42501';
+      end if;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_os_invoice on public.gts_os_invoices;
+create trigger trg_guard_os_invoice
+  before insert or update on public.gts_os_invoices
+  for each row execute function gts_field_private.guard_os_invoice();
+
+create or replace function gts_field_private.guard_os_time_entry()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.status in ('approved', 'correction_requested') and not gts_field_private.has_os_role(new.organization_id, array['admin', 'project_manager']) then
+    raise exception 'Only an admin or project manager may approve or request correction on time entries' using errcode = '42501';
+  end if;
+  if tg_op = 'UPDATE' and new.status = 'approved' and new.reviewed_at is null then
+    new.reviewed_at := clock_timestamp();
+    new.reviewed_by := coalesce(new.reviewed_by, (select auth.uid()));
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_os_time_entry on public.gts_os_time_entries;
+create trigger trg_guard_os_time_entry
+  before insert or update on public.gts_os_time_entries
+  for each row execute function gts_field_private.guard_os_time_entry();
+
+create or replace function gts_field_private.guard_os_shift_overlap()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.status <> 'called_out' and exists (
+    select 1 from public.gts_os_shifts s
+    where s.id is distinct from new.id
+      and s.employee_id = new.employee_id
+      and s.shift_date = new.shift_date
+      and s.status <> 'called_out'
+      and s.start_time < new.end_time
+      and s.end_time > new.start_time
+  ) then
+    raise exception 'Shift overlaps an existing scheduled shift for this technician' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_os_shift_overlap on public.gts_os_shifts;
+create trigger trg_guard_os_shift_overlap
+  before insert or update on public.gts_os_shifts
+  for each row execute function gts_field_private.guard_os_shift_overlap();
+
+create or replace function gts_field_private.guard_os_audit_immutable()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  raise exception 'OS audit events are append-only and immutable' using errcode = '42501';
+end;
+$$;
+
+drop trigger if exists trg_guard_os_audit on public.gts_os_audit_events;
+create trigger trg_guard_os_audit
+  before update or delete on public.gts_os_audit_events
+  for each row execute function gts_field_private.guard_os_audit_immutable();
+
+-- 14. RLS Policies for New Operations & Audit Tables + Least-Privilege Write Policies
+alter table public.gts_os_shifts enable row level security;
+drop policy if exists os_shifts_select on public.gts_os_shifts;
+create policy os_shifts_select on public.gts_os_shifts for select to authenticated
+  using (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager'])
+    or exists (select 1 from public.gts_os_employees e where e.id = employee_id and e.user_id = (select auth.uid()))
+  );
+drop policy if exists os_shifts_write on public.gts_os_shifts;
+create policy os_shifts_write on public.gts_os_shifts for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']));
+
+alter table public.gts_os_leave_requests enable row level security;
+drop policy if exists os_leave_select on public.gts_os_leave_requests;
+create policy os_leave_select on public.gts_os_leave_requests for select to authenticated
+  using (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager'])
+    or exists (select 1 from public.gts_os_employees e where e.id = employee_id and e.user_id = (select auth.uid()))
+  );
+drop policy if exists os_leave_insert on public.gts_os_leave_requests;
+create policy os_leave_insert on public.gts_os_leave_requests for insert to authenticated
+  with check (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager'])
+    or (status = 'pending' and exists (select 1 from public.gts_os_employees e where e.id = employee_id and e.user_id = (select auth.uid())))
+  );
+drop policy if exists os_leave_update on public.gts_os_leave_requests;
+create policy os_leave_update on public.gts_os_leave_requests for update to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']));
+
+alter table public.gts_os_audit_events enable row level security;
+drop policy if exists os_audit_select on public.gts_os_audit_events;
+create policy os_audit_select on public.gts_os_audit_events for select to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']));
+drop policy if exists os_audit_insert on public.gts_os_audit_events;
+create policy os_audit_insert on public.gts_os_audit_events for insert to authenticated
+  with check (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager', 'technician'])
+    and (actor_user_id is null or actor_user_id = (select auth.uid()))
+  );
+
+-- Domain-separated write policies for core GTS OS tables
+drop policy if exists os_org_settings_write on public.gts_os_org_settings;
+create policy os_org_settings_write on public.gts_os_org_settings for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']));
+
+drop policy if exists os_role_grants_write on public.gts_os_role_grants;
+create policy os_role_grants_write on public.gts_os_role_grants for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin']));
+
+drop policy if exists os_customers_write on public.gts_os_customers;
+create policy os_customers_write on public.gts_os_customers for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']));
+
+drop policy if exists os_employees_write on public.gts_os_employees;
+create policy os_employees_write on public.gts_os_employees for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']));
+
+drop policy if exists os_certs_write on public.gts_os_employee_certifications;
+create policy os_certs_write on public.gts_os_employee_certifications for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']));
+
+drop policy if exists os_estimates_write on public.gts_os_estimates;
+create policy os_estimates_write on public.gts_os_estimates for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']));
+
+drop policy if exists os_estimate_lines_write on public.gts_os_estimate_lines;
+create policy os_estimate_lines_write on public.gts_os_estimate_lines for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']));
+
+drop policy if exists os_projects_write on public.gts_os_projects;
+create policy os_projects_write on public.gts_os_projects for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']));
+
+drop policy if exists os_change_orders_write on public.gts_os_change_orders;
+create policy os_change_orders_write on public.gts_os_change_orders for insert to authenticated
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager']));
+
+drop policy if exists os_change_orders_update on public.gts_os_change_orders;
+create policy os_change_orders_update on public.gts_os_change_orders for update to authenticated
+  using (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager'])
+    or exists (
+      select 1 from public.gts_os_projects p
+      where p.id = project_id and gts_field_private.is_customer_owner(p.organization_id, p.customer_id)
+    )
+  )
+  with check (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager', 'billing_manager'])
+    or exists (
+      select 1 from public.gts_os_projects p
+      where p.id = project_id and gts_field_private.is_customer_owner(p.organization_id, p.customer_id)
+    )
+  );
+
+drop policy if exists os_devices_write on public.gts_os_devices;
+create policy os_devices_write on public.gts_os_devices for all to authenticated
+  using (gts_field_private.can_view_work_order(work_order_id))
+  with check (gts_field_private.can_view_work_order(work_order_id));
+
+drop policy if exists os_review_insert on public.gts_os_review_decisions;
+create policy os_review_insert on public.gts_os_review_decisions for insert to authenticated
+  with check (gts_field_private.can_change_field_record(field_record_id));
+
+drop policy if exists os_time_write on public.gts_os_time_entries;
+create policy os_time_write on public.gts_os_time_entries for insert to authenticated
+  with check (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager'])
+    or exists (select 1 from public.gts_os_employees e where e.id = employee_id and e.user_id = (select auth.uid()))
+  );
+drop policy if exists os_time_update on public.gts_os_time_entries;
+create policy os_time_update on public.gts_os_time_entries for update to authenticated
+  using (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager'])
+    or exists (select 1 from public.gts_os_employees e where e.id = employee_id and e.user_id = (select auth.uid()))
+  )
+  with check (
+    gts_field_private.has_os_role(organization_id, array['admin', 'project_manager'])
+    or exists (select 1 from public.gts_os_employees e where e.id = employee_id and e.user_id = (select auth.uid()))
+  );
+
+drop policy if exists os_expenses_write on public.gts_os_expenses;
+create policy os_expenses_write on public.gts_os_expenses for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager', 'project_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager', 'project_manager']));
+
+drop policy if exists os_invoices_write on public.gts_os_invoices;
+create policy os_invoices_write on public.gts_os_invoices for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']));
+
+drop policy if exists os_invoice_lines_write on public.gts_os_invoice_lines;
+create policy os_invoice_lines_write on public.gts_os_invoice_lines for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']));
+
+drop policy if exists os_payments_write on public.gts_os_payments;
+create policy os_payments_write on public.gts_os_payments for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']));
+
+drop policy if exists os_warranties_write on public.gts_os_warranties;
+create policy os_warranties_write on public.gts_os_warranties for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']));
+
+drop policy if exists os_service_requests_insert on public.gts_os_service_requests;
+create policy os_service_requests_insert on public.gts_os_service_requests for insert to authenticated
+  with check (gts_field_private.is_customer_owner(organization_id, customer_id));
+
+drop policy if exists os_service_requests_update on public.gts_os_service_requests;
+create policy os_service_requests_update on public.gts_os_service_requests for update to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'project_manager']));
+
+drop policy if exists os_import_batches_write on public.gts_os_import_batches;
+create policy os_import_batches_write on public.gts_os_import_batches for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']));
+
+drop policy if exists os_gl_accounts_write on public.gts_os_gl_accounts;
+create policy os_gl_accounts_write on public.gts_os_gl_accounts for all to authenticated
+  using (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']))
+  with check (gts_field_private.has_os_role(organization_id, array['admin', 'billing_manager']));
+
+-- 15. Explicit Least-Privilege Privilege Grants (Revoke Anon; Non-Destructive Authenticated Only)
+revoke all on
+  public.gts_os_org_settings, public.gts_os_role_grants, public.gts_os_customers,
+  public.gts_os_employees, public.gts_os_employee_certifications, public.gts_os_estimates,
+  public.gts_os_estimate_lines, public.gts_os_projects, public.gts_os_change_orders,
+  public.gts_os_devices, public.gts_os_review_decisions, public.gts_os_time_entries,
+  public.gts_os_expenses, public.gts_os_invoices, public.gts_os_invoice_lines,
+  public.gts_os_payments, public.gts_os_warranties, public.gts_os_service_requests,
+  public.gts_os_import_batches, public.gts_os_gl_accounts, public.gts_os_gl_journal_entries,
+  public.gts_os_shifts, public.gts_os_leave_requests, public.gts_os_audit_events
+from anon;
+
+grant select, insert, update on
+  public.gts_os_org_settings, public.gts_os_role_grants, public.gts_os_customers,
+  public.gts_os_employees, public.gts_os_employee_certifications, public.gts_os_estimates,
+  public.gts_os_estimate_lines, public.gts_os_projects, public.gts_os_change_orders,
+  public.gts_os_devices, public.gts_os_time_entries, public.gts_os_expenses,
+  public.gts_os_invoices, public.gts_os_invoice_lines, public.gts_os_payments,
+  public.gts_os_warranties, public.gts_os_service_requests, public.gts_os_import_batches,
+  public.gts_os_gl_accounts, public.gts_os_gl_journal_entries, public.gts_os_shifts,
+  public.gts_os_leave_requests
+to authenticated;
+
+grant select, insert on public.gts_os_review_decisions, public.gts_os_audit_events to authenticated;
+
+-- 16. Baseline Non-PII Organization Settings & QuickBooks GL Chart-of-Accounts Blueprint Seed
+insert into public.gts_os_org_settings (
+  organization_id, location_policy, require_operational_approval_before_final_invoice,
+  require_billing_review_before_invoice_issue, gl_production_enabled, live_payroll_disbursement_enabled,
+  default_tax_rate_bps, overtime_daily_minutes_threshold
+)
+select o.id, 'city_zone_only', true, true, false, false, 700, 480
+from public.gts_field_organizations o
+where o.slug = 'gts'
+on conflict (organization_id) do nothing;
+
+insert into public.gts_os_gl_accounts (organization_id, account_code, account_name, account_type, quickbooks_mapping)
+select o.id, acct.account_code, acct.account_name, acct.account_type, acct.quickbooks_mapping
+from public.gts_field_organizations o
+cross join (values
+  ('1200', 'Accounts Receivable (A/R)', 'Asset', 'Accounts Receivable'),
+  ('1210', 'Undeposited Funds / Clearing', 'Asset', 'Undeposited Funds'),
+  ('2100', 'Sales Tax Payable', 'Liability', 'Georgia Sales Tax Payable'),
+  ('4000', 'Surveillance Installation Revenue', 'Revenue', 'Security Installation Income'),
+  ('4050', 'Change Order & Service Revenue', 'Revenue', 'Field Service Revenue'),
+  ('5100', 'Field Hardware & Subcontract COGS', 'COGS', 'Cost of Goods Sold - Hardware'),
+  ('5200', 'Direct Field Labor COGS', 'COGS', 'Direct Field Technician Labor')
+) as acct(account_code, account_name, account_type, quickbooks_mapping)
+where o.slug = 'gts'
+on conflict (organization_id, account_code) do nothing;

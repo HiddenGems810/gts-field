@@ -601,6 +601,31 @@ export default function OperationsView({
               </>
             )}
           </div>
+
+          <hr className="os-divider" />
+
+          <header className="os-panel-head">
+            <div>
+              <span>CREW DISPATCH ALERTS</span>
+              <h3>Shift, Call-Out &amp; Service Log</h3>
+            </div>
+            <span className="os-mono-count">CONNECTEAM REPLACEMENT</span>
+          </header>
+
+          <div className="os-card-list">
+            {workspace.auditEvents
+              .filter((e) => e.domain === "operations")
+              .slice(0, 5)
+              .map((evt) => (
+                <div key={evt.id} className="os-pipeline-row">
+                  <div>
+                    <span className="os-code">{evt.action.replace(/_/g, " ").toUpperCase()}</span>{" "}
+                    <strong>{evt.actorName}</strong>
+                    <small className="os-muted">{evt.summary}</small>
+                  </div>
+                </div>
+              ))}
+          </div>
         </section>
       </div>
     </div>

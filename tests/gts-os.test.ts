@@ -506,3 +506,54 @@ test("full 16-scenario executive business cycle handles customer creation, callo
   });
   assert.equal(ws.serviceRequests.find((s) => s.id === "sr-1")?.status, "resolved");
 });
+
+test("GTS OS Supabase foundation migration enforces 24 OS tables, RLS, anon revoke, and server DB guards", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), "supabase", "migrations", "20261203110000_gts_os_foundation.sql"),
+    "utf8",
+  );
+
+  for (const requiredTable of [
+    "gts_os_org_settings",
+    "gts_os_role_grants",
+    "gts_os_customers",
+    "gts_os_employees",
+    "gts_os_employee_certifications",
+    "gts_os_estimates",
+    "gts_os_estimate_lines",
+    "gts_os_projects",
+    "gts_os_change_orders",
+    "gts_os_devices",
+    "gts_os_review_decisions",
+    "gts_os_time_entries",
+    "gts_os_expenses",
+    "gts_os_invoices",
+    "gts_os_invoice_lines",
+    "gts_os_payments",
+    "gts_os_warranties",
+    "gts_os_service_requests",
+    "gts_os_import_batches",
+    "gts_os_gl_accounts",
+    "gts_os_gl_journal_entries",
+    "gts_os_shifts",
+    "gts_os_leave_requests",
+    "gts_os_audit_events",
+  ]) {
+    assert.ok(sql.includes(requiredTable), `Missing table definition or RLS grant: ${requiredTable}`);
+  }
+
+  for (const requiredGuard of [
+    "guard_gl_production_lock",
+    "guard_os_review_immutable",
+    "guard_os_invoice",
+    "guard_os_time_entry",
+    "guard_os_shift_overlap",
+    "guard_os_audit_immutable",
+    "from anon;",
+    "alter table public.gts_os_service_requests alter column project_id drop not null;",
+  ]) {
+    assert.ok(sql.includes(requiredGuard), `Missing database guard/constraint: ${requiredGuard}`);
+  }
+});

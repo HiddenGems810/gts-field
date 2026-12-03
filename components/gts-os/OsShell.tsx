@@ -128,6 +128,7 @@ export default function OsShell() {
   const [notice, setNotice] = useState("");
   const [online, setOnline] = useState(true);
   const [ready, setReady] = useState(false);
+  const [knowHowOpen, setKnowHowOpen] = useState(false);
 
   const visibleModules = useMemo(
     () => NAV_MODULES.filter((m) => ALLOWED_MODULES_FOR_ROLE[activeRole].includes(m.id)),
@@ -194,6 +195,14 @@ export default function OsShell() {
   }, [hydrateAll]);
 
   useEffect(() => {
+    const requestedMod = new URLSearchParams(window.location.search).get("module");
+    if (
+      requestedMod &&
+      NAV_MODULES.some((m) => m.id === requestedMod) &&
+      ALLOWED_MODULES_FOR_ROLE[activeRole].includes(requestedMod as OsModuleId)
+    ) {
+      setActiveModule(requestedMod as OsModuleId);
+    }
     const syncNet = () => setOnline(navigator.onLine);
     syncNet();
     window.addEventListener("online", syncNet);
@@ -617,11 +626,14 @@ export default function OsShell() {
           </p>
           {activeRole !== "customer" && (
             <div className="os-rail-links">
+              <Link href="/demo/walkthrough" prefetch={false}>
+                10-Step Company Playbook ↗
+              </Link>
               <Link href="/" prefetch={false}>
                 Standalone GTS Field ↗
               </Link>
-              <Link href="/demo/walkthrough" prefetch={false}>
-                Walkthrough ↗
+              <Link href="/login" prefetch={false}>
+                Live Team Sign-In ↗
               </Link>
             </div>
           )}
@@ -637,6 +649,13 @@ export default function OsShell() {
           </div>
 
           <div className="os-topbar-status">
+            <button
+              type="button"
+              className="os-ghost-btn os-knowhow-trigger"
+              onClick={() => setKnowHowOpen(true)}
+            >
+              ? Know-How Playbook
+            </button>
             <span className="os-status-pill">
               <i className={online ? "is-online" : "is-offline"} />
               {online ? "SANDBOX · ONLINE" : "SANDBOX · OFFLINE READY"}
@@ -1078,6 +1097,143 @@ export default function OsShell() {
           </button>
         ))}
       </nav>
+
+      {knowHowOpen && (
+        <div
+          className="os-invoice-modal os-no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="GTS OS Company Know-How Playbook"
+        >
+          <div className="os-knowhow-card">
+            <header className="os-panel-head">
+              <div>
+                <span>COMPANY KNOW-HOW PLAYBOOK</span>
+                <h3>How GTS OS &amp; Field Run End-to-End</h3>
+              </div>
+              <div className="os-btn-group">
+                <Link
+                  href="/demo/walkthrough"
+                  className="os-primary-btn os-link-btn"
+                  prefetch={false}
+                >
+                  Open 10-Step Presentation ↗
+                </Link>
+                <button
+                  type="button"
+                  className="os-ghost-btn"
+                  onClick={() => setKnowHowOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+            </header>
+
+            <p className="os-muted" style={{ marginBottom: 14 }}>
+              Every role enforces strict separation of duties across Field Execution, Workforce
+              Operations, Financial Billing, and Customer Service—giving GTS full ownership without
+              Connecteam or QuickBooks Invoicing fees.
+            </p>
+
+            <div className="os-knowhow-grid">
+              <div className="os-entity-card">
+                <span className="os-code">01 · QUOTE → PROJECT → SHIFT</span>
+                <h4>Customer Quote &amp; Atomic Dispatch</h4>
+                <p className="os-muted">
+                  Create itemized quotes with tax rules and milestone splits. One approval creates
+                  the Project, Field Work Order, Device slots, and Shift cleanly.
+                </p>
+                {ALLOWED_MODULES_FOR_ROLE[activeRole].includes("pipeline") && (
+                  <button
+                    type="button"
+                    className="os-ghost-btn"
+                    onClick={() => {
+                      setActiveModule("pipeline");
+                      setKnowHowOpen(false);
+                    }}
+                  >
+                    Open 02 Pipeline →
+                  </button>
+                )}
+              </div>
+
+              <div className="os-entity-card">
+                <span className="os-code">02 · CREW, CALL-OUTS &amp; CLOCK</span>
+                <h4>Connecteam Workforce Replacement</h4>
+                <p className="os-muted">
+                  Double-booking shifts are blocked. Same-day call-outs reassign cover techs and sync
+                  the active Field Work Order lead immediately. Wages stay hidden from tech roles.
+                </p>
+                {ALLOWED_MODULES_FOR_ROLE[activeRole].includes("operations") && (
+                  <button
+                    type="button"
+                    className="os-ghost-btn"
+                    onClick={() => {
+                      setActiveModule("operations");
+                      setKnowHowOpen(false);
+                    }}
+                  >
+                    Open 03 Operations →
+                  </button>
+                )}
+              </div>
+
+              <div className="os-entity-card">
+                <span className="os-code">03 · OFFLINE COMMISSIONING &amp; QC</span>
+                <h4>Field Record → PM Correction Loop</h4>
+                <p className="os-muted">
+                  Technicians verify devices, checks, and photos offline in IndexedDB. Techs cannot
+                  approve their own jobs; PMs inspect and issue targeted corrections or approve.
+                </p>
+                {ALLOWED_MODULES_FOR_ROLE[activeRole].includes("field") && (
+                  <button
+                    type="button"
+                    className="os-ghost-btn"
+                    onClick={() => {
+                      setActiveModule("field");
+                      setKnowHowOpen(false);
+                    }}
+                  >
+                    Open 05 Field Bridge →
+                  </button>
+                )}
+              </div>
+
+              <div className="os-entity-card">
+                <span className="os-code">04 · BILLING GATE, PDF &amp; PORTAL</span>
+                <h4>QuickBooks Billing Replacement &amp; Warranties</h4>
+                <p className="os-muted">
+                  PM Ops Approval unlocks milestone readiness; Billing Controller reviews profit and
+                  prints tax invoices. Closing seals PDF packets &amp; 12-month Client warranties.
+                </p>
+                {ALLOWED_MODULES_FOR_ROLE[activeRole].includes("finance") ? (
+                  <button
+                    type="button"
+                    className="os-ghost-btn"
+                    onClick={() => {
+                      setActiveModule("finance");
+                      setKnowHowOpen(false);
+                    }}
+                  >
+                    Open 04 Finance →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="os-ghost-btn"
+                    onClick={() => {
+                      setActiveModule("client");
+                      setKnowHowOpen(false);
+                    }}
+                  >
+                    Open 06 Client Portal →
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { getSupabaseConfig } from "@/lib/supabase/config";
 import {
   buildOsBackupBundle,
   parseAndValidateOsBackup,
@@ -46,6 +48,49 @@ export default function ControlMigrationView({
   const [preview, setPreview] = useState<MigrationDryRunPreview | null>(null);
   const [controlMessage, setControlMessage] = useState("");
   const [controlError, setControlError] = useState("");
+  const [dbCheckStatus, setDbCheckStatus] = useState<string>("Not checked yet");
+  const [dbCheckDetail, setDbCheckDetail] = useState<string>(
+    "Run a safe read-only schema & anon RLS lock verification against the configured Supabase endpoint.",
+  );
+
+  const supabaseCfg = getSupabaseConfig();
+
+  async function verifySupabaseSchemaLock() {
+    setDbCheckStatus("Checking...");
+    if (!supabaseCfg) {
+      setDbCheckStatus("NOT CONFIGURED");
+      setDbCheckDetail("NEXT_PUBLIC_SUPABASE_URL / publishable key are not set in this build.");
+      return;
+    }
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const [fieldRes, osRes] = await Promise.all([
+        supabase.from("gts_field_organizations").select("id").limit(1),
+        supabase.from("gts_os_invoices").select("id").limit(1),
+      ]);
+      const fieldCode = fieldRes.error?.code ?? "ok";
+      const osCode = osRes.error?.code ?? "ok";
+      if (fieldCode === "42501" && osCode === "42501") {
+        setDbCheckStatus("VERIFIED · SCHEMA LIVE & ANON LOCKED");
+        setDbCheckDetail(
+          "Connected to configured Supabase project: both gts_field_* and gts_os_* schemas exist and correctly reject unauthenticated anon queries (Postgres 42501).",
+        );
+      } else if (fieldCode === "PGRST205" || osCode === "PGRST205") {
+        setDbCheckStatus("PENDING MIGRATION");
+        setDbCheckDetail(
+          `Schema cache missing table(s) (${fieldCode} / ${osCode}). Apply pending SQL migrations.`,
+        );
+      } else {
+        setDbCheckStatus("REACHABLE · AUTHENTICATED OR CUSTOM STATE");
+        setDbCheckDetail(`Response codes: field=${fieldCode}, os=${osCode}.`);
+      }
+    } catch (err) {
+      setDbCheckStatus("OFFLINE OR UNREACHABLE");
+      setDbCheckDetail(
+        err instanceof Error ? err.message : "Could not reach Supabase endpoint from this browser.",
+      );
+    }
+  }
 
   const isAdmin = activeRole === "admin" || activeRole === "billing_manager";
 
@@ -354,6 +399,30 @@ export default function ControlMigrationView({
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <hr className="os-divider" />
+
+          <header className="os-panel-head">
+            <div>
+              <span>LIVE BACKEND BOUNDARY</span>
+              <h3>Supabase Schema &amp; Anon RLS Verification</h3>
+            </div>
+            <span className="os-mono-count">{supabaseCfg ? "CONFIGURED" : "OFFLINE"}</span>
+          </header>
+
+          <div className="os-pipeline-row" data-testid="supabase-connectivity-card">
+            <div>
+              <span className="os-code">{dbCheckStatus}</span>
+              <small className="os-muted">{dbCheckDetail}</small>
+            </div>
+            <button
+              type="button"
+              className="os-ghost-btn"
+              onClick={() => void verifySupabaseSchemaLock()}
+            >
+              Verify Schema &amp; Lock ↻
+            </button>
           </div>
 
           <hr className="os-divider" />
