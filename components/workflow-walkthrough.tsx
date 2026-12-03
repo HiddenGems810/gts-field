@@ -1,5 +1,7 @@
 "use client";
 
+import HeaderArrow from "./header-arrow";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -186,17 +188,17 @@ export default function WorkflowWalkthrough() {
         <span className="walkthrough-header-label">
           <i aria-hidden="true" /> OPERATING WORKFLOW · GTS OS &amp; FIELD
         </span>
-        <div className="walkthrough-header-links">
+        <nav className="walkthrough-header-links" aria-label="Operations">
           <Link href="/os" className="walkthrough-exit" prefetch={false}>
-            GTS OS <span aria-hidden="true">↗</span>
+            GTS OS <HeaderArrow />
           </Link>
           <Link href="/demo" className="walkthrough-exit" prefetch={false}>
-            Field Console <span aria-hidden="true">↗</span>
+            Field Console <HeaderArrow />
           </Link>
           <Link href="/login" className="walkthrough-exit" prefetch={false}>
-            Team Sign-In <span aria-hidden="true">↗</span>
+            Team Sign-In <HeaderArrow />
           </Link>
-        </div>
+        </nav>
       </header>
 
       <main className="walkthrough-main">
