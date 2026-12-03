@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 const scenes = [
-  { label: "Set up the job", eyebrow: "01 / WORK ORDER", title: "Start with a clear assignment.", copy: "The project manager creates the work order, sets the site and scope, then assigns the field lead. One record gives the team a shared starting point." },
-  { label: "Approve the plan", eyebrow: "02 / SITE PLAN", title: "Put the right drawing in the field.", copy: "The manager uploads a revision and approves it. The technician sees the current approved plan on the assigned job, while earlier revisions remain in the record." },
-  { label: "Open the assignment", eyebrow: "03 / TECHNICIAN", title: "The crew arrives with context.", copy: "The technician opens the assignment, confirms the scope and reviews the approved coverage reference before installation begins." },
-  { label: "Document the install", eyebrow: "04 / FIELD RECORD", title: "Capture the work as it happens.", copy: "Five installation checks, the required coverage and device photos, and a useful field note build one reviewable record." },
-  { label: "Submit for review", eyebrow: "05 / HANDOFF", title: "Send a complete record forward.", copy: "Submission checks the required details before the handoff. The project manager receives the checklist, evidence and note together." },
-  { label: "Resolve corrections", eyebrow: "06 / CORRECTION LOOP", title: "Make review feedback actionable.", copy: "If something needs attention, the manager returns a specific correction. The technician updates the record and resubmits; each decision stays in the audit trail." },
-  { label: "Close out the work", eyebrow: "07 / APPROVAL", title: "Approval becomes a usable deliverable.", copy: "After the project manager approves the work, GTS Field generates a clean closeout record with the plan revision, verified checks, field photos, note and review decision." },
-  { label: "Move to the next job", eyebrow: "08 / OPERATIONS", title: "Finish one job. Keep the team moving.", copy: "The closed installation joins completed work and the next assignment stays queued. Teammates can coordinate in a private inbox." },
+  { label: "Set up the job", eyebrow: "01 / COMMAND CENTER", title: "Start with a clear assignment.", copy: "Open any work order with its site context, priority, device schedule, and field lead. Every job maintains its own isolated IndexedDB record on device." },
+  { label: "Approve the plan", eyebrow: "02 / SITE PLAN", title: "Put the right drawing in the field.", copy: "The manager approves a plan revision before work begins. Technicians verify individual cameras against the interactive floor schematic while earlier revisions remain archived." },
+  { label: "Open the assignment", eyebrow: "03 / TECHNICIAN", title: "The crew arrives with context.", copy: "The technician opens the assignment, reviews device locations and mounts on the schematic, and confirms the installation scope offline or online." },
+  { label: "Document the install", eyebrow: "04 / FIELD RECORD", title: "Capture work and device proof together.", copy: "Device-level verification, five mandatory installation checks, validated coverage and hardware photos, and a field note build one reviewable record." },
+  { label: "Submit for review", eyebrow: "05 / HANDOFF", title: "Send a complete record forward.", copy: "Submission enforces mandatory checks, devices, photos, and notes before locking the revision and routing it to the Project Manager review queue." },
+  { label: "Resolve corrections", eyebrow: "06 / CORRECTION LOOP", title: "Make review feedback traceable.", copy: "If an item fails inspection, the manager flags exact devices or checklist items. Resubmissions preserve every prior review round cleanly in the audit timeline." },
+  { label: "Close out the work", eyebrow: "07 / APPROVAL", title: "Approval becomes a sealed deliverable.", copy: "After final approval, GTS Field generates an immutable closeout record with a SHA verification digest, device table, photo manifest, PDF export, and JSON backup." },
+  { label: "Move to the next job", eyebrow: "08 / OPERATIONS", title: "Finish one job. Keep the fleet moving.", copy: "Sealed jobs lock against accidental edits while remaining work orders, open corrections, and coordination threads stay live in the Command Center." },
 ];
 
 const installChecks = ["Coverage matches plan", "Mounts sealed", "Cables labeled", "Live view and recording", "Operator handoff tested"];
@@ -150,7 +150,7 @@ function VisualScene({ step }: { step: number }) {
   </div>;
   if (step === 6) return <div className="walk-visual-content walk-closeout-scene">
     <div className="walk-closeout-paper"><div className="walk-paper-head"><img src="/brand/gts-field-wordmark.png" alt="GTS Field" width="493" height="105" /><span>INSTALLATION<br />CLOSEOUT RECORD</span></div><div className="walk-paper-title"><span>DEMO-1048 <i>·</i> VIDEO SURVEILLANCE</span><h3>Public Safety Annex</h3><p>Cedar Grove, Georgia · Synthetic site record</p></div><div className="walk-paper-facts"><div><span>FIELD LEAD</span><b>Jordan Ellis</b></div><div><span>PROJECT MANAGER</span><b>Maya Chen</b></div><div><span>APPROVED PLAN</span><b>Rev 03 · Sample</b></div><div><span>REVIEW</span><b>Approved for closeout</b></div></div><div className="walk-paper-section"><span>INSTALLATION CHECKS</span><b>5 verified <i>✓</i></b></div><div className="walk-paper-section"><span>FIELD EVIDENCE</span><b>Coverage · Device <i>✓</i></b></div><div className="walk-paper-section"><span>FIELD NOTE</span><b>Submitted by Jordan Ellis <i>✓</i></b></div><div className="walk-paper-section"><span>PROJECT REVIEW</span><b>Approved by Maya Chen <i>✓</i></b></div><div className="walk-paper-footer"><span>PRINT-READY RECORD</span><span>GTS FIELD / DEMO</span></div></div>
-    <div className="walk-paper-side"><span className="walk-step-label-small">FINAL DELIVERABLE</span><h3>Work, evidence<br />and review in one file.</h3><p>This demo sheet prints or saves as PDF. The team workspace keeps a versioned snapshot and JSON export.</p><span className="walk-paper-stamp">APPROVED</span></div>
+    <div className="walk-paper-side"><span className="walk-step-label-small">FINAL DELIVERABLE</span><h3>Work, evidence<br />and review in one file.</h3><p>This record prints cleanly to PDF or exports as a structured JSON snapshot—carrying checks, device schedule, photo checksums, and every review round.</p><span className="walk-paper-stamp">APPROVED</span></div>
   </div>;
   return <div className="walk-visual-content walk-queue-scene">
     <VisualTopline label="WORK ORDER QUEUE" state="TEAM WORKSPACE" />
@@ -166,8 +166,7 @@ function VisualTopline({ label, state }: { label: string; state: string }) {
 }
 
 function FloorPlan() {
-  return <svg viewBox="0 0 360 210" role="img" aria-labelledby="floor-plan-title floor-plan-desc">
-    <title id="floor-plan-title">Synthetic camera coverage plan</title><desc id="floor-plan-desc">A sample building layout with four marked surveillance zones.</desc>
+  return <svg viewBox="0 0 360 210" role="img" aria-label="Synthetic camera coverage plan: a sample building layout with four marked surveillance zones">
     <path className="walk-floor-wall" d="M21 19h318v167H21zM21 88h104v98M125 19v68m0 0h88v99m0-99h126M213 123h126M273 88v35" />
     <path className="walk-floor-route" d="M37 171 91 111l55 49 67-69 66 43 46-77" />
     <circle className="walk-floor-camera" cx="37" cy="171" r="5" /><circle className="walk-floor-camera" cx="91" cy="111" r="5" /><circle className="walk-floor-camera" cx="213" cy="91" r="5" /><circle className="walk-floor-camera" cx="325" cy="57" r="5" />

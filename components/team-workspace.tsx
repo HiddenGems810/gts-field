@@ -120,7 +120,7 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
       .on("postgres_changes", { event: "*", schema: "public", table: "gts_field_evidence" }, () => void refreshRecords())
       .subscribe();
     return () => { live = false; window.clearInterval(timer); window.removeEventListener("focus", onFocus); void browser.current?.removeChannel(channel); };
-  }, [organizationId, userId, workOrders]);
+  }, [organizationId, userId]);
 
   useEffect(() => {
     let live = true;
