@@ -45,6 +45,53 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
         </div>
       </section>
 
+      <section className="os-showcase-band" aria-label="GTS Field and enterprise platform overview">
+        <article className="os-showcase-feature">
+          <img
+            src="/demo-assets/gts-hero-command.jpg"
+            alt="Weatherproof 4K security camera installation with anodized aluminum EMT conduit"
+          />
+          <div className="os-showcase-overlay">
+            <span className="os-kicker">COMPANY-OWNED OPERATING CORE</span>
+            <h3>Built to unify quoting, field commissioning &amp; billing gates without SaaS lock-in.</h3>
+            <p>
+              Consolidate Connecteam shift scheduling and QuickBooks milestone invoicing under GTS-owned
+              PostgreSQL + IndexedDB architecture, with strict CPA General Ledger safeguards.
+            </p>
+            <div className="os-showcase-actions">
+              <a href="/demo/walkthrough" className="os-primary-btn os-link-btn">
+                10-Step Know-How Tour →
+              </a>
+              <a href="/login" className="os-ghost-btn os-link-btn">
+                Live Workspace Sign-In ↗
+              </a>
+            </div>
+          </div>
+        </article>
+        <div className="os-showcase-side">
+          <figure className="os-showcase-specimen">
+            <img
+              src="/demo-assets/gts-rack-headend.jpg"
+              alt="Structured IDF rack termination with managed PoE switch and NVR chassis"
+            />
+            <figcaption>
+              <span>IDF HEADEND STANDARD</span>
+              <strong>PoE+ Switch, NVR &amp; Verified Patch Termination</strong>
+            </figcaption>
+          </figure>
+          <figure className="os-showcase-specimen">
+            <img
+              src="/demo-assets/gts-field-install-kit.jpg"
+              alt="Technician field toolkit with site CAD floor plan tablet, laser meter, and Cat6A tools"
+            />
+            <figcaption>
+              <span>OFFLINE FIELD EXECUTION</span>
+              <strong>CAD Revisions, Serial Capture &amp; 5-Point QC</strong>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
       <section className="os-kpi-grid" aria-label="Executive metrics">
         {cards.map((metric) => (
           <article key={metric.id} className="os-kpi-card">

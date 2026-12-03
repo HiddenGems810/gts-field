@@ -590,7 +590,7 @@ function VisualScene({ step }: { step: number }) {
           </div>
         </div>
         <div className="walk-phone-side">
-          <span className="walk-phone-side-index">05 FIELD EXECUTION</span>
+          <span className="walk-phone-side-index">06 FIELD EXECUTION</span>
           <h3>
             Built for risers
             <br />
@@ -603,6 +603,22 @@ function VisualScene({ step }: { step: number }) {
           <span className="walk-mini-steps">
             <i>{installChecks.length} checks</i> + <b>photos</b> + <i>serials</i>
           </span>
+          <div className="walk-specimen-pair">
+            <figure>
+              <img
+                src="/demo-assets/gts-field-install-kit.jpg"
+                alt="Technician calibration tablet and low-voltage commissioning kit"
+              />
+              <figcaption>TOOLKIT SPECIMEN</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="/demo-assets/gts-evidence-bay-fov.jpg"
+                alt="Verified loading bay surveillance camera coverage angle at dusk"
+              />
+              <figcaption>COVERAGE FOV PROOF</figcaption>
+            </figure>
+          </div>
         </div>
       </div>
     );
@@ -820,6 +836,16 @@ function VisualScene({ step }: { step: number }) {
             <em>CPA GATE</em>
           </article>
         </section>
+      </div>
+      <div className="walk-headend-banner">
+        <img
+          src="/demo-assets/gts-rack-headend.jpg"
+          alt="IDF communication rack headend ready for serialized warranty handoff"
+        />
+        <div>
+          <span>COMMISSIONED &amp; ARCHIVED</span>
+          <strong>Full Ownership · Zero SaaS Subscription Dependency</strong>
+        </div>
       </div>
       <div className="walk-queue-end">
         <span className="walk-avatar">GTS</span>
