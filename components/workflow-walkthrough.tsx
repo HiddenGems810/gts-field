@@ -166,8 +166,7 @@ function VisualTopline({ label, state }: { label: string; state: string }) {
 }
 
 function FloorPlan() {
-  return <svg viewBox="0 0 360 210" role="img" aria-labelledby="floor-plan-title floor-plan-desc">
-    <title id="floor-plan-title">Synthetic camera coverage plan</title><desc id="floor-plan-desc">A sample building layout with four marked surveillance zones.</desc>
+  return <svg viewBox="0 0 360 210" role="img" aria-label="Synthetic camera coverage plan: a sample building layout with four marked surveillance zones">
     <path className="walk-floor-wall" d="M21 19h318v167H21zM21 88h104v98M125 19v68m0 0h88v99m0-99h126M213 123h126M273 88v35" />
     <path className="walk-floor-route" d="M37 171 91 111l55 49 67-69 66 43 46-77" />
     <circle className="walk-floor-camera" cx="37" cy="171" r="5" /><circle className="walk-floor-camera" cx="91" cy="111" r="5" /><circle className="walk-floor-camera" cx="213" cy="91" r="5" /><circle className="walk-floor-camera" cx="325" cy="57" r="5" />
