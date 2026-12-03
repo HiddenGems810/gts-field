@@ -8,7 +8,12 @@ import {
   formatUsdFromCents,
   generateGlJournalPreview,
 } from "@/lib/os/finance-engine";
-import type { GtsOsWorkspace, OsRole, PaymentRecord } from "@/lib/os/types";
+import type {
+  ExpenseRecord,
+  GtsOsWorkspace,
+  OsRole,
+  PaymentRecord,
+} from "@/lib/os/types";
 
 type Props = {
   workspace: GtsOsWorkspace;
@@ -35,6 +40,18 @@ type Props = {
     costUsd: number;
     approveImmediately: boolean;
   }) => Promise<void>;
+  onDecideChangeOrder: (
+    changeOrderId: string,
+    decision: "approve" | "reject",
+  ) => Promise<void>;
+  onRecordExpense: (input: {
+    projectId: string;
+    vendor: string;
+    category: ExpenseRecord["category"];
+    description: string;
+    amountUsd: number;
+    receiptRef: string;
+  }) => Promise<void>;
 };
 
 export default function FinanceView({
@@ -46,6 +63,8 @@ export default function FinanceView({
   onPrepareMilestoneInvoice,
   onRecordPayment,
   onCreateChangeOrder,
+  onDecideChangeOrder,
+  onRecordExpense,
 }: Props) {
   const [selectedProjectId, setSelectedProjectId] = useState(
     workspace.projects.find((p) => p.code === "DEMO-1039")?.id ?? workspace.projects[0]?.id ?? "",
@@ -63,8 +82,17 @@ export default function FinanceView({
   const [coReason, setCoReason] = useState("");
   const [coAmountUsd, setCoAmountUsd] = useState("950");
   const [coCostUsd, setCoCostUsd] = useState("380");
+  const [coApproveNow, setCoApproveNow] = useState(false);
+
+  const [expVendor, setExpVendor] = useState("");
+  const [expCategory, setExpCategory] = useState<ExpenseRecord["category"]>("hardware");
+  const [expDesc, setExpDesc] = useState("");
+  const [expAmountUsd, setExpAmountUsd] = useState("420");
+  const [expRef, setExpRef] = useState("");
 
   const canBill = activeRole === "admin" || activeRole === "billing_manager";
+  const canApproveCo =
+    activeRole === "admin" || activeRole === "billing_manager" || activeRole === "project_manager";
   const journalRows = generateGlJournalPreview(workspace);
   const selectedProject = workspace.projects.find((p) => p.id === selectedProjectId) ?? workspace.projects[0];
 
@@ -91,15 +119,49 @@ export default function FinanceView({
         reason: coReason,
         amountUsd: Number(coAmountUsd),
         costUsd: Number(coCostUsd),
-        approveImmediately: true,
+        approveImmediately: coApproveNow,
       });
       setCoTitle("");
       setCoReason("");
-      setFinanceMessage(`Approved change order added to ${selectedProject.code}.`);
+      setFinanceMessage(
+        coApproveNow
+          ? `Approved change order added to ${selectedProject.code}.`
+          : `Change order submitted for ${selectedProject.code} (awaiting approval).`,
+      );
     } catch (err) {
       setFinanceError(err instanceof Error ? err.message : "Could not add change order.");
     }
   }
+
+  async function handleAddExpense(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setFinanceError("");
+    setFinanceMessage("");
+    if (!selectedProject) return;
+    try {
+      await onRecordExpense({
+        projectId: selectedProject.id,
+        vendor: expVendor,
+        category: expCategory,
+        description: expDesc,
+        amountUsd: Number(expAmountUsd),
+        receiptRef: expRef,
+      });
+      setExpVendor("");
+      setExpDesc("");
+      setExpRef("");
+      setFinanceMessage(`Recorded expense against ${selectedProject.code} job costing.`);
+    } catch (err) {
+      setFinanceError(err instanceof Error ? err.message : "Could not log expense.");
+    }
+  }
+
+  const projectChangeOrders = selectedProject
+    ? workspace.changeOrders.filter((c) => c.projectId === selectedProject.id)
+    : [];
+  const projectExpenses = selectedProject
+    ? workspace.expenses.filter((ex) => ex.projectId === selectedProject.id)
+    : [];
 
   return (
     <div className="os-stack">
@@ -151,9 +213,7 @@ export default function FinanceView({
                 const rec = recordsByOrderId[selectedProject.workOrderId];
                 const costing = computeProjectJobCosting(workspace, selectedProject);
                 const opsApproved =
-                  Boolean(selectedProject.operationalApprovedAt) ||
-                  rec?.phase === "approved" ||
-                  rec?.phase === "closed";
+                  Boolean(projectHasOpsApproval(selectedProject, rec)) || false;
 
                 return (
                   <div className="os-billing-box">
@@ -175,8 +235,10 @@ export default function FinanceView({
                         </strong>
                       </div>
                       <div>
-                        <span>CONTRACT AUTHORIZED</span>
-                        <strong>{formatUsdFromCents(costing.authorizedTotalCents)}</strong>
+                        <span>DIRECT COST / MARGIN EST</span>
+                        <strong>
+                          {formatUsdFromCents(costing.verifiedDirectCostCents)} ({costing.estimatedContractMarginPercent}% est)
+                        </strong>
                       </div>
                     </div>
 
@@ -265,10 +327,45 @@ export default function FinanceView({
 
           <header className="os-panel-head">
             <div>
-              <span>APPROVED CHANGE ORDER ENTRY</span>
-              <h3>Add Change Order to {selectedProject?.code}</h3>
+              <span>CHANGE ORDERS ON {selectedProject?.code}</span>
+              <h3>Pending &amp; Approved Scope Additions ({projectChangeOrders.length})</h3>
             </div>
           </header>
+
+          {projectChangeOrders.length > 0 && (
+            <div className="os-card-list" style={{ marginBottom: 14 }}>
+              {projectChangeOrders.map((co) => (
+                <div key={co.id} className="os-pipeline-row">
+                  <div>
+                    <span className="os-code">{co.number}</span>{" "}
+                    <strong>{co.title}</strong> ({formatUsdFromCents(co.amountCents)})
+                    <small className="os-muted">{co.reason}</small>
+                  </div>
+                  <div className="os-btn-group">
+                    <span className={`os-badge is-${co.status}`}>{co.status.replace(/_/g, " ")}</span>
+                    {co.status === "pending_approval" && canApproveCo && (
+                      <>
+                        <button
+                          type="button"
+                          className="os-ghost-btn"
+                          onClick={() => void onDecideChangeOrder(co.id, "approve")}
+                        >
+                          Approve CO
+                        </button>
+                        <button
+                          type="button"
+                          className="os-ghost-btn"
+                          onClick={() => void onDecideChangeOrder(co.id, "reject")}
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           <form className="os-form" onSubmit={handleAddCo}>
             <div className="os-form-grid">
@@ -307,8 +404,92 @@ export default function FinanceView({
                 />
               </label>
             </div>
+            <label className="os-checkbox-row">
+              <input
+                type="checkbox"
+                checked={coApproveNow}
+                onChange={(e) => setCoApproveNow(e.target.checked)}
+              />
+              <span>Customer sign-off already received (approve immediately; uncheck to send for Customer Portal review)</span>
+            </label>
+            <button type="submit" className="os-ghost-btn" disabled={busy || !canApproveCo}>
+              {coApproveNow ? "Approve & Attach Change Order →" : "Create Pending Change Order →"}
+            </button>
+          </form>
+
+          <hr className="os-divider" />
+
+          <header className="os-panel-head">
+            <div>
+              <span>MATERIAL &amp; VENDOR JOB COSTING</span>
+              <h3>Expenses on {selectedProject?.code} ({projectExpenses.length})</h3>
+            </div>
+          </header>
+
+          {projectExpenses.length > 0 && (
+            <div className="os-card-list" style={{ marginBottom: 14 }}>
+              {projectExpenses.map((ex) => (
+                <div key={ex.id} className="os-pipeline-row">
+                  <div>
+                    <strong>{ex.vendor}</strong> · <span className="os-code">{ex.category}</span>
+                    <small className="os-muted">{ex.description} · Ref {ex.receiptRef}</small>
+                  </div>
+                  <strong>{formatUsdFromCents(ex.amountCents)}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form className="os-form" onSubmit={handleAddExpense}>
+            <div className="os-form-grid">
+              <label>
+                <span>Vendor / Supplier</span>
+                <input
+                  placeholder="Graybar Electrical"
+                  value={expVendor}
+                  onChange={(e) => setExpVendor(e.target.value)}
+                />
+              </label>
+              <label>
+                <span>Category</span>
+                <select
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value as ExpenseRecord["category"])}
+                >
+                  <option value="hardware">Hardware / Mounts</option>
+                  <option value="cabling">Conduit / Cat6A Cabling</option>
+                  <option value="subcontract">Subcontractor</option>
+                  <option value="permit">Municipal Permit</option>
+                  <option value="other">Other Field Material</option>
+                </select>
+              </label>
+              <label>
+                <span>Description</span>
+                <input
+                  placeholder="200ft 3/4in rigid conduit & NEMA fittings"
+                  value={expDesc}
+                  onChange={(e) => setExpDesc(e.target.value)}
+                />
+              </label>
+              <label>
+                <span>Amount (USD) &amp; Receipt Ref</span>
+                <div className="os-btn-group">
+                  <input
+                    type="number"
+                    min={1}
+                    value={expAmountUsd}
+                    onChange={(e) => setExpAmountUsd(e.target.value)}
+                  />
+                  <input
+                    placeholder="PO-GB-551"
+                    value={expRef}
+                    onChange={(e) => setExpRef(e.target.value)}
+                  />
+                </div>
+              </label>
+            </div>
             <button type="submit" className="os-ghost-btn" disabled={busy || !canBill}>
-              Approve &amp; Attach Change Order →
+              + Log Material Expense into Project Job Costing
             </button>
           </form>
         </section>
@@ -343,6 +524,15 @@ export default function FinanceView({
                   <p className="os-muted">
                     {customer?.name} · {project?.code} · {inv.milestoneLabel} · Due {inv.dueOn}
                   </p>
+                  {inv.lines.length > 0 && (
+                    <div className="os-inv-lines">
+                      {inv.lines.map((line) => (
+                        <small key={line.id} className="os-muted" style={{ display: "block" }}>
+                          • {line.description}: {formatUsdFromCents(line.amountCents)}
+                        </small>
+                      ))}
+                    </div>
+                  )}
                   {inv.operationalApprovedRef && (
                     <small className="os-lime">Ops Sign-off Ref: {inv.operationalApprovedRef}</small>
                   )}
@@ -464,5 +654,16 @@ export default function FinanceView({
         </section>
       </div>
     </div>
+  );
+}
+
+function projectHasOpsApproval(
+  project: GtsOsWorkspace["projects"][number],
+  rec: FieldRecord | undefined,
+): boolean {
+  return (
+    Boolean(project.operationalApprovedAt) ||
+    rec?.phase === "approved" ||
+    rec?.phase === "closed"
   );
 }

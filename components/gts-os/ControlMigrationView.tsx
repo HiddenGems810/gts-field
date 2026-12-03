@@ -164,8 +164,11 @@ export default function ControlMigrationView({
                 </select>
               </label>
               <label>
-                <span>Load CSV File</span>
-                <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} />
+                <span>Upload Custom CSV File</span>
+                <label className="os-ghost-btn os-file-label">
+                  Choose CSV File ↑
+                  <input type="file" accept=".csv,text/csv" hidden onChange={handleCsvFileUpload} />
+                </label>
               </label>
             </div>
 

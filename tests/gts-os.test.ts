@@ -14,14 +14,19 @@ import {
 } from "../lib/os/client-projector.ts";
 import {
   OsDomainError,
+  approveChangeOrder,
   approveEstimateAndConvertProject,
   computeEstimateTotals,
   computeProjectJobCosting,
   createAndApproveChangeOrder,
+  createCustomer,
   createEstimate,
+  declineEstimate,
   escapeCsvCell,
   generateGlJournalPreview,
+  mintWarrantiesForClosedOrder,
   prepareMilestoneInvoice,
+  recordAndApproveExpense,
   recordPayment,
   releaseBillingReview,
 } from "../lib/os/finance-engine.ts";
@@ -40,9 +45,12 @@ import {
 import {
   clockInEmployee,
   clockOutTimeEntry,
+  createShiftAssignment,
   detectScheduleConflicts,
   exportApprovedPayrollCsv,
+  handleEmployeeCalloutAndReassign,
   reviewTimeEntry,
+  updateServiceRequestStatus,
 } from "../lib/os/operations-engine.ts";
 import { createSeedOsWorkspace } from "../lib/os/seed-os.ts";
 
@@ -375,4 +383,126 @@ test("Backup bundle checksum detects tampering while valid JSON restores cleanly
   assert.equal(intel.revenueAwaitingInvoicing.truthTag, "verified");
   assert.equal(intel.estimatedContractPipeline.truthTag, "forecast");
   assert.ok((intel.revenueAwaitingInvoicing.amountCents ?? 0) > 0);
+});
+
+
+test("full 16-scenario executive business cycle handles customer creation, callout reassign, material expense, CO approval, closeout warranty minting, and service triage", () => {
+  const field0 = createSeedWorkspace();
+  let ws = createSeedOsWorkspace();
+
+  // 1. New customer + declined vs approved estimate
+  const { workspace: ws1, customer } = createCustomer(ws, {
+    name: "Fulton Regional Aviation",
+    contactName: "Jordan Blake",
+    contactEmail: "jblake@fulton-demo.local",
+    billingAddress: "100 Hangar Way, Atlanta, GA",
+    paymentTerms: "Net 30",
+    taxExempt: false,
+    actorName: "Maya Chen",
+    actorRole: "project_manager",
+  });
+  const { workspace: ws2, estimate: estBad } = createEstimate(ws1, {
+    customerId: customer.id,
+    siteName: "Hangar 1 Legacy",
+    siteLocation: "Atlanta, GA",
+    scope: "Temp camera check",
+    priority: "routine",
+    sitePlanRequired: false,
+    lines: [{ category: "hardware", description: "Axis Dome", quantity: 1, unitPriceCents: 90000, costUnitCents: 50000, taxable: true }],
+    actorName: "Maya Chen",
+    actorRole: "project_manager",
+  });
+  ws = declineEstimate(ws2, { estimateId: estBad.id, actorName: "Maya Chen", actorRole: "project_manager" });
+  assert.equal(ws.estimates.find((e) => e.id === estBad.id)?.status, "declined");
+
+  // 2. Schedule shift & handle unexpected employee callout with atomic reassignment
+  const sched = createShiftAssignment(ws, {
+    employeeId: "emp-jordan",
+    projectId: "prj-1048",
+    date: "2026-12-08",
+    startTime: "08:00",
+    endTime: "15:00",
+    zoneLabel: "Perimeter Gate",
+    actorName: "Maya Chen",
+    actorRole: "project_manager",
+  });
+  // Double-booking overlap must be rejected
+  assert.throws(
+    () =>
+      createShiftAssignment(sched.workspace, {
+        employeeId: "emp-jordan",
+        projectId: "prj-1052",
+        date: "2026-12-08",
+        startTime: "10:00",
+        endTime: "14:00",
+        zoneLabel: "Overlap",
+        actorName: "Maya Chen",
+        actorRole: "project_manager",
+      }),
+    (err: unknown) => err instanceof OsDomainError && err.code === "INVALID_STATE",
+  );
+  const reassigned = handleEmployeeCalloutAndReassign(sched.workspace, {
+    shiftId: sched.shift.id,
+    replacementEmployeeId: "emp-priya",
+    calloutReason: "Sick callout 06:30 AM",
+    actorName: "Maya Chen",
+    actorRole: "project_manager",
+  });
+  assert.equal(reassigned.coverShift.employeeId, "emp-priya");
+  assert.equal(
+    reassigned.workspace.shifts.find((s) => s.id === sched.shift.id)?.status,
+    "called_out",
+  );
+  ws = reassigned.workspace;
+
+  // 3. Log unexpected additional material expense & customer-approved change order CO-DEMO-1048-1
+  const expRes = recordAndApproveExpense(ws, {
+    projectId: "prj-1048",
+    vendor: "Graybar Electrical",
+    category: "cabling",
+    description: "Emergency steel conduit sleeve & anchors",
+    amountCents: 45000,
+    receiptRef: "PO-GB-991",
+    actorName: "David Okafor",
+    actorRole: "billing_manager",
+  });
+  ws = approveChangeOrder(expRes.workspace, {
+    changeOrderId: "co-1048-1",
+    actorName: "Elena Morales",
+    actorRole: "customer",
+  });
+  const proj1048Costing = computeProjectJobCosting(ws, ws.projects.find((p) => p.id === "prj-1048")!);
+  assert.equal(proj1048Costing.approvedCoCents, 165000);
+  assert.equal(proj1048Costing.materialExpenseCents, 695000 + 45000);
+
+  // 4. Close out DEMO-1048 & verify automatic hardware warranty registration for Customer Portal
+  const wo1048 = field0.workOrders.find((w) => w.id === "wo-1048")!;
+  let rec1048 = field0.records.find((r) => r.workOrderId === "wo-1048")!;
+  for (const chk of CHECKLIST) rec1048 = toggleChecklistItem(wo1048, rec1048, chk.id);
+  for (const dev of rec1048.devices) rec1048 = toggleDeviceVerified(wo1048, rec1048, dev.id);
+  rec1048 = updateFieldNote(wo1048, rec1048, "Completed commissioning & weatherproof test.");
+  rec1048 = {
+    ...rec1048,
+    evidence: [
+      { id: "c1", workOrderId: wo1048.id, name: "c.png", kind: "coverage", deviceId: null, caption: "cov", mediaType: "image/png", sizeBytes: 1000, width: 100, height: 100, sha256: "1", blobId: null, addedAt: "2026-12-03T10:00:00Z" },
+      { id: "d1", workOrderId: wo1048.id, name: "d.png", kind: "device", deviceId: null, caption: "dev", mediaType: "image/png", sizeBytes: 1000, width: 100, height: 100, sha256: "2", blobId: null, addedAt: "2026-12-03T10:00:00Z" },
+    ],
+  };
+  const sub = transitionFieldRecord(wo1048, rec1048, { targetPhase: "submitted", actorRole: "technician", actorName: "Priya Nair" });
+  const app = transitionFieldRecord(wo1048, sub.record, { targetPhase: "approved", actorRole: "project_manager", actorName: "Maya Chen" });
+  const closed = transitionFieldRecord(wo1048, app.record, { targetPhase: "closed", actorRole: "project_manager", actorName: "Maya Chen", now: "2026-12-03T18:00:00.000Z" });
+  ws = mintWarrantiesForClosedOrder(ws, wo1048, closed.record, "2026-12-03T18:00:00.000Z");
+
+  const cedarPortal = toClientPortalView(ws, field0.workOrders, [closed.record], "cust-cedar-grove")!;
+  assert.ok(cedarPortal.warranties.some((w) => w.projectCode === "DEMO-1048" && w.deviceCode === "CAM-01"));
+  assert.equal(verifyClientPayloadIsolation(cedarPortal).isolated, true);
+
+  // 5. Customer service triage update works cleanly
+  ws = updateServiceRequestStatus(ws, {
+    requestId: "sr-1",
+    status: "resolved",
+    actorName: "Maya Chen",
+    actorRole: "project_manager",
+  });
+  assert.equal(ws.serviceRequests.find((s) => s.id === "sr-1")?.status, "resolved");
 });

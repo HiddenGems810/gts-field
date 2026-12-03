@@ -9,8 +9,10 @@ import type {
 import {
   OS_ROLE_PERMISSIONS,
   type ChangeOrderRecord,
+  type CustomerRecord,
   type EstimateLine,
   type EstimateRecord,
+  type ExpenseRecord,
   type GtsOsWorkspace,
   type InvoiceLine,
   type InvoiceRecord,
@@ -21,6 +23,7 @@ import {
   type OsRole,
   type PaymentRecord,
   type ProjectRecord,
+  type WarrantyRecord,
 } from "./types.ts";
 
 export class OsDomainError extends Error {
@@ -485,12 +488,19 @@ export function approveChangeOrder(
     now?: string;
   },
 ): GtsOsWorkspace {
-  assertOsPermission(input.actorRole, "approve_change_order");
+  if (input.actorRole === "customer") {
+    assertOsPermission(input.actorRole, "customer_decide_co");
+  } else {
+    assertOsPermission(input.actorRole, "approve_change_order");
+  }
   const now = input.now ?? new Date().toISOString();
   const co = workspace.changeOrders.find((c) => c.id === input.changeOrderId);
   if (!co) throw new OsDomainError("VALIDATION_FAILED", "Change order not found.");
   if (co.status === "approved") {
     throw new OsDomainError("INVALID_STATE", `Change order ${co.number} is already approved.`);
+  }
+  if (co.status === "rejected") {
+    throw new OsDomainError("INVALID_STATE", `Change order ${co.number} was declined.`);
   }
   const updated: ChangeOrderRecord = {
     ...co,
@@ -515,6 +525,240 @@ export function approveChangeOrder(
       ),
       ...workspace.auditEvents,
     ],
+  };
+}
+
+export function rejectChangeOrder(
+  workspace: GtsOsWorkspace,
+  input: {
+    changeOrderId: string;
+    actorName: string;
+    actorRole: OsRole;
+    now?: string;
+  },
+): GtsOsWorkspace {
+  if (input.actorRole === "customer") {
+    assertOsPermission(input.actorRole, "customer_decide_co");
+  } else {
+    assertOsPermission(input.actorRole, "approve_change_order");
+  }
+  const now = input.now ?? new Date().toISOString();
+  const co = workspace.changeOrders.find((c) => c.id === input.changeOrderId);
+  if (!co) throw new OsDomainError("VALIDATION_FAILED", "Change order not found.");
+  if (co.status === "approved") {
+    throw new OsDomainError("INVALID_STATE", `Change order ${co.number} is already approved.`);
+  }
+  const updated: ChangeOrderRecord = { ...co, status: "rejected" };
+  return {
+    ...workspace,
+    updatedAt: now,
+    changeOrders: workspace.changeOrders.map((item) => (item.id === co.id ? updated : item)),
+    auditEvents: [
+      makeAuditEvent(
+        input.actorName,
+        input.actorRole,
+        "finance",
+        "change_order_rejected",
+        "change_order",
+        co.id,
+        `Declined change order ${co.number}`,
+        now,
+      ),
+      ...workspace.auditEvents,
+    ],
+  };
+}
+
+export function createCustomer(
+  workspace: GtsOsWorkspace,
+  input: {
+    name: string;
+    contactName: string;
+    contactEmail: string;
+    billingAddress: string;
+    paymentTerms: CustomerRecord["paymentTerms"];
+    taxExempt: boolean;
+    actorName: string;
+    actorRole: OsRole;
+    now?: string;
+  },
+): { workspace: GtsOsWorkspace; customer: CustomerRecord } {
+  assertOsPermission(input.actorRole, "manage_estimates");
+  const now = input.now ?? new Date().toISOString();
+  const cleanName = input.name.trim();
+  const cleanEmail = input.contactEmail.trim().toLowerCase();
+  if (cleanName.length < 2 || !cleanEmail.includes("@")) {
+    throw new OsDomainError("VALIDATION_FAILED", "Provide a customer company name and valid email.");
+  }
+  if (workspace.customers.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
+    throw new OsDomainError("INVALID_STATE", `Customer "${cleanName}" already exists.`);
+  }
+  const customer: CustomerRecord = {
+    id: `cust-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    contactName: input.contactName.trim() || cleanName,
+    contactEmail: cleanEmail,
+    billingAddress: input.billingAddress.trim() || "Address pending confirmation",
+    paymentTerms: input.paymentTerms,
+    taxExempt: input.taxExempt,
+    createdAt: now,
+  };
+  return {
+    customer,
+    workspace: {
+      ...workspace,
+      updatedAt: now,
+      customers: [customer, ...workspace.customers],
+      auditEvents: [
+        makeAuditEvent(
+          input.actorName,
+          input.actorRole,
+          "finance",
+          "customer_created",
+          "customer",
+          customer.id,
+          `Created customer account ${customer.name}`,
+          now,
+        ),
+        ...workspace.auditEvents,
+      ],
+    },
+  };
+}
+
+export function declineEstimate(
+  workspace: GtsOsWorkspace,
+  input: {
+    estimateId: string;
+    actorName: string;
+    actorRole: OsRole;
+    now?: string;
+  },
+): GtsOsWorkspace {
+  assertOsPermission(input.actorRole, "manage_estimates");
+  const now = input.now ?? new Date().toISOString();
+  const est = workspace.estimates.find((e) => e.id === input.estimateId);
+  if (!est) throw new OsDomainError("VALIDATION_FAILED", "Estimate not found.");
+  if (est.status === "converted") {
+    throw new OsDomainError("INVALID_STATE", "Converted estimates cannot be declined.");
+  }
+  return {
+    ...workspace,
+    updatedAt: now,
+    estimates: workspace.estimates.map((e) =>
+      e.id === est.id ? { ...e, status: "declined", updatedAt: now, version: e.version + 1 } : e,
+    ),
+    auditEvents: [
+      makeAuditEvent(
+        input.actorName,
+        input.actorRole,
+        "finance",
+        "estimate_declined",
+        "estimate",
+        est.id,
+        `Marked estimate ${est.number} as declined`,
+        now,
+      ),
+      ...workspace.auditEvents,
+    ],
+  };
+}
+
+export function recordAndApproveExpense(
+  workspace: GtsOsWorkspace,
+  input: {
+    projectId: string;
+    vendor: string;
+    category: ExpenseRecord["category"];
+    description: string;
+    amountCents: number;
+    receiptRef: string;
+    actorName: string;
+    actorRole: OsRole;
+    now?: string;
+  },
+): { workspace: GtsOsWorkspace; expense: ExpenseRecord } {
+  assertOsPermission(input.actorRole, "record_expense");
+  const now = input.now ?? new Date().toISOString();
+  const project = workspace.projects.find((p) => p.id === input.projectId);
+  if (!project) throw new OsDomainError("VALIDATION_FAILED", "Project not found.");
+  const amountCents = Math.round(input.amountCents);
+  if (!input.vendor.trim() || !input.description.trim() || !Number.isFinite(amountCents) || amountCents <= 0) {
+    throw new OsDomainError("VALIDATION_FAILED", "Expense requires vendor, description, and positive amount.");
+  }
+  const expense: ExpenseRecord = {
+    id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    projectId: project.id,
+    vendor: input.vendor.trim(),
+    category: input.category,
+    description: input.description.trim(),
+    amountCents,
+    incurredOn: now.slice(0, 10),
+    receiptRef: input.receiptRef.trim() || `REC-${Date.now().toString().slice(-5)}`,
+    approved: input.actorRole !== "technician",
+  };
+  return {
+    expense,
+    workspace: {
+      ...workspace,
+      updatedAt: now,
+      expenses: [expense, ...workspace.expenses],
+      auditEvents: [
+        makeAuditEvent(
+          input.actorName,
+          input.actorRole,
+          "finance",
+          "expense_recorded",
+          "expense",
+          expense.id,
+          `Logged ${expense.category} expense ${formatUsdFromCents(expense.amountCents)} on ${project.code} (${expense.vendor})`,
+          now,
+        ),
+        ...workspace.auditEvents,
+      ],
+    },
+  };
+}
+
+export function mintWarrantiesForClosedOrder(
+  workspace: GtsOsWorkspace,
+  workOrder: WorkOrder,
+  fieldRecord: FieldRecord,
+  now = new Date().toISOString(),
+): GtsOsWorkspace {
+  const project = workspace.projects.find((p) => p.workOrderId === workOrder.id);
+  if (!project || fieldRecord.phase !== "closed") return workspace;
+
+  const installedOn = (fieldRecord.closedAt ?? now).slice(0, 10);
+  const expYear = Number(installedOn.slice(0, 4)) + 3;
+  const warrantyExpiresOn = `${expYear}${installedOn.slice(4)}`;
+
+  const newWarranties: WarrantyRecord[] = [];
+  for (const dev of fieldRecord.devices) {
+    if (!dev.verified) continue;
+    const alreadyExists = workspace.warranties.some(
+      (w) => w.projectId === project.id && w.deviceCode === dev.code,
+    );
+    if (alreadyExists) continue;
+    newWarranties.push({
+      id: `war-${project.id}-${dev.code.toLowerCase()}`,
+      customerId: project.customerId,
+      projectId: project.id,
+      deviceCode: dev.code,
+      deviceModel: dev.model,
+      serialNumber: `GTS-${project.code}-${dev.code}`,
+      zone: dev.zone,
+      installedOn,
+      warrantyExpiresOn,
+      coverageTerms: "36-Month OEM Hardware + 12-Month GTS Seal & Termination Warranty",
+    });
+  }
+
+  if (newWarranties.length === 0) return workspace;
+  return {
+    ...workspace,
+    updatedAt: now,
+    warranties: [...newWarranties, ...workspace.warranties],
   };
 }
 

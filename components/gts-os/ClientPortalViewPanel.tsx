@@ -21,6 +21,10 @@ type Props = {
     severity: ServiceRequestRecord["severity"];
     description: string;
   }) => Promise<void>;
+  onDecideChangeOrder: (
+    changeOrderId: string,
+    decision: "approve" | "reject",
+  ) => Promise<void>;
 };
 
 export default function ClientPortalViewPanel({
@@ -29,6 +33,7 @@ export default function ClientPortalViewPanel({
   records,
   busy,
   onCreateServiceRequest,
+  onDecideChangeOrder,
 }: Props) {
   const [customerId, setCustomerId] = useState(workspace.customers[0]?.id ?? "");
   const [subject, setSubject] = useState("");
@@ -42,9 +47,12 @@ export default function ClientPortalViewPanel({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!view || !subject.trim() || !description.trim()) return;
-    const projectId = selectedProjId || view.projects[0]?.id || "";
-    if (!projectId) return;
+    if (!view) return;
+    if (!subject.trim() || !description.trim()) {
+      setFeedback("Provide a request subject and description before submitting.");
+      return;
+    }
+    const projectId = selectedProjId || view.projects[0]?.id || "general-inquiry";
     await onCreateServiceRequest({
       customerId: view.customer.id,
       projectId,
@@ -65,12 +73,11 @@ export default function ClientPortalViewPanel({
     <div className="os-stack">
       <section className="os-section-intro">
         <div>
-          <span className="os-kicker">GTS CLIENT · SANDBOX PORTAL PROJECTION</span>
+          <span className="os-kicker">GTS CLIENT · ZERO-TRUST SANDBOX PORTAL</span>
           <h2>{view.customer.name} — Customer Account Hub.</h2>
           <p>
-            Customer-safe DTO projection showing approved scope, invoices, service requests,
-            serial-bound warranties, and sealed completion digests. Zero internal labor costs,
-            markups, or private field records are exposed.
+            Customer-safe projection showing approved scope, change orders awaiting customer sign-off,
+            invoices, service requests, commissioned serial warranties, and sealed completion digests.
           </p>
         </div>
         <div className="os-portal-controls">
@@ -169,6 +176,62 @@ export default function ClientPortalViewPanel({
 
           <header className="os-panel-head">
             <div>
+              <span>CHANGE ORDER AUTHORIZATIONS</span>
+              <h3>Scope Revisions ({view.changeOrders.length})</h3>
+            </div>
+          </header>
+
+          {view.changeOrders.length === 0 ? (
+            <p className="os-muted">No change orders on this customer account.</p>
+          ) : (
+            <div className="os-card-list">
+              {view.changeOrders.map((co) => (
+                <div key={co.id} className="os-pipeline-row">
+                  <div>
+                    <span className="os-code">{co.number}</span>{" "}
+                    <strong>{co.title}</strong> ({formatUsdFromCents(co.customerAmountCents)})
+                    <small className="os-muted">
+                      {co.projectCode} · {co.reason}
+                    </small>
+                  </div>
+                  <div className="os-btn-group">
+                    <span className={`os-badge is-${co.status}`}>{co.status.replace(/_/g, " ")}</span>
+                    {co.status === "pending_approval" && (
+                      <>
+                        <button
+                          type="button"
+                          className="os-primary-btn"
+                          disabled={busy}
+                          onClick={async () => {
+                            await onDecideChangeOrder(co.id, "approve");
+                            setFeedback(`Customer approved ${co.number}.`);
+                          }}
+                        >
+                          Approve CO
+                        </button>
+                        <button
+                          type="button"
+                          className="os-ghost-btn"
+                          disabled={busy}
+                          onClick={async () => {
+                            await onDecideChangeOrder(co.id, "reject");
+                            setFeedback(`Declined ${co.number}.`);
+                          }}
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <hr className="os-divider" />
+
+          <header className="os-panel-head">
+            <div>
               <span>WARRANTY REGISTRY</span>
               <h3>Commissioned Serial Records ({view.warranties.length})</h3>
             </div>
@@ -235,7 +298,7 @@ export default function ClientPortalViewPanel({
 
           <header className="os-panel-head">
             <div>
-              <span>REQUEST SUPPORT OR EXPANSION</span>
+              <span>WARRANTY SERVICE OR NEW WORK INQUIRY</span>
               <h3>Submit Customer Service Request</h3>
             </div>
           </header>
@@ -245,7 +308,7 @@ export default function ClientPortalViewPanel({
               <label>
                 <span>Site / Project</span>
                 <select
-                  value={selectedProjId || view.projects[0]?.id || ""}
+                  value={selectedProjId || view.projects[0]?.id || "general-inquiry"}
                   onChange={(e) => setSelectedProjId(e.target.value)}
                 >
                   {view.projects.map((p) => (
@@ -253,6 +316,7 @@ export default function ClientPortalViewPanel({
                       {p.code} — {p.siteName}
                     </option>
                   ))}
+                  <option value="general-inquiry">New Installation / General Account Inquiry</option>
                 </select>
               </label>
               <label>
@@ -265,14 +329,14 @@ export default function ClientPortalViewPanel({
                 >
                   <option value="routine">Routine</option>
                   <option value="priority">Priority</option>
-                  <option value="urgent">Urgent</option>
+                  <option value="urgent">Urgent / Warranty</option>
                 </select>
               </label>
             </div>
             <label>
               <span>Subject</span>
               <input
-                placeholder="Camera angle adjustment or VMS user onboarding"
+                placeholder="Warranty check on CAM-01 weather seal or new site quote"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
               />
@@ -280,12 +344,12 @@ export default function ClientPortalViewPanel({
             <label>
               <span>Details</span>
               <input
-                placeholder="Describe affected camera, gate, or access requirement"
+                placeholder="Describe affected camera serial, gate, or access requirement"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
             </label>
-            <button type="submit" className="os-primary-btn" disabled={busy || view.projects.length === 0}>
+            <button type="submit" className="os-primary-btn" disabled={busy}>
               Submit Customer Service Request →
             </button>
           </form>

@@ -109,7 +109,7 @@ export function computeIntelligenceSnapshot(
       arCodes.push(project.code);
     }
 
-    if (costing.billedSubtotalCents > 0) {
+    if (costing.billedSubtotalCents > 0 && opsApproved) {
       realizedBilledSubtotalCents += costing.billedSubtotalCents;
       realizedProfitCents += costing.realizedGrossProfitCents;
       realizedCodes.push(project.code);
@@ -261,10 +261,10 @@ export function computeIntelligenceSnapshot(
     },
     realizedBilledProfit: {
       id: "metric-realized-profit",
-      label: "Realized Billed Gross Margin",
+      label: "Completed-Project Gross Profit",
       amountCents: realizedProfitCents,
       truthTag: "verified",
-      explanation: `Billed subtotal ($${Math.round(realizedBilledSubtotalCents / 100).toLocaleString("en-US")}) minus approved time & expenses (before pending milestone billing).`,
+      explanation: `Approved jobs billed ($${Math.round(realizedBilledSubtotalCents / 100).toLocaleString("en-US")}) minus verified costs; excludes $${Math.round(awaitingInvoicingCents / 100).toLocaleString("en-US")} approved awaiting billing.`,
       contributingProjectCodes: realizedCodes,
     },
     estimatedContractPipeline: {

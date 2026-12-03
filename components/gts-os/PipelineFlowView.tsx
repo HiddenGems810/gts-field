@@ -6,13 +6,21 @@ import {
   computeEstimateTotals,
   formatUsdFromCents,
 } from "@/lib/os/finance-engine";
-import type { GtsOsWorkspace, OsRole } from "@/lib/os/types";
+import type { CustomerRecord, GtsOsWorkspace, OsRole } from "@/lib/os/types";
 
 type Props = {
   workspace: GtsOsWorkspace;
   recordsByOrderId: Record<string, FieldRecord>;
   activeRole: OsRole;
   busy: boolean;
+  onCreateCustomer: (input: {
+    name: string;
+    contactName: string;
+    contactEmail: string;
+    billingAddress: string;
+    paymentTerms: CustomerRecord["paymentTerms"];
+    taxExempt: boolean;
+  }) => Promise<CustomerRecord>;
   onCreateEstimate: (input: {
     customerId: string;
     siteName: string;
@@ -24,6 +32,7 @@ type Props = {
     unitCameraPriceUsd: number;
     laborHours: number;
   }) => Promise<void>;
+  onDeclineEstimate: (estimateId: string) => Promise<void>;
   onConvertEstimate: (
     estimateId: string,
     customerApproverName: string,
@@ -50,12 +59,21 @@ export default function PipelineFlowView({
   recordsByOrderId,
   activeRole,
   busy,
+  onCreateCustomer,
   onCreateEstimate,
+  onDeclineEstimate,
   onConvertEstimate,
   onOpenProjectInField,
   onJumpToModule,
 }: Props) {
   const [customerId, setCustomerId] = useState(workspace.customers[0]?.id ?? "");
+  const [showNewCustomer, setShowNewCustomer] = useState(false);
+  const [newCustName, setNewCustName] = useState("");
+  const [newCustContact, setNewCustContact] = useState("");
+  const [newCustEmail, setNewCustEmail] = useState("");
+  const [newCustAddr, setNewCustAddr] = useState("");
+  const [newCustTaxExempt, setNewCustTaxExempt] = useState(false);
+
   const [siteName, setSiteName] = useState("");
   const [siteLocation, setSiteLocation] = useState("");
   const [scope, setScope] = useState("");
@@ -76,6 +94,29 @@ export default function PipelineFlowView({
   const canManageEstimates =
     activeRole === "admin" || activeRole === "project_manager" || activeRole === "billing_manager";
   const canConvert = activeRole === "admin" || activeRole === "project_manager";
+
+  async function handleAddCustomer(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setFormError("");
+    try {
+      const created = await onCreateCustomer({
+        name: newCustName,
+        contactName: newCustContact,
+        contactEmail: newCustEmail,
+        billingAddress: newCustAddr,
+        paymentTerms: "Net 30",
+        taxExempt: newCustTaxExempt,
+      });
+      setCustomerId(created.id);
+      setNewCustName("");
+      setNewCustContact("");
+      setNewCustEmail("");
+      setNewCustAddr("");
+      setShowNewCustomer(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not add customer.");
+    }
+  }
 
   async function handleCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -111,8 +152,9 @@ export default function PipelineFlowView({
           <span className="os-kicker">UNIFIED OPERATIONAL WORKFLOW · ZERO DUPLICATE ENTRY</span>
           <h2>Customer → Estimate → Project → Field → Billing → Payment.</h2>
           <p>
-            Approving an estimate converts it atomically into a tracked Project, Field Work Order,
-            commissioned device schedule, and milestone billing plan in one transaction.
+            Onboard customers, prepare itemized surveillance quotes, and convert approved estimates
+            atomically into Projects, Work Orders, commissioned hardware schedules, and billing
+            milestones.
           </p>
         </div>
       </section>
@@ -130,7 +172,7 @@ export default function PipelineFlowView({
           <header className="os-panel-head">
             <div>
               <span>ESTIMATE-TO-PROJECT CONVERSION QUEUE</span>
-              <h3>Active Estimates ({workspace.estimates.length})</h3>
+              <h3>Active &amp; Historical Estimates ({workspace.estimates.length})</h3>
             </div>
             <span className="os-mono-count">30 / 40 / 30 MILESTONES</span>
           </header>
@@ -148,7 +190,7 @@ export default function PipelineFlowView({
                 <article key={est.id} className="os-entity-card">
                   <div className="os-entity-top">
                     <div>
-                      <span className="os-code">{est.number}</span>
+                      <span className="os-code">{est.number}</span>{" "}
                       <span className={`os-badge is-${est.status}`}>{est.status}</span>
                     </div>
                     <strong>{formatUsdFromCents(totals.totalCents)}</strong>
@@ -173,6 +215,8 @@ export default function PipelineFlowView({
                         Open in GTS Field →
                       </button>
                     </div>
+                  ) : est.status === "declined" ? (
+                    <p className="os-muted">Archived declined proposal for audit history.</p>
                   ) : (
                     <div className="os-entity-actions">
                       <button
@@ -190,6 +234,16 @@ export default function PipelineFlowView({
                             : "Approve & Convert to Project + WO →"
                           : "Switch role to PM or Admin to convert"}
                       </button>
+                      {canManageEstimates && (
+                        <button
+                          type="button"
+                          className="os-ghost-btn"
+                          disabled={busy}
+                          onClick={() => void onDeclineEstimate(est.id)}
+                        >
+                          Decline
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -246,15 +300,74 @@ export default function PipelineFlowView({
         <section className="os-panel">
           <header className="os-panel-head">
             <div>
-              <span>NEW COMMERCIAL ESTIMATE</span>
+              <span>CUSTOMER ONBOARDING &amp; ESTIMATE</span>
               <h3>Create Surveillance Quote</h3>
             </div>
-            <span className="os-mono-count">AUTO-SEEDS FIELD DEVICES</span>
+            {canManageEstimates && (
+              <button
+                type="button"
+                className="os-ghost-btn"
+                onClick={() => setShowNewCustomer((prev) => !prev)}
+              >
+                {showNewCustomer ? "Cancel New Customer" : "+ New Customer"}
+              </button>
+            )}
           </header>
+
+          {showNewCustomer && canManageEstimates && (
+            <form className="os-inline-drawer os-form" onSubmit={handleAddCustomer} style={{ marginBottom: 16 }}>
+              <div className="os-form-grid">
+                <label>
+                  <span>Company / Municipality Name</span>
+                  <input
+                    placeholder="Fulton Regional Aviation Center"
+                    value={newCustName}
+                    onChange={(e) => setNewCustName(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Primary Contact</span>
+                  <input
+                    placeholder="Jordan Blake (Facilities)"
+                    value={newCustContact}
+                    onChange={(e) => setNewCustContact(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Billing Email</span>
+                  <input
+                    type="email"
+                    placeholder="ap@fulton-demo.local"
+                    value={newCustEmail}
+                    onChange={(e) => setNewCustEmail(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Billing Address</span>
+                  <input
+                    placeholder="100 Hangar Way, Atlanta, GA"
+                    value={newCustAddr}
+                    onChange={(e) => setNewCustAddr(e.target.value)}
+                  />
+                </label>
+              </div>
+              <label className="os-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={newCustTaxExempt}
+                  onChange={(e) => setNewCustTaxExempt(e.target.checked)}
+                />
+                <span>Tax-exempt municipal / government entity</span>
+              </label>
+              <button type="submit" className="os-primary-btn" disabled={busy}>
+                Save Customer Account →
+              </button>
+            </form>
+          )}
 
           <form className="os-form" onSubmit={handleCreate}>
             <label>
-              <span>Customer</span>
+              <span>Customer Account</span>
               <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
                 {workspace.customers.map((c) => (
                   <option key={c.id} value={c.id}>

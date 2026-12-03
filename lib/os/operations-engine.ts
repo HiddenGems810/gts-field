@@ -35,7 +35,9 @@ export function detectScheduleConflicts(
   referenceDate = "2026-12-03",
 ): ScheduleConflict[] {
   const conflicts: ScheduleConflict[] = [];
-  const activeShifts = workspace.shifts.filter((s) => s.status !== "cancelled");
+  const activeShifts = workspace.shifts.filter(
+    (s) => s.status !== "cancelled" && s.status !== "called_out",
+  );
 
   // 1. Overlapping shifts for the same employee on the same date
   const byEmpDate = new Map<string, ShiftAssignment[]>();
@@ -442,4 +444,224 @@ export function exportApprovedPayrollCsv(workspace: GtsOsWorkspace): string {
     }),
   ];
   return lines.join("\r\n");
+}
+
+export function createShiftAssignment(
+  workspace: GtsOsWorkspace,
+  input: {
+    employeeId: string;
+    projectId: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    zoneLabel: string;
+    actorName: string;
+    actorRole: OsRole;
+    now?: string;
+  },
+): { workspace: GtsOsWorkspace; shift: ShiftAssignment } {
+  assertOsPermission(input.actorRole, "dispatch_shifts");
+  const now = input.now ?? new Date().toISOString();
+  const emp = workspace.employees.find((e) => e.id === input.employeeId && e.active);
+  const project = workspace.projects.find((p) => p.id === input.projectId);
+  if (!emp || !project) {
+    throw new OsDomainError("VALIDATION_FAILED", "Active employee and project are required to schedule a shift.");
+  }
+  const startMin = parseMinutesOfDay(input.startTime);
+  const endMin = parseMinutesOfDay(input.endTime);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || endMin <= startMin) {
+    throw new OsDomainError("VALIDATION_FAILED", "Valid shift date and end time after start time are required.");
+  }
+
+  const conflicting = workspace.shifts.find(
+    (s) =>
+      s.employeeId === emp.id &&
+      s.date === input.date &&
+      s.status !== "cancelled" &&
+      s.status !== "called_out" &&
+      Math.max(parseMinutesOfDay(s.startTime), startMin) < Math.min(parseMinutesOfDay(s.endTime), endMin),
+  );
+  if (conflicting) {
+    throw new OsDomainError(
+      "INVALID_STATE",
+      `Schedule overlap: ${emp.name} is already assigned to ${conflicting.workOrderCode} (${conflicting.startTime}-${conflicting.endTime}).`,
+    );
+  }
+
+  const shift: ShiftAssignment = {
+    id: `sh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    employeeId: emp.id,
+    projectId: project.id,
+    workOrderCode: project.code,
+    date: input.date,
+    startTime: input.startTime,
+    endTime: input.endTime,
+    zoneLabel: input.zoneLabel.trim() || project.siteName,
+    status: "scheduled",
+  };
+
+  return {
+    shift,
+    workspace: {
+      ...workspace,
+      updatedAt: now,
+      shifts: [shift, ...workspace.shifts],
+      auditEvents: [
+        {
+          id: `aud-${Date.now()}-sh`,
+          timestamp: now,
+          actorName: input.actorName,
+          actorRole: input.actorRole,
+          domain: "operations",
+          action: "shift_scheduled",
+          entityType: "shift",
+          entityId: shift.id,
+          summary: `Scheduled ${emp.name} on ${project.code} (${shift.date} ${shift.startTime}-${shift.endTime})`,
+        },
+        ...workspace.auditEvents,
+      ],
+    },
+  };
+}
+
+export function handleEmployeeCalloutAndReassign(
+  workspace: GtsOsWorkspace,
+  input: {
+    shiftId: string;
+    replacementEmployeeId: string;
+    calloutReason: string;
+    actorName: string;
+    actorRole: OsRole;
+    now?: string;
+  },
+): {
+  workspace: GtsOsWorkspace;
+  coverShift: ShiftAssignment;
+  replacementName: string;
+  projectWorkOrderId: string;
+} {
+  assertOsPermission(input.actorRole, "dispatch_shifts");
+  const now = input.now ?? new Date().toISOString();
+  const original = workspace.shifts.find((s) => s.id === input.shiftId);
+  if (!original || original.status === "cancelled" || original.status === "called_out") {
+    throw new OsDomainError("INVALID_STATE", "Original shift is missing or already closed/called out.");
+  }
+  const replacement = workspace.employees.find(
+    (e) => e.id === input.replacementEmployeeId && e.active,
+  );
+  const origEmp = workspace.employees.find((e) => e.id === original.employeeId);
+  if (!replacement || replacement.id === original.employeeId) {
+    throw new OsDomainError("VALIDATION_FAILED", "Choose a different active employee to cover this shift.");
+  }
+  if (!input.calloutReason.trim()) {
+    throw new OsDomainError("VALIDATION_FAILED", "Record a callout reason before reassigning coverage.");
+  }
+
+  const startMin = parseMinutesOfDay(original.startTime);
+  const endMin = parseMinutesOfDay(original.endTime);
+  const overlap = workspace.shifts.find(
+    (s) =>
+      s.employeeId === replacement.id &&
+      s.date === original.date &&
+      s.status !== "cancelled" &&
+      s.status !== "called_out" &&
+      Math.max(parseMinutesOfDay(s.startTime), startMin) < Math.min(parseMinutesOfDay(s.endTime), endMin),
+  );
+  if (overlap) {
+    throw new OsDomainError(
+      "INVALID_STATE",
+      `Cannot reassign to ${replacement.name}: already committed on ${overlap.workOrderCode} (${overlap.startTime}-${overlap.endTime}).`,
+    );
+  }
+
+  const updatedOriginal: ShiftAssignment = {
+    ...original,
+    status: "called_out",
+    calloutReason: input.calloutReason.trim(),
+  };
+
+  const coverShift: ShiftAssignment = {
+    id: `sh-cov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    employeeId: replacement.id,
+    projectId: original.projectId,
+    workOrderCode: original.workOrderCode,
+    date: original.date,
+    startTime: original.startTime,
+    endTime: original.endTime,
+    zoneLabel: `${original.zoneLabel} (Callout Cover)`,
+    status: "scheduled",
+    reassignedFromEmployeeId: original.employeeId,
+  };
+
+  const nextProjects = workspace.projects.map((p) =>
+    p.id === original.projectId && p.assignedLeadId === original.employeeId
+      ? { ...p, assignedLeadId: replacement.id, updatedAt: now, version: p.version + 1 }
+      : p,
+  );
+
+  return {
+    coverShift,
+    replacementName: replacement.name,
+    projectWorkOrderId: `wo-${original.workOrderCode.replace(/^DEMO-/i, "")}`,
+    workspace: {
+      ...workspace,
+      updatedAt: now,
+      projects: nextProjects,
+      shifts: [
+        coverShift,
+        ...workspace.shifts.map((s) => (s.id === original.id ? updatedOriginal : s)),
+      ],
+      auditEvents: [
+        {
+          id: `aud-${Date.now()}-co-reassign`,
+          timestamp: now,
+          actorName: input.actorName,
+          actorRole: input.actorRole,
+          domain: "operations",
+          action: "callout_reassigned",
+          entityType: "shift",
+          entityId: coverShift.id,
+          summary: `${origEmp?.name ?? original.employeeId} called out on ${original.workOrderCode} ("${input.calloutReason.trim()}"); covered by ${replacement.name}`,
+        },
+        ...workspace.auditEvents,
+      ],
+    },
+  };
+}
+
+export function updateServiceRequestStatus(
+  workspace: GtsOsWorkspace,
+  input: {
+    requestId: string;
+    status: "open" | "dispatched" | "resolved";
+    actorName: string;
+    actorRole: OsRole;
+    now?: string;
+  },
+): GtsOsWorkspace {
+  assertOsPermission(input.actorRole, "dispatch_shifts");
+  const now = input.now ?? new Date().toISOString();
+  const req = workspace.serviceRequests.find((s) => s.id === input.requestId);
+  if (!req) throw new OsDomainError("VALIDATION_FAILED", "Service request not found.");
+  return {
+    ...workspace,
+    updatedAt: now,
+    serviceRequests: workspace.serviceRequests.map((s) =>
+      s.id === req.id ? { ...s, status: input.status } : s,
+    ),
+    auditEvents: [
+      {
+        id: `aud-${Date.now()}-sr`,
+        timestamp: now,
+        actorName: input.actorName,
+        actorRole: input.actorRole,
+        domain: "operations",
+        action: `service_request_${input.status}`,
+        entityType: "service_request",
+        entityId: req.id,
+        summary: `Service request "${req.subject}" marked ${input.status}`,
+      },
+      ...workspace.auditEvents,
+    ],
+  };
 }

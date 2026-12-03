@@ -26,11 +26,17 @@ import {
   persistWorkOrderAndRecord,
 } from "@/lib/storage/idb-store";
 import {
+  approveChangeOrder,
   approveEstimateAndConvertProject,
   createAndApproveChangeOrder,
+  createCustomer,
   createEstimate,
+  declineEstimate,
+  mintWarrantiesForClosedOrder,
   prepareMilestoneInvoice,
+  recordAndApproveExpense,
   recordPayment,
+  rejectChangeOrder,
   releaseBillingReview,
 } from "@/lib/os/finance-engine";
 import { computeIntelligenceSnapshot } from "@/lib/os/intelligence-engine";
@@ -48,12 +54,21 @@ import {
 import {
   clockInEmployee,
   clockOutTimeEntry,
+  createShiftAssignment,
   decideLeaveRequest,
+  handleEmployeeCalloutAndReassign,
   reviewTimeEntry,
   toggleBreakTimeEntry,
+  updateServiceRequestStatus,
 } from "@/lib/os/operations-engine";
 import { createSeedOsWorkspace } from "@/lib/os/seed-os";
-import type { GtsOsWorkspace, OsRole, PaymentRecord, ServiceRequestRecord } from "@/lib/os/types";
+import type {
+  ExpenseRecord,
+  GtsOsWorkspace,
+  OsRole,
+  PaymentRecord,
+  ServiceRequestRecord,
+} from "@/lib/os/types";
 import ClientPortalViewPanel from "./ClientPortalViewPanel";
 import ControlMigrationView from "./ControlMigrationView";
 import FieldBridgeView from "./FieldBridgeView";
@@ -81,6 +96,14 @@ const NAV_MODULES: Array<{ id: OsModuleId; code: string; label: string; shortLab
   { id: "control", code: "07", label: "Control", shortLabel: "Control" },
 ];
 
+const ALLOWED_MODULES_FOR_ROLE: Record<OsRole, readonly OsModuleId[]> = {
+  admin: ["intelligence", "pipeline", "operations", "finance", "field", "client", "control"],
+  project_manager: ["intelligence", "pipeline", "operations", "field", "control"],
+  billing_manager: ["intelligence", "pipeline", "finance", "client", "control"],
+  technician: ["operations", "field"],
+  customer: ["client"],
+};
+
 const ROLE_LABELS: Record<OsRole, { name: string; title: string }> = {
   admin: { name: "Executive Admin", title: "Full OS Access" },
   project_manager: { name: "Maya Chen", title: "Project Manager" },
@@ -105,6 +128,20 @@ export default function OsShell() {
   const [notice, setNotice] = useState("");
   const [online, setOnline] = useState(true);
   const [ready, setReady] = useState(false);
+
+  const visibleModules = useMemo(
+    () => NAV_MODULES.filter((m) => ALLOWED_MODULES_FOR_ROLE[activeRole].includes(m.id)),
+    [activeRole],
+  );
+
+  function switchRole(nextRole: OsRole) {
+    setActiveRole(nextRole);
+    const allowed = ALLOWED_MODULES_FOR_ROLE[nextRole];
+    if (!allowed.includes(activeModule)) {
+      setActiveModule(allowed[0]);
+    }
+    setNotice("");
+  }
 
   const hydrateAll = useCallback(async () => {
     const [fieldSnap, osRes] = await Promise.all([
@@ -170,11 +207,23 @@ export default function OsShell() {
     };
   }, []);
 
-  const persistOs = useCallback(async (next: GtsOsWorkspace, label = "Saved to IndexedDB (gts-os-v1)") => {
-    setOsWorkspace(next);
-    const res = await saveOsWorkspace(next);
-    setSaveLabel(res.ok ? label : res.message);
-  }, []);
+  const persistOs = useCallback(
+    async (
+      next: GtsOsWorkspace,
+      label = "Saved to IndexedDB (gts-os-v1)",
+      expectedUpdatedAt?: string,
+    ) => {
+      const res = await saveOsWorkspace(next, expectedUpdatedAt);
+      if (!res.ok && res.reason === "conflict") {
+        setSaveLabel(res.message);
+        await hydrateAll();
+        return;
+      }
+      setOsWorkspace(next);
+      setSaveLabel(res.ok ? label : res.message);
+    },
+    [hydrateAll],
+  );
 
   const persistField = useCallback(
     async (
@@ -262,7 +311,7 @@ export default function OsShell() {
         actorName: actor.name,
         actorRole: activeRole,
       });
-      await persistOs(next, "Estimate saved in IndexedDB");
+      await persistOs(next, "Estimate saved in IndexedDB", osWorkspace.updatedAt);
       setNotice("New customer estimate created and queued for conversion.");
     } finally {
       setBusy(false);
@@ -298,76 +347,11 @@ export default function OsShell() {
 
       await Promise.all([
         persistWorkOrderAndRecord(result.workOrder, result.fieldRecord),
-        persistOs(result.workspace, `Converted ${result.project.code} across OS + Field`),
+        persistOs(result.workspace, `Converted ${result.project.code} across OS + Field`, osWorkspace.updatedAt),
       ]);
       setNotice(
-        `Converted ${result.project.code}: created Project, Field Work Order, ${result.fieldRecord.devices.length} devices, and enabled Deposit Milestone.`,
+        `Converted ${result.project.code}: created Project, Field Work Order, ${result.fieldRecord.devices.length} devices, and Deposit Milestone.`,
       );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleReleaseBillingReview(projectId: string) {
-    setBusy(true);
-    try {
-      const proj = osWorkspace.projects.find((p) => p.id === projectId);
-      const rec = proj ? recordsByOrderId[proj.workOrderId] ?? null : null;
-      const actor = ROLE_LABELS[activeRole];
-      const next = releaseBillingReview(osWorkspace, {
-        projectId,
-        fieldRecord: rec,
-        actorName: actor.name,
-        actorRole: activeRole,
-      });
-      await persistOs(next);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handlePrepareMilestoneInvoice(
-    projectId: string,
-    milestoneId: string,
-    includeApprovedCos: boolean,
-  ) {
-    setBusy(true);
-    try {
-      const proj = osWorkspace.projects.find((p) => p.id === projectId);
-      const rec = proj ? recordsByOrderId[proj.workOrderId] ?? null : null;
-      const actor = ROLE_LABELS[activeRole];
-      const { workspace: next } = prepareMilestoneInvoice(osWorkspace, {
-        projectId,
-        milestoneId,
-        fieldRecord: rec,
-        includeApprovedChangeOrders: includeApprovedCos,
-        actorName: actor.name,
-        actorRole: activeRole,
-      });
-      await persistOs(next);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleRecordPayment(
-    invoiceId: string,
-    amountCents: number,
-    method: PaymentRecord["method"],
-    reference: string,
-  ) {
-    setBusy(true);
-    try {
-      const actor = ROLE_LABELS[activeRole];
-      const { workspace: next } = recordPayment(osWorkspace, {
-        invoiceId,
-        amountCents,
-        method,
-        reference,
-        actorName: actor.name,
-        actorRole: activeRole,
-      });
-      await persistOs(next);
     } finally {
       setBusy(false);
     }
@@ -530,34 +514,43 @@ export default function OsShell() {
         return { ...p, status: "in_field" as const, updatedAt: now };
       });
 
+      let nextOs: GtsOsWorkspace = {
+        ...osWorkspace,
+        updatedAt: now,
+        projects: nextProjects,
+        auditEvents: [
+          {
+            id: `aud-field-${Date.now()}`,
+            timestamp: now,
+            actorName: ROLE_LABELS[activeRole].name,
+            actorRole: activeRole,
+            domain: "field",
+            action: `field_${targetPhase}`,
+            entityType: "work_order",
+            entityId: order.id,
+            summary: `Field ${order.code}: transitioned to "${result.record.phase}"`,
+          },
+          ...osWorkspace.auditEvents,
+        ],
+      };
+
+      if (targetPhase === "closed") {
+        nextOs = mintWarrantiesForClosedOrder(nextOs, order, result.record, now);
+      }
+
       await persistOs(
-        {
-          ...osWorkspace,
-          updatedAt: now,
-          projects: nextProjects,
-          auditEvents: [
-            {
-              id: `aud-field-${Date.now()}`,
-              timestamp: now,
-              actorName: ROLE_LABELS[activeRole].name,
-              actorRole: activeRole,
-              domain: "field",
-              action: `field_${targetPhase}`,
-              entityType: "work_order",
-              entityId: order.id,
-              summary: `Field ${order.code}: transitioned to "${result.record.phase}"`,
-            },
-            ...osWorkspace.auditEvents,
-          ],
-        },
+        nextOs,
         targetPhase === "approved"
-          ? `${order.code} operationally approved — ready for Billing Review in Finance`
+          ? `${order.code} operationally approved — ready for Billing Review`
           : `Saved ${order.code} (${result.record.phase})`,
+        osWorkspace.updatedAt,
       );
       setNotice(
         targetPhase === "approved"
           ? `${order.code} operationally approved. Open 04 Finance to release Billing Review & invoice.`
-          : `${order.code} transitioned to ${result.record.phase}.`,
+          : targetPhase === "closed"
+            ? `${order.code} sealed and device hardware warranties registered to Customer Portal.`
+            : `${order.code} transitioned to ${result.record.phase}.`,
       );
       return true;
     } catch (err) {
@@ -581,12 +574,15 @@ export default function OsShell() {
         </div>
 
         <nav className="os-rail-nav" aria-label="Operating System Modules">
-          {NAV_MODULES.map((mod) => (
+          {visibleModules.map((mod) => (
             <button
               key={mod.id}
               type="button"
               className={`os-nav-btn${activeModule === mod.id ? " is-active" : ""}`}
-              onClick={() => setActiveModule(mod.id)}
+              onClick={() => {
+                setNotice("");
+                setActiveModule(mod.id);
+              }}
             >
               <span>{mod.code}</span>
               <strong>{mod.label}</strong>
@@ -603,7 +599,7 @@ export default function OsShell() {
           <select
             aria-label="Simulated OS role"
             value={activeRole}
-            onChange={(e) => setActiveRole(e.target.value as OsRole)}
+            onChange={(e) => switchRole(e.target.value as OsRole)}
           >
             <option value="admin">Executive Admin</option>
             <option value="project_manager">Project Manager (Maya Chen)</option>
@@ -619,14 +615,16 @@ export default function OsShell() {
           <p>
             No live payroll, bank feeds, or production Supabase database is mutated.
           </p>
-          <div className="os-rail-links">
-            <Link href="/" prefetch={false}>
-              Standalone GTS Field ↗
-            </Link>
-            <Link href="/demo/walkthrough" prefetch={false}>
-              Walkthrough ↗
-            </Link>
-          </div>
+          {activeRole !== "customer" && (
+            <div className="os-rail-links">
+              <Link href="/" prefetch={false}>
+                Standalone GTS Field ↗
+              </Link>
+              <Link href="/demo/walkthrough" prefetch={false}>
+                Walkthrough ↗
+              </Link>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -648,7 +646,7 @@ export default function OsShell() {
               <select
                 aria-label="Active OS role"
                 value={activeRole}
-                onChange={(e) => setActiveRole(e.target.value as OsRole)}
+                onChange={(e) => switchRole(e.target.value as OsRole)}
               >
                 <option value="admin">Admin</option>
                 <option value="project_manager">PM</option>
@@ -666,7 +664,11 @@ export default function OsShell() {
           {activeModule === "intelligence" && (
             <IntelligenceView
               intelligence={intelligence}
-              onJumpToModule={(mod) => setActiveModule(mod)}
+              onJumpToModule={(mod) => {
+                if (ALLOWED_MODULES_FOR_ROLE[activeRole].includes(mod)) {
+                  setActiveModule(mod);
+                }
+              }}
             />
           )}
 
@@ -676,13 +678,36 @@ export default function OsShell() {
               recordsByOrderId={recordsByOrderId}
               activeRole={activeRole}
               busy={busy}
+              onCreateCustomer={async (input) => {
+                const { workspace: next, customer } = createCustomer(osWorkspace, {
+                  ...input,
+                  actorName: ROLE_LABELS[activeRole].name,
+                  actorRole: activeRole,
+                });
+                await persistOs(next, `Created customer ${customer.name}`, osWorkspace.updatedAt);
+                return customer;
+              }}
               onCreateEstimate={handleCreateEstimate}
+              onDeclineEstimate={async (estimateId) => {
+                const next = declineEstimate(osWorkspace, {
+                  estimateId,
+                  actorName: ROLE_LABELS[activeRole].name,
+                  actorRole: activeRole,
+                });
+                await persistOs(next, "Estimate declined", osWorkspace.updatedAt);
+              }}
               onConvertEstimate={handleConvertEstimate}
               onOpenProjectInField={(woId) => {
                 setSelectedOrderId(woId);
-                setActiveModule("field");
+                if (ALLOWED_MODULES_FOR_ROLE[activeRole].includes("field")) {
+                  setActiveModule("field");
+                }
               }}
-              onJumpToModule={(mod) => setActiveModule(mod)}
+              onJumpToModule={(mod) => {
+                if (ALLOWED_MODULES_FOR_ROLE[activeRole].includes(mod)) {
+                  setActiveModule(mod);
+                }
+              }}
             />
           )}
 
@@ -699,7 +724,7 @@ export default function OsShell() {
                   actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next, "Clock-in saved offline/locally");
+                await persistOs(next, "Clock-in saved offline/locally", osWorkspace.updatedAt);
               }}
               onToggleBreak={async (entryId) => {
                 const next = toggleBreakTimeEntry(osWorkspace, {
@@ -707,7 +732,7 @@ export default function OsShell() {
                   actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next);
+                await persistOs(next, undefined, osWorkspace.updatedAt);
               }}
               onClockOut={async (entryId, dur) => {
                 const next = clockOutTimeEntry(osWorkspace, {
@@ -716,7 +741,7 @@ export default function OsShell() {
                   actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next, "Timesheet submitted for PM review");
+                await persistOs(next, "Timesheet submitted for PM review", osWorkspace.updatedAt);
               }}
               onReviewTimeEntry={async (entryId, decision, note) => {
                 const next = reviewTimeEntry(osWorkspace, {
@@ -726,7 +751,37 @@ export default function OsShell() {
                   actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next);
+                await persistOs(next, undefined, osWorkspace.updatedAt);
+              }}
+              onScheduleShift={async (input) => {
+                const { workspace: next } = createShiftAssignment(osWorkspace, {
+                  ...input,
+                  actorName: ROLE_LABELS[activeRole].name,
+                  actorRole: activeRole,
+                });
+                await persistOs(next, "Shift scheduled cleanly", osWorkspace.updatedAt);
+              }}
+              onCalloutReassign={async (input) => {
+                const res = handleEmployeeCalloutAndReassign(osWorkspace, {
+                  ...input,
+                  actorName: ROLE_LABELS[activeRole].name,
+                  actorRole: activeRole,
+                });
+                const affectedOrder = workOrders.find(
+                  (w) => w.code.toUpperCase() === res.coverShift.workOrderCode.toUpperCase(),
+                );
+                const affectedRec = affectedOrder ? recordsByOrderId[affectedOrder.id] : undefined;
+                if (affectedOrder && affectedRec) {
+                  await persistField(
+                    { ...affectedOrder, assignedTech: res.replacementName },
+                    affectedRec,
+                  );
+                }
+                await persistOs(
+                  res.workspace,
+                  `Reassigned shift to ${res.replacementName}`,
+                  osWorkspace.updatedAt,
+                );
               }}
               onDecideLeave={async (leaveId, decision) => {
                 const next = decideLeaveRequest(osWorkspace, {
@@ -735,7 +790,16 @@ export default function OsShell() {
                   actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next);
+                await persistOs(next, undefined, osWorkspace.updatedAt);
+              }}
+              onUpdateServiceRequest={async (requestId, status) => {
+                const next = updateServiceRequestStatus(osWorkspace, {
+                  requestId,
+                  status,
+                  actorName: ROLE_LABELS[activeRole].name,
+                  actorRole: activeRole,
+                });
+                await persistOs(next, `Service request ${status}`, osWorkspace.updatedAt);
               }}
             />
           )}
@@ -746,11 +810,57 @@ export default function OsShell() {
               recordsByOrderId={recordsByOrderId}
               activeRole={activeRole}
               busy={busy}
-              onReleaseBillingReview={handleReleaseBillingReview}
-              onPrepareMilestoneInvoice={handlePrepareMilestoneInvoice}
-              onRecordPayment={handleRecordPayment}
+              onReleaseBillingReview={async (projectId) => {
+                setBusy(true);
+                try {
+                  const proj = osWorkspace.projects.find((p) => p.id === projectId);
+                  const rec = proj ? recordsByOrderId[proj.workOrderId] ?? null : null;
+                  const next = releaseBillingReview(osWorkspace, {
+                    projectId,
+                    fieldRecord: rec,
+                    actorName: ROLE_LABELS[activeRole].name,
+                    actorRole: activeRole,
+                  });
+                  await persistOs(next, "Billing review released", osWorkspace.updatedAt);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              onPrepareMilestoneInvoice={async (projectId, milestoneId, includeApprovedCos) => {
+                setBusy(true);
+                try {
+                  const proj = osWorkspace.projects.find((p) => p.id === projectId);
+                  const rec = proj ? recordsByOrderId[proj.workOrderId] ?? null : null;
+                  const { workspace: next } = prepareMilestoneInvoice(osWorkspace, {
+                    projectId,
+                    milestoneId,
+                    fieldRecord: rec,
+                    includeApprovedChangeOrders: includeApprovedCos,
+                    actorName: ROLE_LABELS[activeRole].name,
+                    actorRole: activeRole,
+                  });
+                  await persistOs(next, "Milestone invoice prepared & issued", osWorkspace.updatedAt);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              onRecordPayment={async (invoiceId, amountCents, method, reference) => {
+                setBusy(true);
+                try {
+                  const { workspace: next } = recordPayment(osWorkspace, {
+                    invoiceId,
+                    amountCents,
+                    method,
+                    reference,
+                    actorName: ROLE_LABELS[activeRole].name,
+                    actorRole: activeRole,
+                  });
+                  await persistOs(next, "Payment reconciled", osWorkspace.updatedAt);
+                } finally {
+                  setBusy(false);
+                }
+              }}
               onCreateChangeOrder={async (input) => {
-                const actor = ROLE_LABELS[activeRole];
                 const { workspace: next } = createAndApproveChangeOrder(osWorkspace, {
                   projectId: input.projectId,
                   title: input.title,
@@ -758,10 +868,39 @@ export default function OsShell() {
                   amountCents: Math.round(input.amountUsd * 100),
                   costCents: Math.round(input.costUsd * 100),
                   approveImmediately: input.approveImmediately,
-                  actorName: actor.name,
+                  actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next);
+                await persistOs(next, undefined, osWorkspace.updatedAt);
+              }}
+              onDecideChangeOrder={async (changeOrderId, decision) => {
+                const actor = ROLE_LABELS[activeRole];
+                const next =
+                  decision === "approve"
+                    ? approveChangeOrder(osWorkspace, {
+                        changeOrderId,
+                        actorName: actor.name,
+                        actorRole: activeRole,
+                      })
+                    : rejectChangeOrder(osWorkspace, {
+                        changeOrderId,
+                        actorName: actor.name,
+                        actorRole: activeRole,
+                      });
+                await persistOs(next, `Change order ${decision}d`, osWorkspace.updatedAt);
+              }}
+              onRecordExpense={async (input) => {
+                const { workspace: next } = recordAndApproveExpense(osWorkspace, {
+                  projectId: input.projectId,
+                  vendor: input.vendor,
+                  category: input.category,
+                  description: input.description,
+                  amountCents: Math.round(input.amountUsd * 100),
+                  receiptRef: input.receiptRef,
+                  actorName: ROLE_LABELS[activeRole].name,
+                  actorRole: activeRole,
+                });
+                await persistOs(next, "Project expense logged", osWorkspace.updatedAt);
               }}
             />
           )}
@@ -843,11 +982,30 @@ export default function OsShell() {
                   status: "open",
                   createdAt: new Date().toISOString(),
                 };
-                await persistOs({
-                  ...osWorkspace,
-                  updatedAt: sr.createdAt,
-                  serviceRequests: [sr, ...osWorkspace.serviceRequests],
-                });
+                await persistOs(
+                  {
+                    ...osWorkspace,
+                    updatedAt: sr.createdAt,
+                    serviceRequests: [sr, ...osWorkspace.serviceRequests],
+                  },
+                  "Service request logged cleanly",
+                  osWorkspace.updatedAt,
+                );
+              }}
+              onDecideChangeOrder={async (changeOrderId, decision) => {
+                const next =
+                  decision === "approve"
+                    ? approveChangeOrder(osWorkspace, {
+                        changeOrderId,
+                        actorName: ROLE_LABELS[activeRole].name,
+                        actorRole: activeRole,
+                      })
+                    : rejectChangeOrder(osWorkspace, {
+                        changeOrderId,
+                        actorName: ROLE_LABELS[activeRole].name,
+                        actorRole: activeRole,
+                      });
+                await persistOs(next, `Customer ${decision}d change order`, osWorkspace.updatedAt);
               }}
             />
           )}
@@ -858,16 +1016,20 @@ export default function OsShell() {
               activeRole={activeRole}
               busy={busy}
               onUpdateSettings={async (patch) => {
-                await persistOs({
-                  ...osWorkspace,
-                  updatedAt: new Date().toISOString(),
-                  settings: {
-                    ...osWorkspace.settings,
-                    ...patch,
-                    formalGlProductionEnabled: false,
-                    livePayrollDisbursementEnabled: false,
+                await persistOs(
+                  {
+                    ...osWorkspace,
+                    updatedAt: new Date().toISOString(),
+                    settings: {
+                      ...osWorkspace.settings,
+                      ...patch,
+                      formalGlProductionEnabled: false,
+                      livePayrollDisbursementEnabled: false,
+                    },
                   },
-                });
+                  "Settings updated",
+                  osWorkspace.updatedAt,
+                );
               }}
               onCommitMigration={async (preview) => {
                 const { workspace: next } = commitMigrationBatch(
@@ -876,7 +1038,7 @@ export default function OsShell() {
                   ROLE_LABELS[activeRole].name,
                   activeRole,
                 );
-                await persistOs(next, `Imported batch from ${preview.sourceSystem}`);
+                await persistOs(next, `Imported batch from ${preview.sourceSystem}`, osWorkspace.updatedAt);
               }}
               onRollbackMigration={async (batchId) => {
                 const next = rollbackMigrationBatch(
@@ -885,10 +1047,10 @@ export default function OsShell() {
                   ROLE_LABELS[activeRole].name,
                   activeRole,
                 );
-                await persistOs(next, "Rolled back migration batch");
+                await persistOs(next, "Rolled back migration batch", osWorkspace.updatedAt);
               }}
               onRestoreBackup={async (restored) => {
-                await persistOs(restored, "Restored verified backup bundle");
+                await persistOs(restored, "Restored verified backup bundle", osWorkspace.updatedAt);
               }}
               onResetSandbox={async () => {
                 const res = await resetOsWorkspace();
@@ -901,12 +1063,15 @@ export default function OsShell() {
       </div>
 
       <nav className="os-mobile-dock" aria-label="Mobile OS navigation">
-        {NAV_MODULES.map((mod) => (
+        {visibleModules.map((mod) => (
           <button
             key={mod.id}
             type="button"
             className={activeModule === mod.id ? "is-active" : ""}
-            onClick={() => setActiveModule(mod.id)}
+            onClick={() => {
+              setNotice("");
+              setActiveModule(mod.id);
+            }}
           >
             <span>{mod.code}</span>
             <small>{mod.shortLabel}</small>

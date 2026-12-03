@@ -2063,9 +2063,10 @@ a {color: inherit; }
   .os-kpi-grid, .os-form-grid, .os-gate-strip {grid-template-columns: minmax(0, 1fr); }
   .os-flow-strip {grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .os-portal-controls {justify-items: start; }
-  .os-mobile-dock {position: fixed;right: 8px;bottom: max(8px, env(safe-area-inset-bottom));left: 8px;z-index: 35;display: grid;grid-template-columns: repeat(7, minmax(0, 1fr));gap: 3px;border: 1px solid #243025;border-radius: 14px;padding: 5px;background: rgba(7,10,7,.92);backdrop-filter: blur(18px); }
+  .os-mobile-dock {position: fixed;right: 8px;bottom: max(8px, env(safe-area-inset-bottom));left: 8px;z-index: 35;display: grid;grid-auto-flow: column;grid-auto-columns: minmax(0, 1fr);gap: 3px;border: 1px solid #243025;border-radius: 14px;padding: 5px;background: rgba(7,10,7,.92);backdrop-filter: blur(18px); }
   .os-mobile-dock button {min-height: 46px;border: 0;border-radius: 10px;padding: 4px 2px;background: transparent;color: #93a395;display: grid;justify-items: center;align-content: center;gap: 2px;cursor: pointer; }
   .os-mobile-dock button.is-active {background: #142716;color: var(--lime); }
   .os-mobile-dock span {font-family: var(--mono);font-size: 8px; }
   .os-mobile-dock small {font-size: 9px;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;max-width: 100%; }
 }
+.os-inv-lines {border-left: 2px solid #202d21;padding-left: 10px;margin: 4px 0; }

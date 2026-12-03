@@ -21,6 +21,9 @@ export type OsPermission =
   | "prepare_issue_invoice"
   | "record_payment"
   | "approve_change_order"
+  | "customer_decide_co"
+  | "dispatch_shifts"
+  | "record_expense"
   | "run_migrations"
   | "view_intelligence"
   | "submit_service_request";
@@ -38,6 +41,9 @@ export const OS_ROLE_PERMISSIONS: Record<OsRole, readonly OsPermission[]> = {
     "prepare_issue_invoice",
     "record_payment",
     "approve_change_order",
+    "customer_decide_co",
+    "dispatch_shifts",
+    "record_expense",
     "run_migrations",
     "view_intelligence",
     "submit_service_request",
@@ -48,6 +54,8 @@ export const OS_ROLE_PERMISSIONS: Record<OsRole, readonly OsPermission[]> = {
     "convert_project",
     "operational_approve",
     "approve_change_order",
+    "dispatch_shifts",
+    "record_expense",
     "view_intelligence",
   ],
   billing_manager: [
@@ -56,11 +64,12 @@ export const OS_ROLE_PERMISSIONS: Record<OsRole, readonly OsPermission[]> = {
     "prepare_issue_invoice",
     "record_payment",
     "approve_change_order",
+    "record_expense",
     "run_migrations",
     "view_intelligence",
   ],
-  technician: ["clock_in_out"],
-  customer: ["submit_service_request"],
+  technician: ["clock_in_out", "record_expense"],
+  customer: ["submit_service_request", "customer_decide_co"],
 };
 
 export type CustomerRecord = {
@@ -207,7 +216,9 @@ export type ShiftAssignment = {
   startTime: string; // HH:MM 24h
   endTime: string;   // HH:MM 24h
   zoneLabel: string;
-  status: "scheduled" | "in_progress" | "completed" | "cancelled";
+  status: "scheduled" | "in_progress" | "completed" | "cancelled" | "called_out";
+  calloutReason?: string;
+  reassignedFromEmployeeId?: string;
 };
 
 export type LocationPolicyMode = "disabled" | "city_zone_only" | "site_radius_verified";
