@@ -11,11 +11,11 @@ type WorkOrderRow = { id: string; code: string; site_name: string; site_location
 type TeamRow = { user_id: string; role: MemberRow["role"]; display_name: string };
 
 function WorkspaceMessage({ title, body, link = "/demo" }: { title: string; body: string; link?: string }) {
-  return <main className="setup-shell"><section><span className="auth-kicker">GTS FIELD / TEAM OPERATIONS</span><h1>{title}</h1><p>{body}</p><Link className="setup-link" href={link}>{link === "/login" ? "Return to sign in ↗" : "Open the synthetic product demo ↗"}</Link></section></main>;
+  return <main className="setup-shell"><section><span className="auth-kicker">GTS FIELD / TEAM OPERATIONS</span><h1>{title}</h1><p>{body}</p><Link className="setup-link" href={link}>{link === "/login" ? "Return to sign in ↗" : "Open GTS Field Preview ↗"}</Link></section></main>;
 }
 
 export default async function WorkspacePage() {
-  if (!isSupabaseConfigured()) return <WorkspaceMessage title="Connect the GTS Field project." body="Add the project URL and publishable key, then apply the local workflow migration to unlock authenticated team operations." />;
+  if (!isSupabaseConfigured()) return <WorkspaceMessage title="Connect the GTS Field project." body="Add the project URL and publishable key, then apply the workflow migration to enable authenticated team operations." />;
 
   const supabase = await createSupabaseServerClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();

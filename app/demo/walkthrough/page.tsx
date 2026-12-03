@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import WorkflowWalkthrough from "@/components/workflow-walkthrough";
 
 export const metadata: Metadata = {
-  title: "How GTS OS & Field Work | 10-Step Company Know-How Guide",
+  title: "GTS OS & Field Operations | Workflow Guide",
   description:
-    "Interactive 10-step operating guide from Customer Quote and Crew Dispatch through Offline Commissioning, Separated Billing Review, Job Costing, Closeout Warranties, and Data Migration.",
+    "Step-by-step operating guide covering commercial quoting, dispatch, offline installation checks, billing review gates, job costing, warranties, and data import.",
   robots: { index: false, follow: false },
 };
 

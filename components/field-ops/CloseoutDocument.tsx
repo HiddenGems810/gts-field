@@ -176,7 +176,7 @@ export default function CloseoutDocument({
             </header>
 
             <div className="closeout-disclaimer-bar">
-              SYNTHETIC DEMONSTRATION DOCUMENT · LOCAL BROWSER PROTOTYPE · NO LIVE CUSTOMER DATA
+              LOCAL CLOSEOUT RECORD · SAVED ON DEVICE FOR EVALUATION
             </div>
 
             <div className="closeout-title">
@@ -303,7 +303,7 @@ export default function CloseoutDocument({
                         <small>
                           {item.width && item.height ? `${item.width}×${item.height}px · ` : ""}
                           {item.sha256 ? `SHA ${item.sha256.slice(0, 12)}` : "Local"}
-                          {item.isIllustrativeSample ? " · ILLUSTRATIVE SPECIMEN" : ""}
+                          {item.isIllustrativeSample ? " · REFERENCE PHOTO" : ""}
                         </small>
                       </figcaption>
                     </figure>
@@ -357,9 +357,9 @@ export default function CloseoutDocument({
 
             <footer className="closeout-sheet-foot">
               <span>
-                GTS FIELD V2 · {pkg.documentId} · SCHEMA v{pkg.schemaVersion}
+                GEORGIA TECHNOLOGY SYSTEMS · {pkg.documentId}
               </span>
-              <span>{pkg.syntheticDisclaimer}</span>
+              <span>Local Closeout Record · Stored on Device</span>
             </footer>
           </article>
         </div>

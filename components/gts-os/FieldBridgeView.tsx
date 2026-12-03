@@ -112,7 +112,7 @@ export default function FieldBridgeView({
           </button>
         </div>
         <span className="os-mono-count">
-          APPROVAL HERE UNLOCKS MILESTONE BILLING REVIEW IN FINANCE
+          PM SIGN-OFF CLEARS MILESTONE FOR BILLING REVIEW
         </span>
       </div>
 

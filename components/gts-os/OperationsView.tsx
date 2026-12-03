@@ -113,7 +113,7 @@ export default function OperationsView({
         endTime: shiftEnd,
         zoneLabel: shiftZone,
       });
-      setOpMessage("Shift scheduled cleanly and checked for overlap conflicts.");
+      setOpMessage("Shift scheduled and checked for crew availability conflicts.");
     } catch (err) {
       setOpError(err instanceof Error ? err.message : "Could not schedule shift.");
     }
@@ -126,14 +126,14 @@ export default function OperationsView({
           <span className="os-kicker">GTS OPERATIONS · WORKFORCE, DISPATCH &amp; CALL-OUT RECOVERY</span>
           <h2>Directory, dispatch, certifications &amp; job-linked timekeeping.</h2>
           <p>
-            Shifts, emergency callout reassignments, and timesheets link directly to active projects.
-            Location policy is <strong>{workspace.settings.locationPolicy.replace(/_/g, " ")}</strong>;
-            compensation visibility is restricted for Technician roles.
+            Shifts, cover reassignments, and timesheets link directly to active projects.
+            Location setting is <strong>{workspace.settings.locationPolicy.replace(/_/g, " ")}</strong>;
+            compensation rates stay hidden from technician accounts.
           </p>
         </div>
         {canViewCompensation && (
           <button type="button" className="os-ghost-btn" onClick={downloadPayrollCsv}>
-            Export Approved Payroll CSV (No Live ACH) ↓
+            Export Approved Payroll CSV ↓
           </button>
         )}
       </section>
@@ -226,7 +226,7 @@ export default function OperationsView({
                     setOpMessage("");
                     try {
                       await onClockIn(selectedEmpId, selectedProjId, clockNote);
-                      setOpMessage("Clock-in persisted to IndexedDB with privacy policy applied.");
+                      setOpMessage("Clock-in saved locally under company location policy.");
                     } catch (err) {
                       setOpError(err instanceof Error ? err.message : "Clock-in rejected");
                     }

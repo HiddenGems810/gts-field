@@ -679,7 +679,7 @@ export default function TechnicianWorkspace({
                         {linkedDevice ? ` · ${linkedDevice.code}` : ""}
                       </span>
                       {item.isIllustrativeSample && (
-                        <span className="evidence-sample-badge">SPECIMEN</span>
+                        <span className="evidence-sample-badge">REFERENCE</span>
                       )}
                       {editable && (
                         <button

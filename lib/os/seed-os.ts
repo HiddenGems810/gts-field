@@ -5,7 +5,7 @@ export function createSeedOsWorkspace(anchorIso = "2026-12-03T12:00:00.000Z"): G
     schemaVersion: OS_SCHEMA_VERSION,
     updatedAt: anchorIso,
     settings: {
-      companyName: "Georgia Technology Systems (GTS OS Sandbox)",
+      companyName: "Georgia Technology Systems",
       environmentMode: "local_sandbox",
       locationPolicy: "city_zone_only",
       requireOperationalApprovalBeforeFinalInvoice: true,
@@ -813,7 +813,7 @@ export function createSeedOsWorkspace(anchorIso = "2026-12-03T12:00:00.000Z"): G
       { id: "tpl-access-door", name: "Access Control Reader & Maglock Acceptance (Beta)", applicableScope: "Card readers, rex sensors, fire-alarm relay release", stepsCount: 6, active: true },
     ],
     glBlueprint: [
-      { code: "1010", name: "Operating Cash (Bank Sync Locked in Sandbox)", type: "Asset", quickBooksMapping: "Checking - Operating" },
+      { code: "1010", name: "Operating Cash (Bank Sync Pending Accounting Setup)", type: "Asset", quickBooksMapping: "Checking - Operating" },
       { code: "1200", name: "Accounts Receivable", type: "Asset", quickBooksMapping: "Accounts Receivable (A/R)" },
       { code: "2150", name: "Sales Tax Payable", type: "Liability", quickBooksMapping: "Sales Tax Payable" },
       { code: "4010", name: "Surveillance Installation Revenue", type: "Revenue", quickBooksMapping: "Installation Services Income" },

@@ -368,7 +368,7 @@ export default function ManagerReviewDesk({
                           <span>
                             {EVIDENCE_KIND_LABELS[item.kind]}
                             {linkedDevice ? ` · ${linkedDevice.code}` : ""}
-                            {item.isIllustrativeSample ? " · SPECIMEN" : ""}
+                            {item.isIllustrativeSample ? " · REFERENCE" : ""}
                           </span>
                           <strong>{item.caption || item.name}</strong>
                           <small className="evidence-digest-line">

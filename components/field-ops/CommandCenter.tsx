@@ -159,7 +159,7 @@ export default function CommandCenter({
       code,
       siteName,
       siteLocation,
-      clientLabel: "Synthetic Client · Local Draft",
+      clientLabel: "Commercial Account · Local Record",
       priority,
       scope,
       assignedTech,
@@ -272,8 +272,8 @@ export default function CommandCenter({
             <div className="panel-heading-main">
               <span className="panel-index">NEW</span>
               <div>
-                <span className="section-label">CREATE SYNTHETIC WORK ORDER</span>
-                <h2>Provision an independent field assignment.</h2>
+                <span className="section-label">NEW WORK ORDER</span>
+                <h2>Create a field assignment.</h2>
               </div>
             </div>
           </div>

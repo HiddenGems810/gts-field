@@ -67,7 +67,7 @@ export default function EvidenceLightbox({
             <span className="lightbox-kind">{EVIDENCE_KIND_LABELS[activeItem.kind]}</span>
             {linkedDevice && <span className="lightbox-device">{linkedDevice.code}</span>}
             {activeItem.isIllustrativeSample && (
-              <span className="lightbox-sample-pill">ILLUSTRATIVE DEMO SPECIMEN</span>
+              <span className="lightbox-sample-pill">REFERENCE PHOTO</span>
             )}
           </div>
           <div className="lightbox-head-actions">

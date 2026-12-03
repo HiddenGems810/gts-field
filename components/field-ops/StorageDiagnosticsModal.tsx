@@ -90,9 +90,9 @@ export default function StorageDiagnosticsModal({
           </div>
           <div className="diag-cell">
             <span>SERVER SYNCHRONIZATION</span>
-            <strong>Not connected (Local prototype)</strong>
+            <strong>Local Browser Storage</strong>
             <small>
-              Records, photos, and decisions remain inside this browser&apos;s IndexedDB (`gts-field-v2`).
+              Records, photos, and review decisions remain stored on this device.
             </small>
           </div>
           <div className="diag-cell">
@@ -126,7 +126,7 @@ export default function StorageDiagnosticsModal({
             <b>↓</b>
           </button>
           <button type="button" className="danger-button" onClick={onResetWorkspace}>
-            <span>Reset synthetic workspace</span>
+            <span>Restore sample dataset</span>
             <b>↺</b>
           </button>
         </footer>

@@ -24,18 +24,18 @@ const scenes: WalkthroughScene[] = [
     replaces: "Replaces QuickBooks Estimates",
     title: "Capture customer terms and build a structured quote.",
     copy: "Create a customer record with payment terms (Net 15/30 or Due on Receipt), optional tax exemption, hardware/cabling/labor line items, internal unit cost estimates, and milestone billing splits (e.g. 50% Deposit, 40% Commissioning, 10% Closeout).",
-    tryLabel: "Try quoting live in 02 Pipeline →",
+    tryLabel: "Open 02 Pipeline →",
     tryHref: "/os?module=pipeline",
   },
   {
-    label: "Atomic dispatch",
-    eyebrow: "02 / ATOMIC HANDOFF",
+    label: "Project dispatch",
+    eyebrow: "02 / PROJECT HANDOFF",
     owner: "Project Manager",
     rule: "Zero orphaned work orders or lost scopes",
-    replaces: "GTS Core Automation",
-    title: "Approve the quote into a live project, work order, and shift.",
-    copy: "One approval action atomically generates the commercial Project, linked GTS Field Work Order, device hardware schedule, and initial technician Shift Assignment. Approved baseline scope stays linked all the way to closeout.",
-    tryLabel: "Open 02 Pipeline conversions →",
+    replaces: "Project & Dispatch Flow",
+    title: "Approve the quote into a project, work order, and shift.",
+    copy: "One approval action creates the commercial Project, linked GTS Field Work Order, device hardware schedule, and initial technician Shift Assignment. Approved scope stays linked through closeout.",
+    tryLabel: "Open 02 Pipeline →",
     tryHref: "/os?module=pipeline",
   },
   {
@@ -44,9 +44,9 @@ const scenes: WalkthroughScene[] = [
     owner: "Ops Director / PM",
     rule: "Overlap guard + instant cover syncs Field Lead",
     replaces: "Replaces Connecteam Scheduling",
-    title: "Schedule shifts and recover same-day technician call-outs.",
-    copy: "Shift scheduling automatically blocks double-booked overlapping times. When an assigned lead calls out at 6:30 AM, Ops reassigns a certified cover tech in one step—updating the active GTS Field Work Order lead simultaneously.",
-    tryLabel: "Test dispatch & call-out recovery in 03 Ops →",
+    title: "Schedule shifts and cover same-day technician call-outs.",
+    copy: "Shift scheduling blocks overlapping times automatically. When a lead calls out at 6:30 AM, operations assigns a certified cover tech in one step, updating the active GTS Field Work Order lead immediately.",
+    tryLabel: "Open 03 Operations →",
     tryHref: "/os?module=operations",
   },
   {
@@ -55,9 +55,9 @@ const scenes: WalkthroughScene[] = [
     owner: "Technician -> PM Review",
     rule: "City/zone check-in · Technicians cannot self-approve or see wages",
     replaces: "Replaces Connecteam Time Clock",
-    title: "Track job-linked punches without surveillance bloat.",
-    copy: "Technicians clock in, pause for breaks, and clock out directly against a project under your configurable location policy (Disabled, City/Zone Only, or Site Geofence Opt-in). Supervisors approve hours; hourly loaded costs remain hidden from tech views.",
-    tryLabel: "Clock in & inspect payroll review in 03 Ops →",
+    title: "Job-linked timekeeping with clear location privacy.",
+    copy: "Technicians clock in, log breaks, and clock out against assigned projects under your location setting (Disabled, City/Zone Only, or Site Geofence Opt-in). Supervisors approve hours; hourly labor costs remain hidden from field accounts.",
+    tryLabel: "Open 03 Operations →",
     tryHref: "/os?module=operations",
   },
   {
@@ -67,19 +67,19 @@ const scenes: WalkthroughScene[] = [
     rule: "Only approved revision reaches active installation",
     replaces: "GTS Field Blueprint Control",
     title: "Put the exact approved drawing in the technician's hand.",
-    copy: "Upload schematic PDF or site plans and approve a single active revision before drilling starts. Earlier drafts stay archived with full revision history so crews never mount cameras off outdated floor layouts.",
-    tryLabel: "Inspect Site Plan gate in 05 Field Bridge →",
+    copy: "Upload schematic PDF or site plans and approve a single active revision before installation starts. Earlier drafts stay archived with full revision history.",
+    tryLabel: "Open 05 Field Bridge →",
     tryHref: "/os?module=field",
   },
   {
     label: "Offline field work",
     eyebrow: "06 / OFFLINE COMMISSIONING",
     owner: "Field Technician",
-    rule: "IndexedDB persistence + 5 checks + coverage & hardware photos",
+    rule: "Local device storage + 5 checks + coverage & hardware photos",
     replaces: "GTS Field Execution",
     title: "Verify every camera, serial, and photo offline or online.",
-    copy: "Work inside riser closets and basements with zero signal loss. Technicians verify each device's serial/IP/zone, toggle all 5 mandatory quality checks, attach validated coverage and device photos, and record a field note inside one transactional record.",
-    tryLabel: "Open hands-on Field Install in GTS Field →",
+    copy: "Work inside riser closets and basements without signal loss. Technicians record each device serial, IP, and zone, complete all 5 quality checks, attach coverage and hardware photos, and save a field note.",
+    tryLabel: "Open GTS Field Workbench →",
     tryHref: "/demo",
   },
   {
@@ -87,10 +87,10 @@ const scenes: WalkthroughScene[] = [
     eyebrow: "07 / QUALITY REVIEW",
     owner: "Project Manager",
     rule: "Technicians cannot approve their own work; rounds are immutable",
-    replaces: "Zero-Friction Audit Trail",
-    title: "Catch issues early with targeted correction rounds.",
-    copy: "Submission locks technician edits and routes to the PM queue. If a dome needs a canopy adjustment or clearer photo, the PM flags specific devices or checks. Every correction and resubmission stays stamped forever in one audit timeline.",
-    tryLabel: "Review & request corrections in 05 Field →",
+    replaces: "GTS Field Quality Control",
+    title: "Resolve field issues with documented correction rounds.",
+    copy: "Submission locks technician edits and routes the record to the PM review queue. If a mount needs an aim adjustment or sharper photo, the PM flags specific devices. Every correction and resubmission stays stamped in the audit timeline.",
+    tryLabel: "Open 05 Field Bridge →",
     tryHref: "/os?module=field",
   },
   {
@@ -99,9 +99,9 @@ const scenes: WalkthroughScene[] = [
     owner: "Billing Controller / Admin",
     rule: "PM Ops Approval != Billing Release; Print PDF & Idempotent AR",
     replaces: "Replaces QuickBooks Invoicing",
-    title: "Separate operational approval from final financial billing.",
-    copy: "Technicians can never release invoices. Once PM Operational Approval clears the work, Finance runs an independent Billing Review, attaches approved Change Orders, issues duplicate-protected milestone invoices, and prints clean client PDFs.",
-    tryLabel: "Test Billing Gate & Invoice PDF in 04 Finance →",
+    title: "Separate operational approval from financial billing.",
+    copy: "Field roles cannot release invoices. Once PM sign-off clears the installation, Finance completes a billing review, attaches approved change orders, issues duplicate-protected milestone invoices, and prints client PDFs.",
+    tryLabel: "Open 04 Finance →",
     tryHref: "/os?module=finance",
   },
   {
@@ -110,20 +110,20 @@ const scenes: WalkthroughScene[] = [
     owner: "Controller + Customer",
     rule: "Verified Profit != Pipeline Est; Closeout mints 12-mo warranties",
     replaces: "GTS Finance + Customer Portal",
-    title: "See true job margin and turn closeouts into long-term accounts.",
-    copy: "Supplier receipts and approved crew hours feed real-time Job Costing so leadership compares Est vs Verified Margin. Sealing a final closeout automatically registers serialized 12-month warranties and Change Order approvals into the Customer Portal.",
-    tryLabel: "Inspect 06 Client Portal & 04 Finance →",
+    title: "Track job margins and deliver a long-term client portal.",
+    copy: "Supplier receipts and approved crew hours feed job costing so leadership compares estimated margin against actual cost. Closing a project registers 12-month serialized warranties and change orders into the Customer Portal.",
+    tryLabel: "Open 06 Client Portal →",
     tryHref: "/os?module=client",
   },
   {
     label: "Own & migrate",
     eyebrow: "10 / DATA OWNERSHIP & MIGRATION",
     owner: "Executive Admin",
-    rule: "CPA lock on Formal GL · Dry-run CSV imports + JSON checksums",
-    replaces: "Optional Connecteam/QB Bridge",
-    title: "Keep every business record under GTS ownership with zero lock-in.",
-    copy: "Test legacy Connecteam timesheets and QuickBooks invoices in the dry-run Migration Lab (with duplicate rejection and one-click batch rollback), export signed JSON backups anytime, and keep formal GL locked until CPA sign-off.",
-    tryLabel: "Open 07 Control & Migration Lab →",
+    rule: "CPA lock on Formal GL · Validation imports + JSON backups",
+    replaces: "Connecteam & QuickBooks Import",
+    title: "Keep company records under direct GTS ownership.",
+    copy: "Import Connecteam timesheets and QuickBooks invoices with duplicate checking and batch rollback, export verified JSON backups anytime, and keep General Ledger posting held until CPA sign-off.",
+    tryLabel: "Open 07 Control →",
     tryHref: "/os?module=control",
   },
 ];
@@ -184,17 +184,17 @@ export default function WorkflowWalkthrough() {
           />
         </Link>
         <span className="walkthrough-header-label">
-          <i aria-hidden="true" /> COMPANY KNOW-HOW · GTS OS + FIELD
+          <i aria-hidden="true" /> OPERATING WORKFLOW · GTS OS &amp; FIELD
         </span>
         <div className="walkthrough-header-links">
           <Link href="/os" className="walkthrough-exit" prefetch={false}>
-            Open GTS OS <span aria-hidden="true">↗</span>
+            GTS OS <span aria-hidden="true">↗</span>
           </Link>
           <Link href="/demo" className="walkthrough-exit" prefetch={false}>
-            Field Demo <span aria-hidden="true">↗</span>
+            Field Console <span aria-hidden="true">↗</span>
           </Link>
           <Link href="/login" className="walkthrough-exit" prefetch={false}>
-            Team Login <span aria-hidden="true">↗</span>
+            Team Sign-In <span aria-hidden="true">↗</span>
           </Link>
         </div>
       </header>
@@ -203,7 +203,7 @@ export default function WorkflowWalkthrough() {
         <div className="walkthrough-intro">
           <div>
             <p className="walkthrough-kicker">
-              <span /> PROPRIETARY OPERATING SYSTEM / END-TO-END KNOW-HOW
+              <span /> GEORGIA TECHNOLOGY SYSTEMS / OPERATIONS WORKFLOW
             </p>
             <h1>
               From customer quote
@@ -211,19 +211,18 @@ export default function WorkflowWalkthrough() {
               to <em>billed, warranted closeout.</em>
             </h1>
             <p className="walkthrough-subtitle">
-              See exactly how GTS replaces disconnected scheduling and invoicing apps with one
-              role-verified platform from first estimate through field commissioning, separated
-              financial gates, job profitability, and self-service client closeout.
+              Follow the end-to-end commercial flow from initial site estimate through technician
+              commissioning, independent billing review, job costing, and customer portal delivery.
             </p>
           </div>
           <div className="walkthrough-meta">
-            <span>10-STEP OPERATING PLAYBOOK</span>
+            <span>10-STEP OPERATING STANDARD</span>
             <span>QUOTE → DISPATCH → FIELD → BILLING → PORTAL</span>
-            <small>Synthetic Company Reference · Cedar Grove &amp; Northside</small>
+            <small>Sample Account Reference · Cedar Grove &amp; Northside</small>
           </div>
         </div>
 
-        <section className="walkthrough-stage" aria-label="GTS OS company know-how presentation">
+        <section className="walkthrough-stage" aria-label="GTS OS workflow presentation">
           <div className="walkthrough-story" aria-live="polite" aria-atomic="true">
             <span className="walkthrough-step-label">{current.eyebrow}</span>
             <span className="walkthrough-step-count">
@@ -297,7 +296,7 @@ export default function WorkflowWalkthrough() {
               ) : (
                 <>
                   <span aria-hidden="true">{active === scenes.length - 1 ? "↺" : "▶"}</span>{" "}
-                  {active === scenes.length - 1 ? "Replay playbook" : "Play playbook"}
+                  {active === scenes.length - 1 ? "Replay tour" : "Start tour"}
                 </>
               )}
             </button>
@@ -325,7 +324,7 @@ export default function WorkflowWalkthrough() {
               Reduced motion is on. Use step buttons or Next/Back to inspect each stage.
             </p>
           )}
-          <nav className="walkthrough-steps" aria-label="Choose a company know-how step">
+          <nav className="walkthrough-steps" aria-label="Choose an operating step">
             {scenes.map((scene, index) => (
               <button
                 type="button"
@@ -346,14 +345,14 @@ export default function WorkflowWalkthrough() {
 
         <footer className="walkthrough-footer">
           <span>
-            <i aria-hidden="true" /> SYNTHETIC PRESENTATION RECORD · PRIVACY &amp; RBAC RULES ACTIVE
+            <i aria-hidden="true" /> GEORGIA TECHNOLOGY SYSTEMS · ROLE SEPARATION ACTIVE
           </span>
           <div className="walkthrough-footer-actions">
             <Link href="/os" prefetch={false}>
-              Launch interactive GTS OS <b aria-hidden="true">↗</b>
+              Open GTS OS <b aria-hidden="true">↗</b>
             </Link>
             <Link href="/demo" prefetch={false}>
-              Standalone GTS Field <b aria-hidden="true">↗</b>
+              GTS Field Console <b aria-hidden="true">↗</b>
             </Link>
           </div>
         </footer>
@@ -399,7 +398,7 @@ function VisualScene({ step }: { step: number }) {
   if (step === 1) {
     return (
       <div className="walk-visual-content walk-work-order">
-        <VisualTopline label="ATOMIC QUOTE → PROJECT CONVERSION" state="LINKED ACROSS OS + FIELD" />
+        <VisualTopline label="QUOTE → PROJECT HANDOFF" state="LINKED ACROSS OS + FIELD" />
         <div className="walk-work-order-heading">
           <span>DEMO-1052</span>
           <strong>Northside Community Campus</strong>
@@ -427,7 +426,7 @@ function VisualScene({ step }: { step: number }) {
           <span className="walk-avatar">JE</span>
           <span>
             <b>Assigned to Jordan Ellis</b>
-            <small>Site plan required before drill · Deposit milestone unlocked</small>
+            <small>Site plan approval required · Deposit milestone active</small>
           </span>
           <i>✓</i>
         </div>
@@ -444,7 +443,7 @@ function VisualScene({ step }: { step: number }) {
             <i>!</i>
             <span>
               <b>06:30 AM Call-Out Logged — Jordan Ellis</b>
-              <small>Shift 08:00–16:30 on DEMO-1048 marked called_out cleanly.</small>
+              <small>Shift 08:00–16:30 on DEMO-1048 marked unavailable.</small>
             </span>
             <em>CALL-OUT LOGGED</em>
           </div>
@@ -484,7 +483,7 @@ function VisualScene({ step }: { step: number }) {
           </div>
           <div>
             <span>LOCATION POLICY</span>
-            <strong>City / Site Zone Only (No GPS stalking)</strong>
+            <strong>City &amp; Site Zone Only (Privacy-Protected Check-In)</strong>
           </div>
           <div>
             <span>TECH VISIBILITY RULE</span>
@@ -504,7 +503,7 @@ function VisualScene({ step }: { step: number }) {
           <i>APPROVED</i>
         </div>
         <p className="walk-visual-footnote">
-          Payroll CSV exports verified hours cleanly for existing payroll processor (Live ACH kept locked).
+          Approved hours export to CSV for payroll processing; direct ACH payout remains disabled.
         </p>
       </div>
     );
@@ -571,7 +570,7 @@ function VisualScene({ step }: { step: number }) {
             <br />
             Annex
           </h3>
-          <p className="walk-phone-address">IndexedDB Local-First · Syncs Cleanly</p>
+          <p className="walk-phone-address">Offline Ready · Saves Locally on Device</p>
           <div className="walk-phone-plan">
             <span>DEVICES + CHECKS</span>
             <b>
@@ -609,14 +608,14 @@ function VisualScene({ step }: { step: number }) {
                 src="/demo-assets/gts-field-install-kit.jpg"
                 alt="Technician calibration tablet and low-voltage commissioning kit"
               />
-              <figcaption>TOOLKIT SPECIMEN</figcaption>
+              <figcaption>CALIBRATION &amp; FIELD KIT</figcaption>
             </figure>
             <figure>
               <img
                 src="/demo-assets/gts-evidence-bay-fov.jpg"
                 alt="Verified loading bay surveillance camera coverage angle at dusk"
               />
-              <figcaption>COVERAGE FOV PROOF</figcaption>
+              <figcaption>INSTALLED COVERAGE VIEW</figcaption>
             </figure>
           </div>
         </div>
@@ -633,7 +632,7 @@ function VisualScene({ step }: { step: number }) {
             <i className="is-green">✓</i>
             <span>
               <b>Round 1 — Submitted by Technician</b>
-              <small>All 5 mandatory checks, 4 serials &amp; field note locked cleanly.</small>
+              <small>All 5 mandatory checks, 4 serials &amp; field note locked for review.</small>
             </span>
             <em>LOCKED FOR QC</em>
           </div>
@@ -649,7 +648,7 @@ function VisualScene({ step }: { step: number }) {
             <i className="is-green">✓</i>
             <span>
               <b>Round 2 — Resubmitted &amp; Approved</b>
-              <small>Updated coverage shot attached · PM sign-off unlocks closeout.</small>
+              <small>Updated coverage shot attached · PM sign-off clears closeout.</small>
             </span>
             <em>OPS APPROVED</em>
           </div>
@@ -812,7 +811,7 @@ function VisualScene({ step }: { step: number }) {
               <b>QuickBooks Customers &amp; AR Import</b>
               <small>Dry-run preview before committing rows</small>
             </span>
-            <em>NO LOCK-IN</em>
+            <em>PORTABLE</em>
           </article>
         </section>
         <section>
@@ -844,15 +843,15 @@ function VisualScene({ step }: { step: number }) {
         />
         <div>
           <span>COMMISSIONED &amp; ARCHIVED</span>
-          <strong>Full Ownership · Zero SaaS Subscription Dependency</strong>
+          <strong>Direct GTS Ownership · Full Export Portability</strong>
         </div>
       </div>
       <div className="walk-queue-end">
         <span className="walk-avatar">GTS</span>
         <p>
-          <b>Ready to test live?</b>
+          <b>Launch GTS OS or GTS Field</b>
           <br />
-          Jump directly into GTS OS (`/os`) or Standalone Field (`/demo`) to execute every role.
+          Open GTS OS (`/os`) or GTS Field (`/demo`) to manage work orders across roles.
         </p>
         <i>→</i>
       </div>
@@ -877,7 +876,7 @@ function FloorPlan() {
     <svg
       viewBox="0 0 360 210"
       role="img"
-      aria-label="Synthetic camera coverage plan: a sample building layout with four marked surveillance zones"
+      aria-label="Camera coverage plan: facility layout showing four marked surveillance zones"
     >
       <path
         className="walk-floor-wall"

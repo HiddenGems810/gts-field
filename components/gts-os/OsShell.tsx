@@ -124,7 +124,7 @@ export default function OsShell() {
   const [selectedOrderId, setSelectedOrderId] = useState("wo-1048");
   const [removedPhoto, setRemovedPhoto] = useState<{ item: EvidenceItem; index: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [saveLabel, setSaveLabel] = useState("Saved in IndexedDB (gts-os-v1)");
+  const [saveLabel, setSaveLabel] = useState("Changes saved on device");
   const [notice, setNotice] = useState("");
   const [online, setOnline] = useState(true);
   const [ready, setReady] = useState(false);
@@ -579,7 +579,7 @@ export default function OsShell() {
             alt="GTS OS"
             className="os-brand-logo"
           />
-          <span className="os-tag-chip">OS FOUNDATION</span>
+          <span className="os-tag-chip">GTS OS 1.0</span>
         </div>
 
         <nav className="os-rail-nav" aria-label="Operating System Modules">
@@ -604,9 +604,9 @@ export default function OsShell() {
         </nav>
 
         <div className="os-role-box">
-          <span>ACTIVE SANDBOX ROLE</span>
+          <span>ACTIVE ROLE</span>
           <select
-            aria-label="Simulated OS role"
+            aria-label="Preview role view"
             value={activeRole}
             onChange={(e) => switchRole(e.target.value as OsRole)}
           >
@@ -620,20 +620,20 @@ export default function OsShell() {
         </div>
 
         <div className="os-rail-foot">
-          <span className="os-lime">LOCAL SANDBOX · SYNTHETIC</span>
+          <span className="os-lime">LOCAL EVALUATION MODE</span>
           <p>
-            No live payroll, bank feeds, or production Supabase database is mutated.
+            Workforce and billing records save locally on this device; live banking stays off.
           </p>
           {activeRole !== "customer" && (
             <div className="os-rail-links">
               <Link href="/demo/walkthrough" prefetch={false}>
-                10-Step Company Playbook ↗
+                Operations Walkthrough ↗
               </Link>
               <Link href="/" prefetch={false}>
-                Standalone GTS Field ↗
+                GTS Field Console ↗
               </Link>
               <Link href="/login" prefetch={false}>
-                Live Team Sign-In ↗
+                Team Sign-In ↗
               </Link>
             </div>
           )}
@@ -654,13 +654,13 @@ export default function OsShell() {
               className="os-ghost-btn os-knowhow-trigger"
               onClick={() => setKnowHowOpen(true)}
             >
-              ? Know-How Playbook
+              Operations Guide
             </button>
             <span className="os-status-pill">
               <i className={online ? "is-online" : "is-offline"} />
-              {online ? "SANDBOX · ONLINE" : "SANDBOX · OFFLINE READY"}
+              {online ? "LOCAL MODE · ONLINE" : "LOCAL MODE · OFFLINE"}
             </span>
-            <span className="os-save-copy">{ready ? saveLabel : "Loading IndexedDB..."}</span>
+            <span className="os-save-copy">{ready ? saveLabel : "Loading workspace…"}</span>
             <div className="os-mobile-role">
               <select
                 aria-label="Active OS role"
@@ -743,7 +743,7 @@ export default function OsShell() {
                   actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next, "Clock-in saved offline/locally", osWorkspace.updatedAt);
+                await persistOs(next, "Clock-in saved locally", osWorkspace.updatedAt);
               }}
               onToggleBreak={async (entryId) => {
                 const next = toggleBreakTimeEntry(osWorkspace, {
@@ -778,7 +778,7 @@ export default function OsShell() {
                   actorName: ROLE_LABELS[activeRole].name,
                   actorRole: activeRole,
                 });
-                await persistOs(next, "Shift scheduled cleanly", osWorkspace.updatedAt);
+                await persistOs(next, "Shift scheduled", osWorkspace.updatedAt);
               }}
               onCalloutReassign={async (input) => {
                 const res = handleEmployeeCalloutAndReassign(osWorkspace, {
@@ -1007,7 +1007,7 @@ export default function OsShell() {
                     updatedAt: sr.createdAt,
                     serviceRequests: [sr, ...osWorkspace.serviceRequests],
                   },
-                  "Service request logged cleanly",
+                  "Service request logged",
                   osWorkspace.updatedAt,
                 );
               }}
@@ -1074,7 +1074,7 @@ export default function OsShell() {
               onResetSandbox={async () => {
                 const res = await resetOsWorkspace();
                 setOsWorkspace(res.workspace);
-                setSaveLabel("Sandbox reset to clean baseline");
+                setSaveLabel("Sample dataset restored");
               }}
             />
           )}
@@ -1103,12 +1103,12 @@ export default function OsShell() {
           className="os-invoice-modal os-no-print"
           role="dialog"
           aria-modal="true"
-          aria-label="GTS OS Company Know-How Playbook"
+          aria-label="GTS OS Operations Guide"
         >
           <div className="os-knowhow-card">
             <header className="os-panel-head">
               <div>
-                <span>COMPANY KNOW-HOW PLAYBOOK</span>
+                <span>OPERATIONS GUIDE</span>
                 <h3>How GTS OS &amp; Field Run End-to-End</h3>
               </div>
               <div className="os-btn-group">
@@ -1117,7 +1117,7 @@ export default function OsShell() {
                   className="os-primary-btn os-link-btn"
                   prefetch={false}
                 >
-                  Open 10-Step Presentation ↗
+                  Open 10-Step Walkthrough ↗
                 </Link>
                 <button
                   type="button"
@@ -1130,18 +1130,17 @@ export default function OsShell() {
             </header>
 
             <p className="os-muted" style={{ marginBottom: 14 }}>
-              Every role enforces strict separation of duties across Field Execution, Workforce
-              Operations, Financial Billing, and Customer Service—giving GTS full ownership without
-              Connecteam or QuickBooks Invoicing fees.
+              Role permissions stay separated across Field Execution, Workforce Operations,
+              Financial Billing, and Client Portal access.
             </p>
 
             <div className="os-knowhow-grid">
               <div className="os-entity-card">
                 <span className="os-code">01 · QUOTE → PROJECT → SHIFT</span>
-                <h4>Customer Quote &amp; Atomic Dispatch</h4>
+                <h4>Customer Quote &amp; Project Handoff</h4>
                 <p className="os-muted">
-                  Create itemized quotes with tax rules and milestone splits. One approval creates
-                  the Project, Field Work Order, Device slots, and Shift cleanly.
+                  Build itemized quotes with tax rules and milestone splits. Approval generates
+                  the Project, Field Work Order, device schedule, and technician shift.
                 </p>
                 {ALLOWED_MODULES_FOR_ROLE[activeRole].includes("pipeline") && (
                   <button
@@ -1182,8 +1181,8 @@ export default function OsShell() {
                 <span className="os-code">03 · OFFLINE COMMISSIONING &amp; QC</span>
                 <h4>Field Record → PM Correction Loop</h4>
                 <p className="os-muted">
-                  Technicians verify devices, checks, and photos offline in IndexedDB. Techs cannot
-                  approve their own jobs; PMs inspect and issue targeted corrections or approve.
+                  Technicians log serial numbers, checklists, and site photos offline on device.
+                  Technicians cannot approve their own work; PMs issue corrections or sign off.
                 </p>
                 {ALLOWED_MODULES_FOR_ROLE[activeRole].includes("field") && (
                   <button
@@ -1201,10 +1200,10 @@ export default function OsShell() {
 
               <div className="os-entity-card">
                 <span className="os-code">04 · BILLING GATE, PDF &amp; PORTAL</span>
-                <h4>QuickBooks Billing Replacement &amp; Warranties</h4>
+                <h4>Separated Invoicing &amp; Warranties</h4>
                 <p className="os-muted">
-                  PM Ops Approval unlocks milestone readiness; Billing Controller reviews profit and
-                  prints tax invoices. Closing seals PDF packets &amp; 12-month Client warranties.
+                  PM sign-off marks milestones ready to bill; Billing Controller reviews job costs and
+                  issues tax invoices. Closeout seals completion records and 12-month warranties.
                 </p>
                 {ALLOWED_MODULES_FOR_ROLE[activeRole].includes("finance") ? (
                   <button

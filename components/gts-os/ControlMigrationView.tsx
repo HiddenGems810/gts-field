@@ -155,7 +155,7 @@ export default function ControlMigrationView({
       const text = await file.text();
       const restored = parseAndValidateOsBackup(text);
       await onRestoreBackup(restored);
-      setControlMessage(`Backup "${file.name}" verified checksum & restored cleanly.`);
+      setControlMessage(`Backup "${file.name}" verified checksum and restored.`);
     } catch (err) {
       setControlError(err instanceof Error ? err.message : "Corrupt backup rejected.");
     }
@@ -165,12 +165,11 @@ export default function ControlMigrationView({
     <div className="os-stack">
       <section className="os-section-intro">
         <div>
-          <span className="os-kicker">GTS CONTROL · DATA OWNERSHIP, RBAC &amp; MIGRATION ADAPTERS</span>
+          <span className="os-kicker">GTS CONTROL · DATA OWNERSHIP, ACCESS &amp; IMPORTS</span>
           <h2>Configuration, Connecteam/QuickBooks imports, &amp; backup recovery.</h2>
           <p>
-            External adapters remain strictly optional components with dry-run reconciliation,
-            duplicate detection, and batch rollback. Full data portability requires zero vendor
-            lock-in.
+            External adapters remain optional tools with validation checks, duplicate detection, and
+            batch rollback. Full company records remain portable inside GTS storage.
           </p>
         </div>
         <div className="os-btn-group">
@@ -309,7 +308,7 @@ export default function ControlMigrationView({
                       disabled={busy}
                       onClick={async () => {
                         await onRollbackMigration(batch.id);
-                        setControlMessage(`Batch ${batch.id} rolled back cleanly.`);
+                        setControlMessage(`Batch ${batch.id} rolled back.`);
                       }}
                     >
                       Rollback Batch ↶
@@ -325,10 +324,10 @@ export default function ControlMigrationView({
           <header className="os-panel-head">
             <div>
               <span>GOVERNANCE &amp; SAFETY GATES</span>
-              <h3>Workflow Policies &amp; RBAC Matrix</h3>
+              <h3>Workflow Policies &amp; Role Matrix</h3>
             </div>
             <button type="button" className="os-ghost-btn" onClick={() => void onResetSandbox()}>
-              Reset Sandbox Seed
+              Restore Sample Data
             </button>
           </header>
 

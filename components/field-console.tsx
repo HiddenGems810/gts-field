@@ -644,7 +644,7 @@ export default function FieldConsole() {
   async function handleResetWorkspace() {
     if (
       !window.confirm(
-        "Reset all synthetic work orders, device checks, photos, and review histories on this device back to initial defaults?",
+        "Reset all sample work orders, device checks, photos, and review histories on this device to initial defaults?",
       )
     ) {
       return;
@@ -661,7 +661,7 @@ export default function FieldConsole() {
       setTechStep(0);
       setView("workspace");
       setDiagOpen(false);
-      setNotice("Workspace reset to clean synthetic defaults.");
+      setNotice("Workspace restored to sample defaults.");
       setSaveState("saved");
       setSaveMessage("Saved on this device");
     } else {
@@ -738,8 +738,8 @@ export default function FieldConsole() {
           />
         </nav>
 
-        <div className="rail-role-switch" role="group" aria-label="Simulated role view">
-          <span className="rail-label">SIMULATED ROLE</span>
+        <div className="rail-role-switch" role="group" aria-label="Workspace role preview">
+          <span className="rail-label">ACTIVE ROLE</span>
           <div className="role-segmented">
             <button
               type="button"
@@ -785,9 +785,9 @@ export default function FieldConsole() {
         )}
 
         <div className="rail-bottom">
-          <span className="demo-lock">◎ LOCAL SYNTHETIC PROTOTYPE</span>
+          <span className="demo-lock">◎ OFFLINE WORKSPACE · LOCAL DATA</span>
           <p>
-            IndexedDB v2 · No server sync
+            Saved on this device · Team Cloud on /login
             <br />
             <button type="button" className="rail-diag-btn" onClick={() => void openDiagnosticsModal()}>
               Storage &amp; offline diagnostics ↗
@@ -832,8 +832,8 @@ export default function FieldConsole() {
               onClick={() => void openDiagnosticsModal()}
               title={
                 online
-                  ? "Browser network online — Local Prototype Mode (no live server sync)"
-                  : "Offline — edits continue saving to IndexedDB on this device"
+                  ? "Browser network online — Local evaluation workspace (records stay on this device)"
+                  : "Offline — edits continue saving on this device"
               }
             >
               <i />
@@ -943,29 +943,29 @@ export default function FieldConsole() {
         <main className="page-content">
           {!ready && (
             <div className="loading-strip" role="status">
-              Hydrating local work orders from IndexedDB…
+              Loading work orders from device storage…
             </div>
           )}
 
           <div className="demo-notice">
             <span className="demo-symbol">i</span>
             <p>
-              <strong>Local prototype · synthetic work-order environment</strong>
+              <strong>Offline evaluation workspace · Local browser records</strong>
               <span>
-                All records, device checks, photos, and simulated roles stay inside this browser. No
-                live customer data or remote database is connected.
+                Work orders, installation checks, photos, and role previews save locally in this
+                browser without live customer sync.
               </span>
               <Link className="temporary-walkthrough-link" href="/demo/walkthrough" prefetch={false}>
-                Guided walkthrough <span aria-hidden="true">↗</span>
+                Operations walkthrough <span aria-hidden="true">↗</span>
               </Link>
               <Link className="temporary-walkthrough-link" href="/os" prefetch={false}>
-                Open GTS OS Hub <span aria-hidden="true">↗</span>
+                GTS OS Platform <span aria-hidden="true">↗</span>
               </Link>
               <Link className="temporary-walkthrough-link" href="/login" prefetch={false}>
                 Team sign-in <span aria-hidden="true">↗</span>
               </Link>
             </p>
-            <span className="demo-pill">NOT PRODUCTION</span>
+            <span className="demo-pill">LOCAL MODE</span>
           </div>
 
           {view === "workspace" && (
@@ -1080,7 +1080,7 @@ export default function FieldConsole() {
           )}
 
           <footer className="app-footer">
-            <span>GTS FIELD V2 · LOCAL SYNTHETIC PROTOTYPE</span>
+            <span>GEORGIA TECHNOLOGY SYSTEMS · FIELD OPERATIONS</span>
             <Link href="/workspace" prefetch={false}>Authenticated team route ↗</Link>
             <button type="button" onClick={() => void openDiagnosticsModal()}>
               Storage &amp; offline status ↗

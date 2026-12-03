@@ -31,17 +31,17 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
     <div className="os-stack">
       <section className="os-section-intro">
         <div>
-          <span className="os-kicker">GTS INTELLIGENCE · TRACEABLE TELEMETRY</span>
-          <h2>Operational truth, margin visibility &amp; bottleneck radar.</h2>
+          <span className="os-kicker">GTS INTELLIGENCE · EXECUTIVE OVERVIEW</span>
+          <h2>Project revenue, verified margins, and active blockers.</h2>
           <p>
-            Every figure traces back to verified records in GTS Field, Operations, and Finance.
-            Verified operational totals are separated explicitly from estimates and forecasts.
+            Financial totals trace directly to completed field work and approved invoices, keeping
+            realized profit separate from open quotes.
           </p>
         </div>
         <div className="os-utilization-pill" aria-label="Fleet labor utilization">
           <span>SCHEDULED CREW UTILIZATION</span>
           <strong>{laborUtilizationPercent}%</strong>
-          <small>{pendingTimesheetCount} timesheet(s) awaiting PM verification</small>
+          <small>{pendingTimesheetCount} timesheet(s) awaiting PM review</small>
         </div>
       </section>
 
@@ -52,18 +52,18 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
             alt="Weatherproof 4K security camera installation with anodized aluminum EMT conduit"
           />
           <div className="os-showcase-overlay">
-            <span className="os-kicker">COMPANY-OWNED OPERATING CORE</span>
-            <h3>Built to unify quoting, field commissioning &amp; billing gates without SaaS lock-in.</h3>
+            <span className="os-kicker">GEORGIA TECHNOLOGY SYSTEMS · OPERATING PLATFORM</span>
+            <h3>Commercial quoting, field commissioning, and milestone billing in one company system.</h3>
             <p>
-              Consolidate Connecteam shift scheduling and QuickBooks milestone invoicing under GTS-owned
-              PostgreSQL + IndexedDB architecture, with strict CPA General Ledger safeguards.
+              Manage estimates, dispatch, offline installation checks, crew timekeeping, and client
+              invoicing from a single GTS workspace with strict role separation.
             </p>
             <div className="os-showcase-actions">
               <a href="/demo/walkthrough" className="os-primary-btn os-link-btn">
-                10-Step Know-How Tour →
+                Platform Walkthrough →
               </a>
               <a href="/login" className="os-ghost-btn os-link-btn">
-                Live Workspace Sign-In ↗
+                Team Workspace Sign-In ↗
               </a>
             </div>
           </div>
@@ -85,8 +85,8 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
               alt="Technician field toolkit with site CAD floor plan tablet, laser meter, and Cat6A tools"
             />
             <figcaption>
-              <span>OFFLINE FIELD EXECUTION</span>
-              <strong>CAD Revisions, Serial Capture &amp; 5-Point QC</strong>
+              <span>FIELD EXECUTION</span>
+              <strong>Approved Plans, Serial Capture &amp; 5-Point QC</strong>
             </figcaption>
           </figure>
         </div>
@@ -119,8 +119,8 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
         <section className="os-panel">
           <header className="os-panel-head">
             <div>
-              <span>ACTION RADAR</span>
-              <h3>Operational &amp; Billing Bottlenecks</h3>
+              <span>ACTIVE EXCEPTIONS</span>
+              <h3>Project &amp; Billing Blockers</h3>
             </div>
             <span className="os-mono-count">{bottlenecks.length} FLAGGED</span>
           </header>

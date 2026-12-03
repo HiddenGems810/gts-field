@@ -169,12 +169,11 @@ export default function FinanceView({
     <div className="os-stack">
       <section className="os-section-intro">
         <div>
-          <span className="os-kicker">GTS FINANCE · TRANSACTIONAL BILLING VS FORMAL ACCOUNTING</span>
+          <span className="os-kicker">GTS FINANCE · BILLING GATE &amp; ACCOUNTING CONTROL</span>
           <h2>Billing review gates, milestone invoices, AR &amp; job costing.</h2>
           <p>
-            Operational PM approval and Financial Billing Review are strictly separated. Formal
-            double-entry GL posting stays locked (<code>formalGlProductionEnabled = false</code>) until
-            accountant verification.
+            Project manager approval and financial billing review stay strictly separated.
+            General Ledger posting remains held until CPA sign-off.
           </p>
         </div>
         <button type="button" className="os-ghost-btn" onClick={downloadGlCsv}>
@@ -582,7 +581,7 @@ export default function FinanceView({
                             <option value="ach">ACH Settlement</option>
                             <option value="check">Check</option>
                             <option value="wire">Wire</option>
-                            <option value="sandbox_card_token">Sandbox PSP Token</option>
+                            <option value="sandbox_card_token">Card Settlement Reference</option>
                           </select>
                         </label>
                         <label>

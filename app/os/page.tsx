@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import OsShell from "@/components/gts-os/OsShell";
 
 export const metadata: Metadata = {
-  title: "GTS OS — Unified Business Operating Platform",
+  title: "GTS OS — Enterprise Operations & Billing Platform",
   description:
-    "Georgia Technology Systems proprietary operating foundation unifying Field Execution, Workforce Operations, Transactional Finance, Client Hub, and Executive Intelligence.",
+    "Georgia Technology Systems platform for Field Operations, Crew Scheduling, Milestone Invoicing, Client Accounts, and Executive Reporting.",
 };
 
 export default function OsPage() {

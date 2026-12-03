@@ -62,27 +62,27 @@ export default function ClientPortalViewPanel({
     });
     setSubject("");
     setDescription("");
-    setFeedback("Service request logged cleanly for GTS dispatch.");
+    setFeedback("Service request logged for GTS dispatch.");
   }
 
   if (!view) {
-    return <p className="os-empty-note">Select a customer account to preview the Client Portal.</p>;
+    return <p className="os-empty-note">Select a customer account to view the Client Portal.</p>;
   }
 
   return (
     <div className="os-stack">
       <section className="os-section-intro">
         <div>
-          <span className="os-kicker">GTS CLIENT · ZERO-TRUST SANDBOX PORTAL</span>
+          <span className="os-kicker">CLIENT PORTAL · ROLE-RESTRICTED VIEW</span>
           <h2>{view.customer.name} — Customer Account Hub.</h2>
           <p>
-            Customer-safe projection showing approved scope, change orders awaiting customer sign-off,
-            invoices, service requests, commissioned serial warranties, and sealed completion digests.
+            Customer view showing approved scope, change orders awaiting sign-off,
+            invoices, service requests, commissioned serial warranties, and completion packets.
           </p>
         </div>
         <div className="os-portal-controls">
           <label className="os-inline-select">
-            <span className="os-muted">Preview As Customer</span>
+            <span className="os-muted">Account View</span>
             <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               {workspace.customers.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -96,7 +96,7 @@ export default function ClientPortalViewPanel({
             data-testid="client-isolation-badge"
           >
             {audit.isolated
-              ? "ZERO-TRUST DTO VERIFIED: 0 INTERNAL COST KEYS LEAKED"
+              ? "INTERNAL COSTS & WAGES REDACTED"
               : `LEAK DETECTED: ${audit.leakedKeys.join(", ")}`}
           </span>
         </div>

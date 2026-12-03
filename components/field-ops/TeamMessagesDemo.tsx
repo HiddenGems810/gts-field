@@ -45,7 +45,7 @@ const INITIAL_MESSAGES: DemoMessage[] = [
     senderRole: "technician",
     senderName: "Priya Nair",
     workOrderCode: "DEMO-1045",
-    body: "East Point Municipal Center submitted with all 3 specimen photos and rack patch verification.",
+    body: "East Point Municipal Center submitted with all 3 site photos and rack patch verification.",
     time: "2:46 PM",
   },
 ];
@@ -96,7 +96,7 @@ export default function TeamMessagesDemo({ roleMode, workOrders, activeOrder, on
       <header className="team-messages-heading">
         <div>
           <span className="team-kicker">
-            SIMULATED COORDINATION THREAD <i>·</i> LOCAL DEMO
+            TEAM COORDINATION THREAD <i>·</i> LOCAL WORKSPACE
           </span>
           <h1 id="demo-messages-title">Coordinate field &amp; PM handoffs.</h1>
           <p>
@@ -105,11 +105,11 @@ export default function TeamMessagesDemo({ roleMode, workOrders, activeOrder, on
             work order to keep handoff context explicit.
           </p>
         </div>
-        <span className="demo-session-label">SIMULATED INBOX · NO NETWORK TRANSMISSION</span>
+        <span className="demo-session-label">LOCAL THREAD · SAVED ON DEVICE</span>
       </header>
 
       <div className="team-message-columns">
-        <nav className="team-contact-list" aria-label="Simulated team conversations">
+        <nav className="team-contact-list" aria-label="Team conversations">
           <span className="team-kicker">TEAMMATES · {visibleContacts.length}</span>
           {visibleContacts.map((contact) => {
             const latest = [...messages]
@@ -138,7 +138,7 @@ export default function TeamMessagesDemo({ roleMode, workOrders, activeOrder, on
 
         <section
           className="team-conversation"
-          aria-label={`Simulated thread with ${selectedContact?.name ?? "teammate"}`}
+          aria-label={`Conversation with ${selectedContact?.name ?? "teammate"}`}
         >
           <header className="team-conversation-heading">
             <span className="team-avatar" aria-hidden="true">
@@ -146,7 +146,7 @@ export default function TeamMessagesDemo({ roleMode, workOrders, activeOrder, on
             </span>
             <span>
               <strong>{selectedContact?.name}</strong>
-              <small>{selectedContact?.role} · synthetic teammate</small>
+              <small>{selectedContact?.role} · Operations roster</small>
             </span>
           </header>
 
@@ -205,7 +205,7 @@ export default function TeamMessagesDemo({ roleMode, workOrders, activeOrder, on
               </label>
             </div>
             <label className="visually-hidden" htmlFor="demo-message-draft">
-              Write a simulated message
+              Write a message
             </label>
             <textarea
               id="demo-message-draft"

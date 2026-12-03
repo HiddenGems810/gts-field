@@ -120,9 +120,9 @@ export default function TeamLogin({ issue }: { issue?: string }) {
     <footer className="auth-footer">
       <span>GEORGIA TECHNOLOGY SYSTEMS</span>
       <div className="auth-footer-links">
-        <a href="/os">Open GTS OS Hub ↗</a>
-        <a href="/demo/walkthrough">10-Step Playbook ↗</a>
-        <a href="/demo">Field Product Demo ↗</a>
+        <a href="/os">Open GTS OS ↗</a>
+        <a href="/demo/walkthrough">Workflow Tour ↗</a>
+        <a href="/demo">Field Operations Preview ↗</a>
       </div>
     </footer>
   </main>;
