@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
@@ -627,13 +628,13 @@ export default function OsShell() {
           {activeRole !== "customer" && (
             <div className="os-rail-links">
               <Link href="/demo/walkthrough" prefetch={false}>
-                Operations Walkthrough ↗
+                Operations Walkthrough <ArrowIcon />
               </Link>
               <Link href="/" prefetch={false}>
-                GTS Field Console ↗
+                GTS Field Console <ArrowIcon />
               </Link>
               <Link href="/login" prefetch={false}>
-                Team Sign-In ↗
+                Team Sign-In <ArrowIcon />
               </Link>
             </div>
           )}
@@ -1117,7 +1118,7 @@ export default function OsShell() {
                   className="os-primary-btn os-link-btn"
                   prefetch={false}
                 >
-                  Open 10-Step Walkthrough ↗
+                  Open 10-Step Walkthrough <ArrowIcon />
                 </Link>
                 <button
                   type="button"

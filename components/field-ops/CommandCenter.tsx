@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { useMemo, useState, type FormEvent } from "react";
 import { CHECKLIST } from "@/lib/domain/checklist";
 import { createDefaultDevicesForOrder, dateOffsetKey } from "@/lib/domain/seed";
@@ -557,7 +558,7 @@ export default function CommandCenter({
                           onClick={() => onOpenReview(order.id)}
                         >
                           <span>Inspect review history</span>
-                          <b>↗</b>
+                          <b><ArrowIcon /></b>
                         </button>
                       </>
                     ) : status === "review" ? (
@@ -576,7 +577,7 @@ export default function CommandCenter({
                           onClick={() => onOpenField(order.id)}
                         >
                           <span>Inspect locked field record</span>
-                          <b>↗</b>
+                          <b><ArrowIcon /></b>
                         </button>
                       </>
                     ) : status === "cancelled" ? (
@@ -604,7 +605,7 @@ export default function CommandCenter({
                           onClick={() => onOpenReview(order.id)}
                         >
                           <span>Open PM review view</span>
-                          <b>↗</b>
+                          <b><ArrowIcon /></b>
                         </button>
                       </>
                     )}

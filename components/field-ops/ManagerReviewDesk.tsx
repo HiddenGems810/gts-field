@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { useMemo, useState } from "react";
 import { CHECKLIST, EVIDENCE_KIND_LABELS, PHASE_LABELS } from "@/lib/domain/checklist";
 import { getApprovedSitePlan, validateRecordRequirements } from "@/lib/domain/workflow";
@@ -501,7 +502,7 @@ export default function ManagerReviewDesk({
                     disabled={busy}
                     onClick={() => setShowCorrectionForm(true)}
                   >
-                    Request targeted correction <b>↗</b>
+                    Request targeted correction <b><ArrowIcon /></b>
                   </button>
                 </div>
               ) : (
@@ -554,7 +555,7 @@ export default function ManagerReviewDesk({
                     onClick={() => void submitCorrection()}
                   >
                     <span>Return correction to tech</span>
-                    <b>↗</b>
+                    <b><ArrowIcon /></b>
                   </button>
                   <button
                     type="button"
@@ -588,7 +589,7 @@ export default function ManagerReviewDesk({
                   onClick={() => onOpenField(activeOrder.id)}
                 >
                   <span>Inspect in technician view</span>
-                  <b>↗</b>
+                  <b><ArrowIcon /></b>
                 </button>
               </div>
             )}

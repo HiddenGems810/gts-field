@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { useState, type FormEvent } from "react";
 import type { FieldRecord } from "@/lib/domain/types";
 import {
@@ -543,7 +544,7 @@ export default function FinanceView({
                       className="os-ghost-btn"
                       onClick={() => setPrintInvoice(inv)}
                     >
-                      View / Print Invoice PDF ↗
+                      View / Print Invoice PDF <ArrowIcon />
                     </button>
                     {inv.balanceCents > 0 && canBill && (
                       <button
@@ -681,7 +682,7 @@ export default function FinanceView({
                     className="os-primary-btn"
                     onClick={() => window.print()}
                   >
-                    Print / Save Invoice PDF ↗
+                    Print / Save Invoice PDF <ArrowIcon />
                   </button>
                   <button
                     type="button"

@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { CHECKLIST, EVIDENCE_KIND_LABELS, PHASE_LABELS } from "@/lib/domain/checklist";
 import { buildCloseoutPackage } from "@/lib/closeout/builder";
 import { getApprovedSitePlan } from "@/lib/domain/workflow";
@@ -96,7 +97,7 @@ export default function CloseoutDocument({
               review, and obtain approval before generating the sealed closeout document.
             </p>
             <button type="button" className="text-action" onClick={onOpenReview}>
-              Open PM review desk <b>↗</b>
+              Open PM review desk <b><ArrowIcon /></b>
             </button>
           </div>
           <div className="gate-progress">

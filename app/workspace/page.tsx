@@ -1,3 +1,4 @@
+import ArrowIcon from "@/components/arrow-icon";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import TeamWorkspace from "@/components/team-workspace";
@@ -11,7 +12,7 @@ type WorkOrderRow = { id: string; code: string; site_name: string; site_location
 type TeamRow = { user_id: string; role: MemberRow["role"]; display_name: string };
 
 function WorkspaceMessage({ title, body, link = "/demo" }: { title: string; body: string; link?: string }) {
-  return <main className="setup-shell"><section><span className="auth-kicker">GTS FIELD / TEAM OPERATIONS</span><h1>{title}</h1><p>{body}</p><Link className="setup-link" href={link}>{link === "/login" ? "Return to sign in ↗" : "Open GTS Field Preview ↗"}</Link></section></main>;
+  return <main className="setup-shell"><section><span className="auth-kicker">GTS FIELD / TEAM OPERATIONS</span><h1>{title}</h1><p>{body}</p><Link className="setup-link" href={link}>{link === "/login" ? "Return to sign in" : "Open GTS Field Preview"} <ArrowIcon /></Link></section></main>;
 }
 
 export default async function WorkspacePage() {

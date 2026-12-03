@@ -1044,8 +1044,8 @@ a {color: inherit; }
 
 .team-messages-toggle {display: inline-flex;min-height: 44px;align-items: center;gap: 7px;border: 0;padding: 0 5px;color: #c0c9bf;background: transparent;font-size: 10px;cursor: pointer;white-space: nowrap; }
 .team-messages-toggle:hover {color: #fff; }
-.header-arrow {display: block;flex: none; }
-.team-messages-toggle .header-arrow {color: #8fce84; }
+.arrow-icon {display: inline-block;flex: none;vertical-align: middle; }
+.team-messages-toggle .arrow-icon {color: #8fce84; }
 .work-order-filters {display: flex;gap: 20px;overflow-x: auto;border-bottom: 1px solid #202520;margin: 0 0 17px;scrollbar-width: none; }
 .work-order-filters button {display: inline-flex;min-height: 44px;align-items: center;gap: 8px;flex: 0 0 auto;border: 0;border-bottom: 2px solid transparent;padding: 0 2px;color: #99a499;background: transparent;font-size: 10px;cursor: pointer; }
 .work-order-filters button.is-active {border-color: #67c45a;color: #fff; }
@@ -1280,7 +1280,7 @@ a {color: inherit; }
 .walkthrough-header-label i, .walkthrough-footer > span i {width: 6px;height: 6px;border-radius: 50%;background: #60bf55;}
 .walkthrough-exit {min-height: 44px;color: #b7c2b8;letter-spacing: .03em;text-decoration: none;}
 .walkthrough-exit:hover {color: #fff;}
-.walkthrough-exit .header-arrow, .walkthrough-footer a b {color: #82c977;}
+.walkthrough-exit .arrow-icon, .walkthrough-footer a b {color: #82c977;}
 .walkthrough-footer a b {font-size: 14px;}
 .walkthrough-main {width: min(1440px,100%);margin: 0 auto;padding: 43px clamp(20px,5.6vw,88px) 27px;}
 .walkthrough-intro {display: flex;align-items: flex-end;justify-content: space-between;gap: 36px;margin-bottom: 29px;}

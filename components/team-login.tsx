@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { FormEvent, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 
@@ -112,7 +113,7 @@ export default function TeamLogin({ issue }: { issue?: string }) {
             : mode === "password"
               ? "Sign in to GTS Workspace"
               : "Send sign-in link"}
-          <span aria-hidden="true">↗</span>
+          <span aria-hidden="true"><ArrowIcon /></span>
         </button>
       </form>}
       <div className="auth-footnote"><span className="auth-lock" aria-hidden="true">⌑</span><span>Team membership, role grants, and billing boundaries are enforced by the GTS database.</span></div>
@@ -120,9 +121,9 @@ export default function TeamLogin({ issue }: { issue?: string }) {
     <footer className="auth-footer">
       <span>GEORGIA TECHNOLOGY SYSTEMS</span>
       <div className="auth-footer-links">
-        <a href="/os">Open GTS OS ↗</a>
-        <a href="/demo/walkthrough">Workflow Tour ↗</a>
-        <a href="/demo">Field Operations Preview ↗</a>
+        <a href="/os">Open GTS OS <ArrowIcon /></a>
+        <a href="/demo/walkthrough">Workflow Tour <ArrowIcon /></a>
+        <a href="/demo">Field Operations Preview <ArrowIcon /></a>
       </div>
     </footer>
   </main>;

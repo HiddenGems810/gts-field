@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { useState, type FormEvent } from "react";
 import type { RoleMode, WorkOrder } from "@/lib/domain/types";
 
@@ -170,7 +171,7 @@ export default function TeamMessagesDemo({ roleMode, workOrders, activeOrder, on
                             className="msg-wo-link"
                             onClick={() => onOpenOrder(matchedOrder.id)}
                           >
-                            {msg.workOrderCode} · {matchedOrder.siteName} ↗
+                            {msg.workOrderCode} · {matchedOrder.siteName} <ArrowIcon />
                           </button>
                         ) : (
                           <span>{msg.workOrderCode}</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { useState, type ChangeEvent } from "react";
 import { CHECKLIST, EVIDENCE_KIND_LABELS, PHASE_LABELS } from "@/lib/domain/checklist";
 import {
@@ -176,7 +177,7 @@ export default function TechnicianWorkspace({
               className="next-action-jump"
               onClick={() => setStep(stepIndexFromSection(validation.nextSection))}
             >
-              Jump to step ↗
+              Jump to step <ArrowIcon />
             </button>
           )}
         </div>
@@ -205,7 +206,7 @@ export default function TechnicianWorkspace({
                         setStep(1);
                       }}
                     >
-                      Inspect {dev?.code ?? devId} ↗
+                      Inspect {dev?.code ?? devId} <ArrowIcon />
                     </button>
                   );
                 })}
@@ -218,7 +219,7 @@ export default function TechnicianWorkspace({
                       className="correction-chip"
                       onClick={() => setStep(2)}
                     >
-                      Check: {chk?.group ?? chkId} ↗
+                      Check: {chk?.group ?? chkId} <ArrowIcon />
                     </button>
                   );
                 })}
@@ -248,12 +249,12 @@ export default function TechnicianWorkspace({
           {record.phase === "submitted" ? (
             <button type="button" className="secondary-button" onClick={onOpenReview}>
               <span>View PM review queue</span>
-              <b>↗</b>
+              <b><ArrowIcon /></b>
             </button>
           ) : record.phase === "approved" || record.phase === "closed" ? (
             <button type="button" className="primary-button" onClick={onOpenCloseout}>
               <span>Open closeout record</span>
-              <b>↗</b>
+              <b><ArrowIcon /></b>
             </button>
           ) : null}
         </div>
@@ -837,7 +838,7 @@ export default function TechnicianWorkspace({
                       ? "Resubmit for PM review"
                       : "Submit for PM review"}
                 </span>
-                <b>↗</b>
+                <b><ArrowIcon /></b>
               </button>
             ) : (
               <div className="locked-message">
@@ -885,7 +886,7 @@ export default function TechnicianWorkspace({
             <span>
               {record.phase === "changes-requested" ? "Resubmit record" : "Submit for review"}
             </span>
-            <b>↗</b>
+            <b><ArrowIcon /></b>
           </button>
         ) : (
           <button
@@ -896,7 +897,7 @@ export default function TechnicianWorkspace({
             <span>
               {record.phase === "submitted" ? "Open PM review" : "Open closeout"}
             </span>
-            <b>↗</b>
+            <b><ArrowIcon /></b>
           </button>
         )}
       </div>

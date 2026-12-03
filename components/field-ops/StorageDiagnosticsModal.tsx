@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { useEffect } from "react";
 import type { StorageDiagnostics } from "@/lib/storage/idb-store";
 import { MAX_WORKSPACE_EVIDENCE_BYTES } from "@/lib/evidence/image-validator";
@@ -100,7 +101,7 @@ export default function StorageDiagnosticsModal({
             <strong>{swLabel}</strong>
             {swStatus === "update-available" && (
               <button type="button" className="diag-inline-btn" onClick={onApplySwUpdate}>
-                Activate updated app shell ↗
+                Activate updated app shell <ArrowIcon />
               </button>
             )}
             <small>

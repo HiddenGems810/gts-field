@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { sitePlanExtension, SitePlan, validateSitePlanFile } from "@/lib/site-plan";
@@ -127,7 +128,7 @@ export default function SitePlanPanel({ manager, organizationId, order, plans, l
       ? "Upload the revision, then approve it. Older revisions remain in the work order history."
       : "Review the current approved revision before starting the installation."}</p></div><span className={`site-plan-required${order.site_plan_required ? " is-required" : ""}`}>{order.site_plan_required ? "REQUIRED FOR THIS JOB" : "OPTIONAL FOR THIS JOB"}</span></div>
 
-    {currentPlan ? <article className="site-plan-current"><div className="site-plan-file-mark" aria-hidden="true">{currentPlan.media_type === "application/pdf" ? "PDF" : "IMG"}</div><div className="site-plan-current-copy"><strong>{currentPlan.file_name}</strong><span>{currentPlan.revision} <i>·</i> Approved by {memberName(currentPlan.approved_by, team)} <i>·</i> {dateLabel(currentPlan.approved_at)}</span></div>{signedUrl ? <a className="site-plan-open" href={signedUrl} target="_blank" rel="noopener noreferrer">Open approved plan <span aria-hidden="true">↗</span></a> : <span className="site-plan-link-state">Preparing private link…</span>}</article>
+    {currentPlan ? <article className="site-plan-current"><div className="site-plan-file-mark" aria-hidden="true">{currentPlan.media_type === "application/pdf" ? "PDF" : "IMG"}</div><div className="site-plan-current-copy"><strong>{currentPlan.file_name}</strong><span>{currentPlan.revision} <i>·</i> Approved by {memberName(currentPlan.approved_by, team)} <i>·</i> {dateLabel(currentPlan.approved_at)}</span></div>{signedUrl ? <a className="site-plan-open" href={signedUrl} target="_blank" rel="noopener noreferrer">Open approved plan <span aria-hidden="true"><ArrowIcon /></span></a> : <span className="site-plan-link-state">Preparing private link…</span>}</article>
       : <div className={`site-plan-empty${order.site_plan_required ? " is-required" : ""}`} role="status"><strong>{order.site_plan_required ? "Waiting for an approved plan." : "No plan is attached to this work order."}</strong><span>{order.site_plan_required ? "The technician cannot start until a project manager approves a revision." : "The manager can attach a plan if the site requires one."}</span></div>}
 
     {currentPlan?.media_type.startsWith("image/") && signedUrl && <a className="site-plan-image-link" href={signedUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open ${currentPlan.file_name} in a new tab`}><img className="site-plan-image" src={signedUrl} alt={`Approved site plan ${currentPlan.revision}: ${currentPlan.file_name}`} /></a>}

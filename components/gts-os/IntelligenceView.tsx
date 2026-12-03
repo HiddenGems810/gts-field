@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { formatUsdFromCents } from "@/lib/os/finance-engine";
 import type { IntelligenceSnapshot } from "@/lib/os/intelligence-engine";
 
@@ -63,7 +64,7 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
                 Platform Walkthrough →
               </a>
               <a href="/login" className="os-ghost-btn os-link-btn">
-                Team Workspace Sign-In ↗
+                Team Workspace Sign-In <ArrowIcon />
               </a>
             </div>
           </div>

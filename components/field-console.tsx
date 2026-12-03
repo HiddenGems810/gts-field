@@ -1,5 +1,6 @@
 "use client";
 
+import ArrowIcon from "@/components/arrow-icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -790,11 +791,11 @@ export default function FieldConsole() {
             Saved on this device · Team Cloud on /login
             <br />
             <button type="button" className="rail-diag-btn" onClick={() => void openDiagnosticsModal()}>
-              Storage &amp; offline diagnostics ↗
+              Storage &amp; offline diagnostics <ArrowIcon />
             </button>
             <br />
             <Link className="rail-diag-btn" href="/os" prefetch={false}>
-              Open GTS OS Platform ↗
+              Open GTS OS Platform <ArrowIcon />
             </Link>
           </p>
         </div>
@@ -956,13 +957,13 @@ export default function FieldConsole() {
                 browser without live customer sync.
               </span>
               <Link className="temporary-walkthrough-link" href="/demo/walkthrough" prefetch={false}>
-                Operations walkthrough <span aria-hidden="true">↗</span>
+                Operations walkthrough <span aria-hidden="true"><ArrowIcon /></span>
               </Link>
               <Link className="temporary-walkthrough-link" href="/os" prefetch={false}>
-                GTS OS Platform <span aria-hidden="true">↗</span>
+                GTS OS Platform <span aria-hidden="true"><ArrowIcon /></span>
               </Link>
               <Link className="temporary-walkthrough-link" href="/login" prefetch={false}>
-                Team sign-in <span aria-hidden="true">↗</span>
+                Team sign-in <span aria-hidden="true"><ArrowIcon /></span>
               </Link>
             </p>
             <span className="demo-pill">LOCAL MODE</span>
@@ -1081,9 +1082,9 @@ export default function FieldConsole() {
 
           <footer className="app-footer">
             <span>GEORGIA TECHNOLOGY SYSTEMS · FIELD OPERATIONS</span>
-            <Link href="/workspace" prefetch={false}>Authenticated team route ↗</Link>
+            <Link href="/workspace" prefetch={false}>Authenticated team route <ArrowIcon /></Link>
             <button type="button" onClick={() => void openDiagnosticsModal()}>
-              Storage &amp; offline status ↗
+              Storage &amp; offline status <ArrowIcon />
             </button>
           </footer>
         </main>
@@ -1175,7 +1176,7 @@ function NavButton({
       </svg>
       <span>{label}</span>
       {badge && <b className="nav-badge">{badge}</b>}
-      <i aria-hidden="true">↗</i>
+      <i aria-hidden="true"><ArrowIcon /></i>
     </button>
   );
 }
