@@ -149,12 +149,11 @@ export default function PipelineFlowView({
     <div className="os-stack">
       <section className="os-section-intro">
         <div>
-          <span className="os-kicker">UNIFIED OPERATIONAL WORKFLOW · ZERO DUPLICATE ENTRY</span>
+          <span className="os-kicker">COMMERCIAL PIPELINE · SINGLE-ENTRY HANDOFF</span>
           <h2>Customer → Estimate → Project → Field → Billing → Payment.</h2>
           <p>
-            Onboard customers, prepare itemized surveillance quotes, and convert approved estimates
-            atomically into Projects, Work Orders, commissioned hardware schedules, and billing
-            milestones.
+            Create customer records, build itemized surveillance quotes, and convert approved
+            estimates into active Projects, Work Orders, hardware lists, and billing milestones.
           </p>
         </div>
       </section>
@@ -287,7 +286,7 @@ export default function PipelineFlowView({
                           setConvertTargetId(null);
                         }}
                       >
-                        Confirm Atomic Conversion (Create Project, WO, Devices &amp; Deposit Milestone)
+                        Approve &amp; Create Project + Work Order
                       </button>
                     </div>
                   )}
