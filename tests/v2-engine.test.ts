@@ -71,7 +71,7 @@ test("seed workspace provides 6 independent work orders across lifecycle states"
   assert.equal(workOrders.length, 6);
   assert.equal(records.length, 6);
   const recordById = Object.fromEntries(records.map((r) => [r.workOrderId, r]));
-  const statuses = workOrders.map((wo) => deriveWorkOrderStatus(wo, recordById[wo.id]));
+  const statuses = workOrders.map((wo) => deriveWorkOrderStatus(wo, recordById[wo.id], "2026-12-03"));
   assert.deepEqual(statuses, ["active", "upcoming", "review", "correction", "complete", "cancelled"]);
 });
 

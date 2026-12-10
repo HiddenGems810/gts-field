@@ -271,13 +271,58 @@ export default function OsShell() {
     scope: string;
     priority: WorkOrderPriority;
     sitePlanRequired: boolean;
-    cameraQty: number;
-    unitCameraPriceUsd: number;
-    laborHours: number;
+    entryMode: "pdf_upload" | "manual";
+    serviceCategory: string;
+    contractSubtotalUsd: number;
+    proposalFileName?: string;
+    cameraQty?: number;
+    unitCameraPriceUsd?: number;
+    laborHours?: number;
   }) {
     setBusy(true);
     try {
       const actor = ROLE_LABELS[activeRole];
+      const isSurveillanceManual =
+        input.serviceCategory === "video_surveillance" &&
+        input.entryMode === "manual" &&
+        (input.cameraQty ?? 0) > 0;
+
+      const lines = isSurveillanceManual
+        ? [
+            {
+              category: "hardware" as const,
+              description: "Surveillance Camera Endpoint + Mount",
+              quantity: input.cameraQty ?? 1,
+              unitPriceCents: Math.round((input.unitCameraPriceUsd ?? 0) * 100),
+              costUnitCents: Math.round((input.unitCameraPriceUsd ?? 0) * 58),
+              taxable: true,
+              deviceCodePrefix: "CAM",
+              deviceCategory: "camera" as const,
+              deviceModel: "Axis P3265-LVE",
+              zone: "Primary Perimeter",
+            },
+            {
+              category: "labor" as const,
+              description: "Certified installation & commissioning",
+              quantity: input.laborHours ?? 8,
+              unitPriceCents: 14500,
+              costUnitCents: 5200,
+              taxable: false,
+            },
+          ]
+        : [
+            {
+              category: "service" as const,
+              description: input.proposalFileName
+                ? `Reviewed Proposal (${input.proposalFileName})`
+                : `${input.serviceCategory.replaceAll("_", " ")} — ${input.siteName}`,
+              quantity: 1,
+              unitPriceCents: Math.round(Math.max(1, input.contractSubtotalUsd) * 100),
+              costUnitCents: 0,
+              taxable: false,
+            },
+          ];
+
       const { workspace: next } = createEstimate(osWorkspace, {
         customerId: input.customerId,
         siteName: input.siteName,
@@ -285,45 +330,12 @@ export default function OsShell() {
         scope: input.scope,
         priority: input.priority,
         sitePlanRequired: input.sitePlanRequired,
-        lines: [
-          {
-            category: "hardware",
-            description: "Surveillance Camera Endpoint + Mount",
-            quantity: input.cameraQty,
-            unitPriceCents: Math.round(input.unitCameraPriceUsd * 100),
-            costUnitCents: Math.round(input.unitCameraPriceUsd * 58),
-            taxable: true,
-            deviceCodePrefix: "CAM",
-            deviceCategory: "camera",
-            deviceModel: "Axis P3265-LVE",
-            zone: "Primary Perimeter",
-          },
-          {
-            category: "hardware",
-            description: "GTS Enterprise PoE NVR Head-End",
-            quantity: 1,
-            unitPriceCents: 185000,
-            costUnitCents: 102000,
-            taxable: true,
-            deviceCodePrefix: "NVR",
-            deviceCategory: "nvr",
-            deviceModel: "GTS-NVR-16",
-            zone: "MDF Closet",
-          },
-          {
-            category: "labor",
-            description: "Certified installation & commissioning",
-            quantity: input.laborHours,
-            unitPriceCents: 14500,
-            costUnitCents: 5200,
-            taxable: false,
-          },
-        ],
+        lines,
         actorName: actor.name,
         actorRole: activeRole,
       });
-      await persistOs(next, "Estimate saved in IndexedDB", osWorkspace.updatedAt);
-      setNotice("New customer estimate created and queued for conversion.");
+      await persistOs(next, "Proposal saved in IndexedDB", osWorkspace.updatedAt);
+      setNotice("New customer proposal registered and ready for acceptance.");
     } finally {
       setBusy(false);
     }

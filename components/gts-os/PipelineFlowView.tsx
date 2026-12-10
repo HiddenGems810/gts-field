@@ -6,6 +6,7 @@ import {
   computeEstimateTotals,
   formatUsdFromCents,
 } from "@/lib/os/finance-engine";
+import { DEFAULT_SERVICE_TEMPLATES, validateProposalPdfFile } from "@/lib/proposals";
 import type { CustomerRecord, GtsOsWorkspace, OsRole } from "@/lib/os/types";
 
 type Props = {
@@ -28,9 +29,13 @@ type Props = {
     scope: string;
     priority: WorkOrderPriority;
     sitePlanRequired: boolean;
-    cameraQty: number;
-    unitCameraPriceUsd: number;
-    laborHours: number;
+    entryMode: "pdf_upload" | "manual";
+    serviceCategory: string;
+    contractSubtotalUsd: number;
+    proposalFileName?: string;
+    cameraQty?: number;
+    unitCameraPriceUsd?: number;
+    laborHours?: number;
   }) => Promise<void>;
   onDeclineEstimate: (estimateId: string) => Promise<void>;
   onConvertEstimate: (
@@ -74,11 +79,15 @@ export default function PipelineFlowView({
   const [newCustAddr, setNewCustAddr] = useState("");
   const [newCustTaxExempt, setNewCustTaxExempt] = useState(false);
 
+  const [entryMode, setEntryMode] = useState<"pdf_upload" | "manual">("pdf_upload");
+  const [serviceCategory, setServiceCategory] = useState("general_service");
+  const [contractSubtotalUsd, setContractSubtotalUsd] = useState(4500);
+  const [proposalFileName, setProposalFileName] = useState("");
   const [siteName, setSiteName] = useState("");
   const [siteLocation, setSiteLocation] = useState("");
   const [scope, setScope] = useState("");
-  const [priority, setPriority] = useState<WorkOrderPriority>("priority");
-  const [sitePlanRequired, setSitePlanRequired] = useState(true);
+  const [priority, setPriority] = useState<WorkOrderPriority>("routine");
+  const [sitePlanRequired, setSitePlanRequired] = useState(false);
   const [cameraQty, setCameraQty] = useState(4);
   const [unitCameraPriceUsd, setUnitCameraPriceUsd] = useState(1150);
   const [laborHours, setLaborHours] = useState(16);
@@ -121,8 +130,12 @@ export default function PipelineFlowView({
   async function handleCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setFormError("");
-    if (!siteName.trim() || !siteLocation.trim() || !scope.trim()) {
-      setFormError("Provide site name, location, and installation scope.");
+    if (!siteName.trim() || !siteLocation.trim()) {
+      setFormError("Provide proposal title / project site and location.");
+      return;
+    }
+    if (entryMode === "pdf_upload" && !proposalFileName) {
+      setFormError("Attach a verified proposal PDF or switch to Create Proposal Manually.");
       return;
     }
     try {
@@ -130,18 +143,23 @@ export default function PipelineFlowView({
         customerId,
         siteName,
         siteLocation,
-        scope,
+        scope: scope.trim() || (proposalFileName ? `Per attached proposal PDF (${proposalFileName})` : "General technology services scope"),
         priority,
         sitePlanRequired,
-        cameraQty,
-        unitCameraPriceUsd,
-        laborHours,
+        entryMode,
+        serviceCategory,
+        contractSubtotalUsd,
+        proposalFileName: proposalFileName || undefined,
+        cameraQty: serviceCategory === "video_surveillance" && entryMode === "manual" ? cameraQty : undefined,
+        unitCameraPriceUsd: serviceCategory === "video_surveillance" && entryMode === "manual" ? unitCameraPriceUsd : undefined,
+        laborHours: serviceCategory === "video_surveillance" && entryMode === "manual" ? laborHours : undefined,
       });
       setSiteName("");
       setSiteLocation("");
       setScope("");
+      setProposalFileName("");
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not create estimate.");
+      setFormError(err instanceof Error ? err.message : "Could not register proposal.");
     }
   }
 
@@ -150,10 +168,11 @@ export default function PipelineFlowView({
       <section className="os-section-intro">
         <div>
           <span className="os-kicker">COMMERCIAL PIPELINE · SINGLE-ENTRY HANDOFF</span>
-          <h2>Customer → Estimate → Project → Field → Billing → Payment.</h2>
+          <h2>Customer → Proposal → Project → Delivery → Billing → Payment.</h2>
           <p>
-            Create customer records, build itemized surveillance quotes, and convert approved
-            estimates into active Projects, Work Orders, hardware lists, and billing milestones.
+            Upload an existing proposal PDF or register a service-agnostic proposal across any
+            technology category, then convert accepted contracts into active Projects, Work Orders,
+            and contractual billing milestones.
           </p>
         </div>
       </section>
@@ -299,8 +318,8 @@ export default function PipelineFlowView({
         <section className="os-panel">
           <header className="os-panel-head">
             <div>
-              <span>CUSTOMER ONBOARDING &amp; ESTIMATE</span>
-              <h3>Create Surveillance Quote</h3>
+              <span>CUSTOMER ONBOARDING &amp; PROPOSAL</span>
+              <h3>{entryMode === "pdf_upload" ? "Upload Existing Proposal (PDF)" : "Create Proposal Manually"}</h3>
             </div>
             {canManageEstimates && (
               <button
@@ -312,6 +331,27 @@ export default function PipelineFlowView({
               </button>
             )}
           </header>
+
+          <div className="proposal-mode-tabs" role="tablist" aria-label="Proposal entry method" style={{ marginBottom: 14 }}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={entryMode === "pdf_upload"}
+              className={entryMode === "pdf_upload" ? "is-active" : ""}
+              onClick={() => setEntryMode("pdf_upload")}
+            >
+              Upload Proposal PDF
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={entryMode === "manual"}
+              className={entryMode === "manual" ? "is-active" : ""}
+              onClick={() => setEntryMode("manual")}
+            >
+              Create Manually
+            </button>
+          </div>
 
           {showNewCustomer && canManageEstimates && (
             <form className="os-inline-drawer os-form" onSubmit={handleAddCustomer} style={{ marginBottom: 16 }}>
@@ -375,62 +415,108 @@ export default function PipelineFlowView({
                 ))}
               </select>
             </label>
+            {entryMode === "pdf_upload" && (
+              <label>
+                <span>Proposal PDF Document (Validated %PDF-)</span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={async (e) => {
+                    const file = e.currentTarget.files?.[0];
+                    if (!file) { setProposalFileName(""); return; }
+                    const check = await validateProposalPdfFile(file);
+                    if (!check.ok) {
+                      setFormError(check.error);
+                      setProposalFileName("");
+                    } else {
+                      setFormError("");
+                      setProposalFileName(check.safeName);
+                    }
+                  }}
+                />
+                {proposalFileName && <small>Verified PDF attached: {proposalFileName}</small>}
+              </label>
+            )}
             <div className="os-form-grid">
               <label>
-                <span>Site Name</span>
+                <span>Service Category</span>
+                <select value={serviceCategory} onChange={(e) => setServiceCategory(e.target.value)}>
+                  {DEFAULT_SERVICE_TEMPLATES.map((tpl) => (
+                    <option key={tpl.code} value={tpl.code}>{tpl.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Contract Subtotal (USD)</span>
                 <input
-                  placeholder="City Annex Building C"
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  value={contractSubtotalUsd}
+                  onChange={(e) => setContractSubtotalUsd(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            <div className="os-form-grid">
+              <label>
+                <span>Proposal Title / Site Name</span>
+                <input
+                  placeholder="Headquarters Network & Office Refresh"
                   value={siteName}
                   onChange={(e) => setSiteName(e.target.value)}
                 />
               </label>
               <label>
-                <span>City / State</span>
+                <span>Project Location</span>
                 <input
-                  placeholder="Cedar Grove, Georgia"
+                  placeholder="Atlanta, Georgia"
                   value={siteLocation}
                   onChange={(e) => setSiteLocation(e.target.value)}
                 />
               </label>
             </div>
             <label>
-              <span>Installation Scope</span>
+              <span>Scope Summary (Optional when PDF attached)</span>
               <input
-                placeholder="4 Axis exterior domes + PoE NVR + weather sealing"
+                placeholder="Brief deliverable summary or reference to attached proposal"
                 value={scope}
                 onChange={(e) => setScope(e.target.value)}
               />
             </label>
+            {serviceCategory === "video_surveillance" && entryMode === "manual" && (
+              <div className="os-form-grid">
+                <label>
+                  <span>Camera Qty (Optional)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={64}
+                    value={cameraQty}
+                    onChange={(e) => setCameraQty(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  <span>Camera Unit Price (USD)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={unitCameraPriceUsd}
+                    onChange={(e) => setUnitCameraPriceUsd(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  <span>Install Labor Hours</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={400}
+                    value={laborHours}
+                    onChange={(e) => setLaborHours(Number(e.target.value))}
+                  />
+                </label>
+              </div>
+            )}
             <div className="os-form-grid">
-              <label>
-                <span>Camera Qty</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={16}
-                  value={cameraQty}
-                  onChange={(e) => setCameraQty(Number(e.target.value))}
-                />
-              </label>
-              <label>
-                <span>Camera Unit Price (USD)</span>
-                <input
-                  type="number"
-                  min={100}
-                  value={unitCameraPriceUsd}
-                  onChange={(e) => setUnitCameraPriceUsd(Number(e.target.value))}
-                />
-              </label>
-              <label>
-                <span>Install Labor Hours</span>
-                <input
-                  type="number"
-                  min={2}
-                  max={200}
-                  value={laborHours}
-                  onChange={(e) => setLaborHours(Number(e.target.value))}
-                />
-              </label>
               <label>
                 <span>Priority</span>
                 <select
@@ -449,7 +535,7 @@ export default function PipelineFlowView({
                 checked={sitePlanRequired}
                 onChange={(e) => setSitePlanRequired(e.target.checked)}
               />
-              <span>Require approved floorplan revision prior to commissioning sign-off</span>
+              <span>Require approved site drawing prior to sign-off</span>
             </label>
 
             {formError && <p className="os-error-banner">{formError}</p>}
@@ -460,8 +546,10 @@ export default function PipelineFlowView({
               disabled={busy || !canManageEstimates}
             >
               {canManageEstimates
-                ? "Create Customer Estimate →"
-                : "Estimates require Admin, PM, or Billing role"}
+                ? entryMode === "pdf_upload"
+                  ? "Register Proposal PDF →"
+                  : "Register Customer Proposal →"
+                : "Proposals require Admin, PM, or Billing role"}
             </button>
           </form>
 

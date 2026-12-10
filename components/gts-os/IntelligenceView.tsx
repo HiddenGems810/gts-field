@@ -13,7 +13,7 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
   const {
     revenueAwaitingInvoicing,
     outstandingArBalances,
-    realizedBilledProfit,
+    provisionalBilledSurplus,
     estimatedContractPipeline,
     laborUtilizationPercent,
     pendingTimesheetCount,
@@ -24,7 +24,7 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
   const cards = [
     revenueAwaitingInvoicing,
     outstandingArBalances,
-    realizedBilledProfit,
+    provisionalBilledSurplus,
     estimatedContractPipeline,
   ];
 
@@ -33,10 +33,9 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
       <section className="os-section-intro">
         <div>
           <span className="os-kicker">GTS INTELLIGENCE · EXECUTIVE OVERVIEW</span>
-          <h2>Project revenue, verified margins, and active blockers.</h2>
+          <h2>Billing, recorded costs, and active blockers.</h2>
           <p>
-            Financial totals trace directly to completed field work and approved invoices, keeping
-            realized profit separate from open quotes.
+            Review approved work, outstanding invoices, and provisional margins based on costs recorded so far.
           </p>
         </div>
         <div className="os-utilization-pill" aria-label="Fleet labor utilization">
@@ -102,7 +101,7 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
                 {metric.truthTag.toUpperCase()}
               </em>
             </div>
-            <strong>{formatUsdFromCents(metric.amountCents ?? 0)}</strong>
+            <strong>{metric.amountCents === undefined ? "Unavailable" : formatUsdFromCents(metric.amountCents)}</strong>
             <p>{metric.explanation}</p>
             <div className="os-kpi-trace">
               <span>SOURCES</span>
@@ -171,8 +170,8 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
                   <th>Billed</th>
                   <th>Unbilled Ready</th>
                   <th>Open AR</th>
-                  <th>Direct Cost</th>
-                  <th>Est. Margin</th>
+                  <th>Recorded Cost</th>
+                  <th>Provisional Margin</th>
                 </tr>
               </thead>
               <tbody>
@@ -188,11 +187,17 @@ export default function IntelligenceView({ intelligence, onJumpToModule }: Props
                     <td className="os-num">{formatUsdFromCents(row.billedSubtotalCents)}</td>
                     <td className="os-num os-lime">{formatUsdFromCents(row.unbilledReadyCents)}</td>
                     <td className="os-num">{formatUsdFromCents(row.arBalanceCents)}</td>
-                    <td className="os-num">{formatUsdFromCents(row.verifiedDirectCostCents)}</td>
                     <td className="os-num">
-                      {row.realizedMarginPercent !== null
-                        ? `${row.realizedMarginPercent}% realized`
-                        : `${row.estimatedContractMarginPercent}% est`}
+                      {row.recordedDirectCostCents === null
+                        ? "Awaiting approved costs"
+                        : formatUsdFromCents(row.recordedDirectCostCents)}
+                    </td>
+                    <td className="os-num">
+                      {row.provisionalBilledMarginPercent !== null
+                        ? `${row.provisionalBilledMarginPercent}% of billed subtotal`
+                        : row.estimatedContractMarginPercent !== null
+                          ? `${row.estimatedContractMarginPercent}% of contract`
+                          : "Unavailable"}
                     </td>
                   </tr>
                 ))}

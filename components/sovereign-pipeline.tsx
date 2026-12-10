@@ -1,0 +1,1388 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import ThemeToggle from "@/components/theme-toggle";
+import ArrowIcon from "@/components/arrow-icon";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import {
+  ACCEPTANCE_SOURCES,
+  buildMilestonesFromPreset,
+  mergeWorkflowRequirements,
+  REVENUE_CLASSIFICATIONS,
+  validateProposalPdfFile,
+  type ContractualMilestone,
+  type ProposalEntryMode,
+  type ProposalPricingMode,
+  type ProposalTaxTreatment,
+  type ServiceTemplate,
+} from "@/lib/proposals";
+
+type CustomerRow = {
+  id: string;
+  name: string;
+  contact_name: string;
+  contact_email: string;
+  billing_address: string;
+  payment_terms: string;
+  tax_exempt: boolean;
+};
+
+type ProposalRow = {
+  id: string;
+  customer_id: string;
+  estimate_number: string;
+  title: string;
+  site_name: string;
+  site_location: string;
+  scope: string;
+  site_plan_required: boolean;
+  status: string;
+  entry_mode: ProposalEntryMode;
+  service_categories: string[];
+  revenue_classification: string;
+  pricing_mode: ProposalPricingMode;
+  subtotal_cents: number;
+  tax_rate_bps: number;
+  tax_cents: number;
+  total_cents: number;
+  tax_treatment: ProposalTaxTreatment;
+  billing_terms: string;
+  milestones: ContractualMilestone[];
+  revision_number: number;
+  accepted_document_id: string | null;
+  approved_by_customer: string | null;
+  acceptance_source: string | null;
+  created_at: string;
+};
+
+type ProposalDocRow = {
+  id: string;
+  estimate_id: string;
+  revision_number: number;
+  file_name: string;
+  byte_size: number;
+  sha256_hex: string;
+  object_path: string;
+  scan_status: string;
+  is_accepted_revision: boolean;
+  created_at: string;
+};
+
+type ProjectRow = {
+  id: string;
+  customer_id: string;
+  estimate_id: string | null;
+  work_order_id: string | null;
+  project_code: string;
+  proposal_title: string;
+  service_categories: string[];
+  revenue_classification: string;
+  workflow_snapshot: {
+    requires_devices?: boolean;
+    requires_coverage_photos?: boolean;
+    requires_site_plan?: boolean;
+  } | null;
+  accepted_document_id: string | null;
+  status: string;
+  contract_base_cents: number;
+  tax_rate_bps: number;
+  tax_treatment: string;
+  tax_cents: number;
+  milestones: ContractualMilestone[];
+  operational_approved_at: string | null;
+  billing_reviewed_at: string | null;
+  created_at: string;
+};
+
+type InvoiceRow = {
+  id: string;
+  project_id: string;
+  customer_id: string;
+  invoice_number: string;
+  milestone_id: string;
+  status: string;
+  subtotal_cents: number;
+  tax_cents: number;
+  total_cents: number;
+  paid_cents: number;
+  balance_cents: number;
+  due_on: string;
+  issued_at: string | null;
+};
+
+type FieldRecordSummary = {
+  id: string;
+  work_order_id: string;
+  phase: string;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  closed_at: string | null;
+};
+
+type TeamMember = { user_id: string; role: string; display_name: string };
+type HubSection = "home" | "proposals" | "jobs" | "customers" | "billing";
+
+type LineItemDraft = {
+  id: string;
+  description: string;
+  category: string;
+  quantity: string;
+  unitPriceDollars: string;
+};
+
+type CustomMilestoneDraft = {
+  id: string;
+  label: string;
+  amountDollars: string;
+  requiresOpsApproval: boolean;
+};
+
+function formatMoney(cents: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
+}
+
+function defaultDueDate(daysOut: number): string {
+  return new Date(Date.now() + daysOut * 86_400_000).toISOString().slice(0, 10);
+}
+
+function friendlyProposalStatus(status: string): string {
+  const map: Record<string, string> = {
+    draft: "Draft",
+    submitted: "Sent to Client",
+    sent: "Sent to Client",
+    accepted: "Approved by Client",
+    approved: "Approved by Client",
+    converted: "Active Job",
+    declined: "Declined",
+    withdrawn: "Withdrawn",
+    superseded: "Replaced",
+  };
+  return map[status] ?? status;
+}
+
+function friendlyJobStatus(project: ProjectRow, linkedRecord?: FieldRecordSummary): string {
+  if (linkedRecord?.phase === "closed") return "Completed";
+  if (linkedRecord?.phase === "approved") return "Approved · Ready for Closeout";
+  if (linkedRecord?.phase === "submitted") return "Waiting for Review";
+  if (linkedRecord?.phase === "changes-requested") return "Needs Corrections";
+  if (linkedRecord?.phase === "work") return "In Progress";
+  if (project.status === "invoiced") return "Invoiced";
+  return "Scheduled";
+}
+
+function generateProposalRef(): string {
+  const year = new Date().getFullYear();
+  const suffix = String(Math.floor(1000 + Math.random() * 9000));
+  return `PROP-${year}-${suffix}`;
+}
+
+export default function SovereignPipeline({
+  organizationId,
+  email,
+  displayName,
+  role,
+  canManageBilling,
+  canManageProjects,
+  serviceTemplates,
+  initialCustomers,
+  initialProposals,
+  initialDocuments,
+  initialProjects,
+  initialInvoices,
+  fieldRecords,
+  team,
+}: {
+  organizationId: string;
+  email: string;
+  displayName: string;
+  role: string;
+  canManageBilling: boolean;
+  canManageProjects: boolean;
+  serviceTemplates: ServiceTemplate[];
+  initialCustomers: CustomerRow[];
+  initialProposals: ProposalRow[];
+  initialDocuments: ProposalDocRow[];
+  initialProjects: ProjectRow[];
+  initialInvoices: InvoiceRow[];
+  fieldRecords: FieldRecordSummary[];
+  team: TeamMember[];
+}) {
+  const [section, setSection] = useState<HubSection>("home");
+  const [customers, setCustomers] = useState(initialCustomers);
+  const [proposals, setProposals] = useState(initialProposals);
+  const [documents, setDocuments] = useState(initialDocuments);
+  const [projects, setProjects] = useState(initialProjects);
+  const [invoices, setInvoices] = useState(initialInvoices);
+
+  // Proposal composer state (PDF-first default, progressive disclosure for advanced options)
+  const [showProposalForm, setShowProposalForm] = useState(initialProposals.length === 0);
+  const [entryMode, setEntryMode] = useState<ProposalEntryMode>("pdf_upload");
+  const [showNewCustomerInline, setShowNewCustomerInline] = useState(initialCustomers.length === 0);
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomers[0]?.id ?? "");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(["general_service"]);
+  const [revenueClassification, setRevenueClassification] = useState("services");
+  const [pricingMode, setPricingMode] = useState<ProposalPricingMode>("lump_sum");
+  const [taxTreatment, setTaxTreatment] = useState<ProposalTaxTreatment>("taxable");
+  const [taxRatePercent, setTaxRatePercent] = useState("0");
+  const [customTaxDollars, setCustomTaxDollars] = useState("0");
+  const [billingPreset, setBillingPreset] = useState<"single" | "deposit_50_50" | "progress_30_40_30" | "custom">("single");
+  const [initialStatus, setInitialStatus] = useState<"draft" | "submitted">("draft");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfValidationNote, setPdfValidationNote] = useState("");
+  const [uploadProgress, setUploadProgress] = useState("");
+  const [lineItems, setLineItems] = useState<LineItemDraft[]>([
+    { id: "line-1", description: "", category: "services", quantity: "1", unitPriceDollars: "" },
+  ]);
+  const [customMilestones, setCustomMilestones] = useState<CustomMilestoneDraft[]>([
+    { id: "kickoff", label: "Kickoff Deposit", amountDollars: "", requiresOpsApproval: false },
+    { id: "completion", label: "Final Delivery", amountDollars: "", requiresOpsApproval: true },
+  ]);
+
+  // Proposal acceptance & job start state
+  const [acceptTargetId, setAcceptTargetId] = useState<string | null>(null);
+  const [approverName, setApproverName] = useState("");
+  const [acceptanceSource, setAcceptanceSource] = useState<string>("signed_pdf");
+  const [acceptanceRef, setAcceptanceRef] = useState("");
+  const [assignTechByProposal, setAssignTechByProposal] = useState<Record<string, string>>({});
+
+  const [busy, setBusy] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+
+  const technicians = team.filter((member) => member.role === "technician");
+  const workflowPreview = mergeWorkflowRequirements(selectedCategories, serviceTemplates);
+
+  // Action-first homepage attention counters (plain English, zero noise)
+  const proposalsAwaitingClient = proposals.filter((p) => p.status === "draft" || p.status === "submitted" || p.status === "sent");
+  const proposalsReadyToStart = proposals.filter((p) => p.status === "accepted" || p.status === "approved");
+  const jobsAwaitingReview = fieldRecords.filter((r) => r.phase === "submitted");
+  const projectsReadyToBill = projects.filter((proj) => {
+    const linked = fieldRecords.find((r) => r.work_order_id === proj.work_order_id);
+    const opsApproved = Boolean(proj.operational_approved_at || linked?.phase === "approved" || linked?.phase === "closed");
+    const billedIds = new Set(invoices.filter((i) => i.project_id === proj.id && i.status !== "void").map((i) => i.milestone_id));
+    return (Array.isArray(proj.milestones) ? proj.milestones : []).some((ms) => !billedIds.has(ms.id) && (!ms.requires_ops_approval || opsApproved));
+  });
+
+  const navItems: Array<{ id: HubSection; label: string; count?: number }> = [
+    { id: "home", label: "Home" },
+    ...(canManageProjects ? [{ id: "proposals" as const, label: "Proposals", count: proposals.length }] : []),
+    { id: "jobs", label: "Jobs", count: projects.length },
+    ...(canManageProjects ? [{ id: "customers" as const, label: "Customers", count: customers.length }] : []),
+    ...(canManageBilling ? [{ id: "billing" as const, label: "Billing", count: projectsReadyToBill.length || undefined }] : []),
+  ];
+
+  function toggleCategory(code: string) {
+    setSelectedCategories((prev) => {
+      const next = prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code];
+      const safe = next.length > 0 ? next : ["general_service"];
+      const req = mergeWorkflowRequirements(safe, serviceTemplates);
+      setRevenueClassification(req.defaultRevenue);
+      return safe;
+    });
+  }
+
+  async function refreshCommercialData() {
+    const supabase = createSupabaseBrowserClient();
+    const [pQ, dQ, prQ, invQ] = await Promise.all([
+      supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+      supabase.from("gts_os_proposal_documents").select("id,estimate_id,revision_number,file_name,byte_size,sha256_hex,object_path,scan_status,is_accepted_revision,created_at").eq("organization_id", organizationId).order("revision_number", { ascending: false }),
+      supabase.from("gts_os_projects").select("id,customer_id,estimate_id,work_order_id,project_code,proposal_title,service_categories,revenue_classification,workflow_snapshot,accepted_document_id,status,contract_base_cents,tax_rate_bps,tax_treatment,tax_cents,milestones,operational_approved_at,billing_reviewed_at,created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+      supabase.from("gts_os_invoices").select("id,project_id,customer_id,invoice_number,milestone_id,status,subtotal_cents,tax_cents,total_cents,paid_cents,balance_cents,due_on,issued_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+    ]);
+    if (pQ.data) setProposals(pQ.data as ProposalRow[]);
+    if (dQ.data) setDocuments(dQ.data as ProposalDocRow[]);
+    if (prQ.data) setProjects(prQ.data as ProjectRow[]);
+    if (invQ.data) setInvoices(invQ.data as InvoiceRow[]);
+  }
+
+  async function handleCreateCustomer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setErrorMessage("");
+    setStatusMessage("");
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const payload = {
+        organization_id: organizationId,
+        name: String(form.get("name") || "").trim(),
+        contact_name: String(form.get("contact_name") || "").trim(),
+        contact_email: String(form.get("contact_email") || "").trim(),
+        billing_address: String(form.get("billing_address") || "").trim(),
+        payment_terms: String(form.get("payment_terms") || "Net 30"),
+        tax_exempt: form.get("tax_exempt") === "on",
+      };
+      const { data, error } = await supabase.from("gts_os_customers").insert(payload).select("*").single();
+      if (error || !data) throw error ?? new Error("Customer could not be saved.");
+      const created = data as CustomerRow;
+      setCustomers((current) => [created, ...current]);
+      setSelectedCustomerId(created.id);
+      if (created.tax_exempt) setTaxTreatment("tax_exempt");
+      setShowNewCustomerInline(false);
+      setStatusMessage(`Customer "${created.name}" saved.`);
+      formElement.reset();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not save customer.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePdfSelection(file: File | null) {
+    setPdfFile(null);
+    setPdfValidationNote("");
+    if (!file) return;
+    const check = await validateProposalPdfFile(file);
+    if (!check.ok) {
+      setErrorMessage(check.error);
+      return;
+    }
+    setErrorMessage("");
+    setPdfFile(file);
+    setPdfValidationNote(`PDF verified · ${check.safeName} (${(file.size / 1024).toFixed(0)} KB)`);
+  }
+
+  async function uploadProposalPdfForEstimate(estimateId: string, file: File): Promise<void> {
+    const validated = await validateProposalPdfFile(file);
+    if (!validated.ok) throw new Error(validated.error);
+
+    const supabase = createSupabaseBrowserClient();
+    const objectPath = `${organizationId}/${estimateId}/${crypto.randomUUID()}-${validated.safeName}`;
+    setUploadProgress("Uploading proposal PDF…");
+    const { error: uploadError } = await supabase.storage
+      .from("gts-proposals")
+      .upload(objectPath, file, { contentType: "application/pdf", cacheControl: "3600", upsert: false });
+    if (uploadError) throw new Error(`PDF upload failed: ${uploadError.message}`);
+
+    setUploadProgress("Saving proposal document…");
+    const { error: regError } = await supabase.rpc("gts_os_register_proposal_document", {
+      target_organization_id: organizationId,
+      target_estimate_id: estimateId,
+      target_file_name: validated.safeName,
+      target_byte_size: file.size,
+      target_sha256_hex: validated.sha256Hex,
+      target_object_path: objectPath,
+    });
+    if (regError) {
+      await supabase.storage.from("gts-proposals").remove([objectPath]);
+      throw new Error(`Could not save proposal document: ${regError.message}`);
+    }
+  }
+
+  async function handleRegisterProposal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setErrorMessage("");
+    setStatusMessage("");
+    setUploadProgress("");
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+
+    try {
+      if (!selectedCustomerId) throw new Error("Choose or add a customer first.");
+      if (entryMode === "pdf_upload" && !pdfFile) {
+        throw new Error("Attach a PDF proposal, or switch to Create Manually.");
+      }
+
+      const rawNum = String(form.get("estimate_number") || "").trim().toUpperCase();
+      const estimateNumber = rawNum || generateProposalRef();
+      const title = String(form.get("title") || "").trim();
+      const siteLocation = String(form.get("site_location") || "").trim();
+      const scope = String(form.get("scope") || "").trim();
+      const internalNotes = String(form.get("internal_notes") || "").trim();
+      const sitePlanRequired = form.get("site_plan_required") === "on";
+
+      let subtotalCents = 0;
+      const normalizedLines: Array<{
+        description: string;
+        category: string;
+        quantity: number;
+        unit_price_cents: number;
+        taxable: boolean;
+      }> = [];
+
+      if (pricingMode === "itemized") {
+        for (const line of lineItems) {
+          const qty = Number(line.quantity);
+          const unitCents = Math.round(Number(line.unitPriceDollars) * 100);
+          if (!line.description.trim() || qty <= 0 || unitCents < 0) {
+            throw new Error("Fill out each line item's description, quantity, and price.");
+          }
+          subtotalCents += Math.round(qty * unitCents);
+          normalizedLines.push({
+            description: line.description.trim(),
+            category: line.category || revenueClassification,
+            quantity: qty,
+            unit_price_cents: unitCents,
+            taxable: taxTreatment !== "tax_exempt",
+          });
+        }
+      } else {
+        subtotalCents = Math.round(Number(form.get("subtotal_dollars") || "0") * 100);
+      }
+
+      if (subtotalCents <= 0) throw new Error("Enter the proposal amount (greater than $0).");
+
+      const taxRateBps = taxTreatment === "taxable" ? Math.round(Number(taxRatePercent || "0") * 100) : 0;
+      const customTaxCents = taxTreatment === "custom" ? Math.round(Number(customTaxDollars || "0") * 100) : 0;
+
+      let milestones: ContractualMilestone[] = [];
+      let billingTermsLabel = "Single payment upon completion";
+      if (billingPreset === "custom") {
+        milestones = customMilestones.map((m) => ({
+          id: m.id.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-") || "milestone",
+          label: m.label.trim(),
+          amount_cents: Math.round(Number(m.amountDollars || "0") * 100),
+          requires_ops_approval: m.requiresOpsApproval,
+        }));
+        if (milestones.some((m) => !m.label || m.amount_cents <= 0)) {
+          throw new Error("Each payment milestone needs a name and amount.");
+        }
+        billingTermsLabel = `Custom schedule (${milestones.length} payments)`;
+      } else {
+        milestones = buildMilestonesFromPreset(billingPreset, subtotalCents);
+        billingTermsLabel =
+          billingPreset === "single"
+            ? "Single payment upon completion"
+            : billingPreset === "deposit_50_50"
+              ? "50% Deposit / 50% Final Completion"
+              : "30% Deposit / 40% Progress / 30% Final";
+      }
+
+      const supabase = createSupabaseBrowserClient();
+      const { data: created, error: createErr } = await supabase.rpc("gts_os_create_proposal", {
+        target_organization_id: organizationId,
+        target_customer_id: selectedCustomerId,
+        target_estimate_number: estimateNumber,
+        target_title: title,
+        target_site_name: title,
+        target_site_location: siteLocation,
+        target_scope: scope,
+        target_entry_mode: entryMode,
+        target_service_categories: selectedCategories,
+        target_revenue_classification: revenueClassification,
+        target_pricing_mode: pricingMode,
+        target_subtotal_cents: subtotalCents,
+        target_tax_treatment: taxTreatment,
+        target_tax_rate_bps: taxRateBps,
+        target_tax_cents: customTaxCents,
+        target_billing_terms: billingTermsLabel,
+        target_milestones: milestones,
+        target_line_items: normalizedLines,
+        target_site_plan_required: sitePlanRequired,
+        target_internal_notes: internalNotes,
+        target_initial_status: initialStatus,
+      });
+      if (createErr || !created) throw createErr ?? new Error("Proposal could not be saved.");
+
+      const estId = (created as { estimate_id: string }).estimate_id;
+      if (pdfFile) {
+        await uploadProposalPdfForEstimate(estId, pdfFile);
+      }
+
+      await refreshCommercialData();
+      setPdfFile(null);
+      setPdfValidationNote("");
+      setUploadProgress("");
+      setShowProposalForm(false);
+      setStatusMessage(
+        `Proposal "${title}" (${estimateNumber}) saved as ${friendlyProposalStatus(initialStatus)} (${formatMoney((created as { total_cents: number }).total_cents)}).`,
+      );
+      formElement.reset();
+    } catch (err) {
+      setUploadProgress("");
+      setErrorMessage(err instanceof Error ? err.message : "Could not save proposal.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUploadRevision(proposalId: string, file: File | null) {
+    if (!file) return;
+    setBusy(true);
+    setErrorMessage("");
+    setStatusMessage("");
+    try {
+      await uploadProposalPdfForEstimate(proposalId, file);
+      await refreshCommercialData();
+      setUploadProgress("");
+      setStatusMessage("New PDF revision saved. Any previously approved version stays locked for your records.");
+    } catch (err) {
+      setUploadProgress("");
+      setErrorMessage(err instanceof Error ? err.message : "Could not upload new PDF.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePreviewDocument(doc: ProposalDocRow) {
+    setErrorMessage("");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase.storage.from("gts-proposals").createSignedUrl(doc.object_path, 300);
+      if (error || !data?.signedUrl) throw error ?? new Error("Could not open PDF right now.");
+      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not open PDF.");
+    }
+  }
+
+  async function handleRecordAcceptance(proposalId: string) {
+    setBusy(true);
+    setErrorMessage("");
+    setStatusMessage("");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error } = await supabase.rpc("gts_os_record_proposal_acceptance", {
+        target_organization_id: organizationId,
+        target_estimate_id: proposalId,
+        target_accepted_by_customer: approverName,
+        target_acceptance_source: acceptanceSource,
+        target_acceptance_reference: acceptanceRef,
+      });
+      if (error) throw error;
+      await refreshCommercialData();
+      setAcceptTargetId(null);
+      setApproverName("");
+      setAcceptanceRef("");
+      setStatusMessage("Client approval saved and approved PDF locked. You can now start the project.");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not save client approval.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleStatusTransition(proposalId: string, nextStatus: "submitted" | "declined" | "withdrawn") {
+    setBusy(true);
+    setErrorMessage("");
+    setStatusMessage("");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error } = await supabase.rpc("gts_os_update_proposal_status", {
+        target_organization_id: organizationId,
+        target_estimate_id: proposalId,
+        target_status: nextStatus,
+      });
+      if (error) throw error;
+      await refreshCommercialData();
+      setStatusMessage(`Proposal updated to ${friendlyProposalStatus(nextStatus)}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not update proposal.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConvertProposal(proposal: ProposalRow) {
+    setBusy(true);
+    setErrorMessage("");
+    setStatusMessage("");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const workOrderCode = proposal.estimate_number.replace(/^(?:EST|PROP)-?/i, "WO-");
+      const assignedTo = assignTechByProposal[proposal.id] || null;
+      const { data, error } = await supabase.rpc("gts_os_convert_estimate_to_project", {
+        target_organization_id: organizationId,
+        target_estimate_id: proposal.id,
+        work_order_code: workOrderCode,
+        assigned_to: assignedTo,
+        scheduled_for: null,
+      });
+      if (error) throw error;
+      await refreshCommercialData();
+      const result = data as { project_code?: string; idempotent_replay?: boolean };
+      setStatusMessage(
+        result?.idempotent_replay
+          ? `Project ${result.project_code} is already active.`
+          : `Project ${result?.project_code ?? workOrderCode} started and sent to Jobs.`,
+      );
+      setSection("jobs");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not start project.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReleaseMilestone(project: ProjectRow, milestone: ContractualMilestone) {
+    setBusy(true);
+    setErrorMessage("");
+    setStatusMessage("");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const cleanSuffix = milestone.id.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "MS";
+      const invoiceNumber = `INV-${project.project_code}-${cleanSuffix}`;
+      const idempotencyKey = `${project.id}:${milestone.id}`;
+      const { data, error } = await supabase.rpc("gts_os_release_milestone_invoice", {
+        target_organization_id: organizationId,
+        target_project_id: project.id,
+        target_milestone_id: milestone.id,
+        target_invoice_number: invoiceNumber,
+        target_idempotency_key: idempotencyKey,
+        target_subtotal_cents: milestone.amount_cents,
+        target_due_on: defaultDueDate(milestone.requires_ops_approval ? 30 : 15),
+      });
+      if (error) throw error;
+      await refreshCommercialData();
+      const result = data as { invoice_number?: string; total_cents?: number; idempotent_replay?: boolean };
+      setStatusMessage(
+        result?.idempotent_replay
+          ? `Invoice ${result.invoice_number} was already prepared.`
+          : `Invoice ${result?.invoice_number} prepared for ${formatMoney(result?.total_cents ?? milestone.amount_cents)}.`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not prepare invoice yet.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openQuickUploadProposal() {
+    setEntryMode("pdf_upload");
+    setShowProposalForm(true);
+    setSection("proposals");
+  }
+
+  return (
+    <main className="team-shell">
+      <header className="team-header">
+        <a className="team-brand" href="/workspace/pipeline">
+          <img src="/brand/gts-field-wordmark.png" alt="GTS" width="493" height="105" />
+        </a>
+        <nav className="hub-nav" aria-label="Business Hub navigation">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`hub-nav-btn${section === item.id ? " is-active" : ""}`}
+              aria-current={section === item.id ? "page" : undefined}
+              onClick={() => {
+                setSection(item.id);
+                setErrorMessage("");
+              }}
+            >
+              <span>{item.label}</span>
+              {typeof item.count === "number" && item.count > 0 && <em>{item.count}</em>}
+            </button>
+          ))}
+        </nav>
+        <div className="team-user">
+          <ThemeToggle />
+          <a className="team-os-link" href="/workspace">Field Jobs <ArrowIcon /></a>
+          <span className="team-user-copy">
+            <strong>{displayName}</strong>
+            <small>{role.replaceAll("_", " ")}</small>
+          </span>
+        </div>
+      </header>
+
+      <section className="hub-shell">
+        {errorMessage && <div className="team-error" role="alert"><span>{errorMessage}</span></div>}
+        {statusMessage && <div className="team-success-note" role="status">{statusMessage}</div>}
+        {uploadProgress && <div className="team-conflict-backup" role="status"><span>{uploadProgress}</span></div>}
+
+        {/* === HOME: CALM ACTION-FIRST OVERVIEW === */}
+        {section === "home" && (
+          <div className="hub-stack">
+            <header className="hub-hero">
+              <div>
+                <span className="team-kicker">GTS BUSINESS HUB</span>
+                <h1>Welcome back, {displayName.split(" ")[0]}.</h1>
+                <p>Pick an action below or handle the items waiting for your attention today.</p>
+              </div>
+            </header>
+
+            <div className="hub-quick-actions" role="region" aria-label="Common actions">
+              {canManageProjects && (
+                <button type="button" className="hub-action-card is-primary" onClick={openQuickUploadProposal}>
+                  <strong>Upload Proposal PDF</strong>
+                  <span>Attach an existing client proposal in under a minute.</span>
+                </button>
+              )}
+              {canManageProjects && (
+                <button type="button" className="hub-action-card" onClick={() => setSection("customers")}>
+                  <strong>Add a Customer</strong>
+                  <span>Save contact and billing details for a new client.</span>
+                </button>
+              )}
+              <a className="hub-action-card" href="/workspace">
+                <strong>Review Field Jobs</strong>
+                <span>Assign technicians, check progress, and approve finished work.</span>
+              </a>
+              {canManageBilling && (
+                <button type="button" className="hub-action-card" onClick={() => setSection("billing")}>
+                  <strong>Prepare Invoices</strong>
+                  <span>See approved projects ready for deposit or final billing.</span>
+                </button>
+              )}
+            </div>
+
+            <section className="hub-attention">
+              <div className="step-panel-heading">
+                <span className="team-kicker">NEEDS YOUR ATTENTION</span>
+                <span className="step-count">TODAY</span>
+              </div>
+              <div className="hub-attention-list">
+                {jobsAwaitingReview.length > 0 && (
+                  <a className="hub-attention-row" href="/workspace">
+                    <div>
+                      <strong>{jobsAwaitingReview.length} completed job{jobsAwaitingReview.length === 1 ? "" : "s"} waiting for review</strong>
+                      <small>Inspect checklists, photos, and notes before approving.</small>
+                    </div>
+                    <span>Review work →</span>
+                  </a>
+                )}
+                {proposalsReadyToStart.length > 0 && canManageProjects && (
+                  <button type="button" className="hub-attention-row" onClick={() => setSection("proposals")}>
+                    <div>
+                      <strong>{proposalsReadyToStart.length} approved proposal{proposalsReadyToStart.length === 1 ? "" : "s"} ready to start</strong>
+                      <small>Assign a technician and create the active project.</small>
+                    </div>
+                    <span>Start project →</span>
+                  </button>
+                )}
+                {projectsReadyToBill.length > 0 && canManageBilling && (
+                  <button type="button" className="hub-attention-row" onClick={() => setSection("billing")}>
+                    <div>
+                      <strong>{projectsReadyToBill.length} project{projectsReadyToBill.length === 1 ? "" : "s"} ready to bill</strong>
+                      <small>Prepare deposit or final completion invoices.</small>
+                    </div>
+                    <span>Open billing →</span>
+                  </button>
+                )}
+                {proposalsAwaitingClient.length > 0 && canManageProjects && (
+                  <button type="button" className="hub-attention-row" onClick={() => setSection("proposals")}>
+                    <div>
+                      <strong>{proposalsAwaitingClient.length} open proposal{proposalsAwaitingClient.length === 1 ? "" : "s"} awaiting client approval</strong>
+                      <small>Record approval as soon as the client signs off.</small>
+                    </div>
+                    <span>View proposals →</span>
+                  </button>
+                )}
+                {jobsAwaitingReview.length === 0 &&
+                  proposalsReadyToStart.length === 0 &&
+                  projectsReadyToBill.length === 0 &&
+                  proposalsAwaitingClient.length === 0 && (
+                    <div className="team-empty">
+                      <strong>You’re all caught up.</strong>
+                      <p>Upload a client proposal PDF or add a customer whenever you’re ready to start the next project.</p>
+                    </div>
+                  )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* === PROPOSALS: PDF-FIRST WITH PROGRESSIVE DISCLOSURE === */}
+        {section === "proposals" && canManageProjects && (
+          <div className="hub-stack">
+            <header className="hub-hero">
+              <div>
+                <span className="team-kicker">PROPOSALS</span>
+                <h1>Client Proposals</h1>
+                <p>Upload your existing proposal PDF or enter one manually. Only add extra options if the job needs them.</p>
+              </div>
+              <button
+                type="button"
+                className="inline-primary"
+                onClick={() => {
+                  setEntryMode("pdf_upload");
+                  setShowProposalForm((v) => !v);
+                }}
+              >
+                {showProposalForm ? "Close Form" : "+ Upload Proposal PDF"}
+              </button>
+            </header>
+
+            {showProposalForm && (
+              <section className="pipeline-card">
+                <div className="step-panel-heading">
+                  <span className="team-kicker">NEW PROPOSAL</span>
+                  <div className="proposal-mode-tabs" role="tablist" aria-label="Proposal entry method">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={entryMode === "pdf_upload"}
+                      className={entryMode === "pdf_upload" ? "is-active" : ""}
+                      onClick={() => setEntryMode("pdf_upload")}
+                    >
+                      Upload Existing Proposal (PDF)
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={entryMode === "manual"}
+                      className={entryMode === "manual" ? "is-active" : ""}
+                      onClick={() => setEntryMode("manual")}
+                    >
+                      Create Manually
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pipeline-customer-bar">
+                  <label className="onboarding-field">
+                    <span>1. CUSTOMER</span>
+                    <select
+                      name="selected_customer"
+                      value={selectedCustomerId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSelectedCustomerId(nextId);
+                        const found = customers.find((c) => c.id === nextId);
+                        if (found?.tax_exempt) setTaxTreatment("tax_exempt");
+                      }}
+                    >
+                      <option value="">Choose a customer…</option>
+                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="secondary-inline-btn"
+                    onClick={() => setShowNewCustomerInline((v) => !v)}
+                  >
+                    {showNewCustomerInline ? "Cancel" : "+ New Customer"}
+                  </button>
+                </div>
+
+                {showNewCustomerInline && (
+                  <form className="onboarding-form pipeline-subcard" onSubmit={handleCreateCustomer}>
+                    <span className="team-kicker">ADD NEW CUSTOMER</span>
+                    <div className="form-grid">
+                      <label className="onboarding-field"><span>COMPANY NAME</span><input name="name" required minLength={2} maxLength={200} placeholder="Acme Commercial Group" /></label>
+                      <label className="onboarding-field"><span>CONTACT PERSON</span><input name="contact_name" required maxLength={120} placeholder="Jordan Taylor" /></label>
+                      <label className="onboarding-field"><span>EMAIL</span><input name="contact_email" type="email" required maxLength={200} placeholder="contact@company.com" /></label>
+                      <label className="onboarding-field"><span>ADDRESS</span><input name="billing_address" required maxLength={240} placeholder="Street address, city, state" /></label>
+                    </div>
+                    <label className="site-plan-required-toggle"><input type="checkbox" name="tax_exempt" /><span>Tax-exempt customer</span></label>
+                    <button className="inline-primary" type="submit" disabled={busy}>Save customer <span>→</span></button>
+                  </form>
+                )}
+
+                <form className="onboarding-form" onSubmit={handleRegisterProposal}>
+                  {entryMode === "pdf_upload" && (
+                    <div className="proposal-pdf-dropzone">
+                      <label className="onboarding-field">
+                        <span>2. UPLOAD PROPOSAL PDF</span>
+                        <input
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          aria-label="Upload existing proposal PDF"
+                          onChange={(e) => void handlePdfSelection(e.currentTarget.files?.[0] ?? null)}
+                        />
+                      </label>
+                      {pdfValidationNote && <p className="proposal-pdf-verified" role="status">{pdfValidationNote}</p>}
+                      <small>Stored privately for your team (up to 25 MB). No need to re-type line items from your PDF.</small>
+                    </div>
+                  )}
+
+                  <div className="form-grid">
+                    <label className="onboarding-field">
+                      <span>{entryMode === "pdf_upload" ? "3. PROJECT / PROPOSAL NAME" : "2. PROJECT / PROPOSAL NAME"}</span>
+                      <input name="title" required minLength={2} maxLength={160} placeholder="Office Wi-Fi & Network Upgrade" />
+                    </label>
+                    <label className="onboarding-field">
+                      <span>LOCATION</span>
+                      <input name="site_location" required maxLength={240} placeholder="Suite 400, Atlanta, GA" />
+                    </label>
+                    {pricingMode === "lump_sum" && (
+                      <label className="onboarding-field">
+                        <span>PROPOSAL AMOUNT (USD)</span>
+                        <input name="subtotal_dollars" type="number" step="0.01" min="1" required placeholder="4500.00" />
+                      </label>
+                    )}
+                    <label className="onboarding-field">
+                      <span>STATUS</span>
+                      <select value={initialStatus} onChange={(e) => setInitialStatus(e.target.value as "draft" | "submitted")}>
+                        <option value="draft">Draft (internal)</option>
+                        <option value="submitted">Sent to client</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {/* Progressive disclosure: keeps the form effortless for everyday uploads while preserving full enterprise power! */}
+                  <details className="pipeline-advanced">
+                    <summary>Customize service type, tax, payment schedule &amp; reference # (optional)</summary>
+                    <div className="hub-stack" style={{ marginTop: 12 }}>
+                      <div className="form-grid">
+                        <label className="onboarding-field">
+                          <span>PROPOSAL NUMBER (AUTO-GENERATED IF BLANK)</span>
+                          <input name="estimate_number" maxLength={40} placeholder="PROP-2026-1050" />
+                        </label>
+                        <label className="onboarding-field">
+                          <span>PAYMENT SCHEDULE</span>
+                          <select value={billingPreset} onChange={(e) => setBillingPreset(e.target.value as typeof billingPreset)}>
+                            <option value="single">Single payment upon completion</option>
+                            <option value="deposit_50_50">50% Deposit / 50% Final</option>
+                            <option value="progress_30_40_30">30% Deposit / 40% Progress / 30% Final</option>
+                            <option value="custom">Custom payment milestones</option>
+                          </select>
+                        </label>
+                        <label className="onboarding-field">
+                          <span>TAX</span>
+                          <select value={taxTreatment} onChange={(e) => setTaxTreatment(e.target.value as ProposalTaxTreatment)}>
+                            <option value="taxable">Taxable (% rate)</option>
+                            <option value="tax_exempt">Tax-Exempt ($0.00)</option>
+                            <option value="custom">Exact Tax Amount ($)</option>
+                          </select>
+                        </label>
+                        {taxTreatment === "taxable" && (
+                          <label className="onboarding-field">
+                            <span>TAX RATE (%)</span>
+                            <input type="number" step="0.01" min="0" max="25" value={taxRatePercent} onChange={(e) => setTaxRatePercent(e.target.value)} />
+                          </label>
+                        )}
+                        {taxTreatment === "custom" && (
+                          <label className="onboarding-field">
+                            <span>TAX AMOUNT (USD)</span>
+                            <input type="number" step="0.01" min="0" value={customTaxDollars} onChange={(e) => setCustomTaxDollars(e.target.value)} />
+                          </label>
+                        )}
+                        <label className="onboarding-field">
+                          <span>PRICING STYLE</span>
+                          <select value={pricingMode} onChange={(e) => setPricingMode(e.target.value as ProposalPricingMode)}>
+                            <option value="lump_sum">Single Total Amount</option>
+                            <option value="itemized">Itemized Line Items</option>
+                          </select>
+                        </label>
+                        <label className="onboarding-field">
+                          <span>REVENUE CATEGORY</span>
+                          <select value={revenueClassification} onChange={(e) => setRevenueClassification(e.target.value)}>
+                            {REVENUE_CLASSIFICATIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                          </select>
+                        </label>
+                      </div>
+
+                      <fieldset className="service-category-fieldset">
+                        <legend>SERVICE TYPE (OPTIONAL — DEFAULTS TO GENERAL SERVICES)</legend>
+                        <div className="service-category-grid">
+                          {serviceTemplates.map((tpl) => {
+                            const checked = selectedCategories.includes(tpl.code);
+                            return (
+                              <label key={tpl.code} className={`service-chip${checked ? " is-selected" : ""}`}>
+                                <input type="checkbox" checked={checked} onChange={() => toggleCategory(tpl.code)} />
+                                <span>
+                                  <strong>{tpl.name}</strong>
+                                  <small>{tpl.description}</small>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <p className="workflow-activation-hint">
+                          {workflowPreview.requiresDevices || workflowPreview.requiresCoveragePhotos
+                            ? "This service type will ask technicians for equipment & photo verification."
+                            : "Standard completion notes only — no camera or surveillance fields required."}
+                        </p>
+                      </fieldset>
+
+                      {pricingMode === "itemized" && (
+                        <div className="pipeline-subcard">
+                          <span className="team-kicker">LINE ITEMS</span>
+                          {lineItems.map((line, index) => (
+                            <div className="form-grid" key={line.id}>
+                              <label className="onboarding-field">
+                                <span>DESCRIPTION</span>
+                                <input
+                                  value={line.description}
+                                  onChange={(e) => setLineItems((prev) => prev.map((item, i) => i === index ? { ...item, description: e.target.value } : item))}
+                                  placeholder="Service or deliverable"
+                                />
+                              </label>
+                              <label className="onboarding-field">
+                                <span>QTY</span>
+                                <input type="number" step="0.5" min="0.5" value={line.quantity} onChange={(e) => setLineItems((prev) => prev.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />
+                              </label>
+                              <label className="onboarding-field">
+                                <span>PRICE EACH ($)</span>
+                                <input type="number" step="0.01" min="0" value={line.unitPriceDollars} onChange={(e) => setLineItems((prev) => prev.map((item, i) => i === index ? { ...item, unitPriceDollars: e.target.value } : item))} />
+                              </label>
+                            </div>
+                          ))}
+                          <button type="button" className="secondary-inline-btn" onClick={() => setLineItems((prev) => [...prev, { id: `line-${prev.length + 1}`, description: "", category: revenueClassification, quantity: "1", unitPriceDollars: "" }])}>
+                            + Add Line Item
+                          </button>
+                        </div>
+                      )}
+
+                      {billingPreset === "custom" && (
+                        <div className="pipeline-subcard">
+                          <span className="team-kicker">CUSTOM PAYMENT MILESTONES</span>
+                          {customMilestones.map((ms, index) => (
+                            <div className="form-grid" key={`${ms.id}-${index}`}>
+                              <label className="onboarding-field">
+                                <span>PAYMENT NAME</span>
+                                <input value={ms.label} onChange={(e) => setCustomMilestones((prev) => prev.map((m, i) => i === index ? { ...m, label: e.target.value } : m))} />
+                              </label>
+                              <label className="onboarding-field">
+                                <span>AMOUNT ($)</span>
+                                <input type="number" step="0.01" min="1" value={ms.amountDollars} onChange={(e) => setCustomMilestones((prev) => prev.map((m, i) => i === index ? { ...m, amountDollars: e.target.value } : m))} />
+                              </label>
+                              <label className="site-plan-required-toggle">
+                                <input type="checkbox" checked={ms.requiresOpsApproval} onChange={(e) => setCustomMilestones((prev) => prev.map((m, i) => i === index ? { ...m, requiresOpsApproval: e.target.checked } : m))} />
+                                <span>Wait for manager job approval before billing</span>
+                              </label>
+                            </div>
+                          ))}
+                          <button type="button" className="secondary-inline-btn" onClick={() => setCustomMilestones((prev) => [...prev, { id: `payment-${prev.length + 1}`, label: "", amountDollars: "", requiresOpsApproval: false }])}>
+                            + Add Payment
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="form-grid">
+                        <label className="onboarding-field field-wide">
+                          <span>BRIEF SUMMARY (OPTIONAL)</span>
+                          <textarea name="scope" maxLength={1000} placeholder="Short summary of work covered in the proposal" />
+                        </label>
+                        <label className="onboarding-field field-wide">
+                          <span>INTERNAL TEAM NOTES (OPTIONAL)</span>
+                          <textarea name="internal_notes" maxLength={1000} placeholder="Private notes for your team only" />
+                        </label>
+                        <label className="site-plan-required-toggle">
+                          <input type="checkbox" name="site_plan_required" />
+                          <span>Require an approved floorplan / drawing before work starts</span>
+                        </label>
+                      </div>
+                    </div>
+                  </details>
+
+                  <button className="inline-primary" type="submit" disabled={busy || !selectedCustomerId}>
+                    {entryMode === "pdf_upload" ? "Save proposal & upload PDF →" : "Save proposal →"}
+                  </button>
+                </form>
+              </section>
+            )}
+
+            <div className="manager-order-list">
+              {proposals.map((prop) => {
+                const cust = customers.find((c) => c.id === prop.customer_id);
+                const propDocs = documents.filter((d) => d.estimate_id === prop.id);
+                const canAccept = prop.status === "draft" || prop.status === "submitted" || prop.status === "sent";
+                const canConvert = prop.status === "accepted" || prop.status === "approved";
+
+                return (
+                  <div className="pipeline-row pipeline-row-stack" key={prop.id}>
+                    <div className="pipeline-row-head">
+                      <div>
+                        <strong>{prop.title || prop.site_name}</strong>
+                        <small>
+                          {cust?.name ?? "Customer"} · {prop.estimate_number} · {formatMoney(prop.total_cents || prop.subtotal_cents)}
+                        </small>
+                        {prop.approved_by_customer && (
+                          <small>Approved by {prop.approved_by_customer}</small>
+                        )}
+                      </div>
+                      <span className="step-count">{friendlyProposalStatus(prop.status)}</span>
+                    </div>
+
+                    {propDocs.length > 0 && (
+                      <div className="proposal-doc-list">
+                        {propDocs.map((doc) => (
+                          <div className="proposal-doc-pill" key={doc.id}>
+                            <span>
+                              Version {doc.revision_number}: <strong>{doc.file_name}</strong>
+                              {doc.is_accepted_revision && <em> · APPROVED VERSION (LOCKED)</em>}
+                            </span>
+                            <button type="button" className="secondary-inline-btn" onClick={() => void handlePreviewDocument(doc)}>
+                              View PDF
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {prop.status !== "declined" && prop.status !== "withdrawn" && prop.status !== "superseded" && (
+                      <div className="pipeline-row-actions">
+                        {canAccept && (
+                          <button
+                            type="button"
+                            className="inline-primary"
+                            disabled={busy}
+                            onClick={() => {
+                              setAcceptTargetId(acceptTargetId === prop.id ? null : prop.id);
+                              setApproverName(cust?.contact_name ?? "");
+                            }}
+                          >
+                            {acceptTargetId === prop.id ? "Cancel" : "Mark as Approved by Client →"}
+                          </button>
+                        )}
+
+                        {canConvert && (
+                          <>
+                            <select
+                              aria-label={`Assign technician for ${prop.estimate_number}`}
+                              value={assignTechByProposal[prop.id] ?? ""}
+                              onChange={(e) => setAssignTechByProposal((prev) => ({ ...prev, [prop.id]: e.target.value }))}
+                            >
+                              <option value="">Assign technician later</option>
+                              {technicians.map((t) => <option key={t.user_id} value={t.user_id}>{t.display_name}</option>)}
+                            </select>
+                            <button type="button" className="inline-primary" disabled={busy} onClick={() => void handleConvertProposal(prop)}>
+                              Start project →
+                            </button>
+                          </>
+                        )}
+
+                        <label className="secondary-inline-btn">
+                          Upload Newer PDF
+                          <input
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            style={{ display: "none" }}
+                            onChange={(e) => {
+                              const f = e.currentTarget.files?.[0] ?? null;
+                              e.currentTarget.value = "";
+                              void handleUploadRevision(prop.id, f);
+                            }}
+                          />
+                        </label>
+
+                        {prop.status === "draft" && (
+                          <button type="button" className="secondary-inline-btn" disabled={busy} onClick={() => void handleStatusTransition(prop.id, "submitted")}>
+                            Mark as Sent
+                          </button>
+                        )}
+
+                        {canAccept && (
+                          <button type="button" className="secondary-inline-btn" disabled={busy} onClick={() => void handleStatusTransition(prop.id, "declined")}>
+                            Decline
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {acceptTargetId === prop.id && (
+                      <div className="pipeline-subcard">
+                        <span className="team-kicker">CONFIRM CLIENT APPROVAL</span>
+                        <div className="form-grid">
+                          <label className="onboarding-field">
+                            <span>WHO APPROVED IT?</span>
+                            <input value={approverName} onChange={(e) => setApproverName(e.target.value)} placeholder="Client contact name" />
+                          </label>
+                          <label className="onboarding-field">
+                            <span>HOW DID THEY APPROVE?</span>
+                            <select value={acceptanceSource} onChange={(e) => setAcceptanceSource(e.target.value)}>
+                              {ACCEPTANCE_SOURCES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                            </select>
+                          </label>
+                          <label className="onboarding-field">
+                            <span>PO # OR NOTE (OPTIONAL)</span>
+                            <input value={acceptanceRef} onChange={(e) => setAcceptanceRef(e.target.value)} placeholder="PO-9921" />
+                          </label>
+                        </div>
+                        <button type="button" className="inline-primary" disabled={busy || !approverName.trim()} onClick={() => void handleRecordAcceptance(prop.id)}>
+                          Save client approval →
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {proposals.length === 0 && !showProposalForm && (
+                <div className="team-empty">
+                  <strong>No proposals yet.</strong>
+                  <p>Click “Upload Proposal PDF” above to register your first client proposal.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* === JOBS / PROJECTS === */}
+        {section === "jobs" && (
+          <div className="hub-stack">
+            <header className="hub-hero">
+              <div>
+                <span className="team-kicker">PROJECTS &amp; JOBS</span>
+                <h1>Active &amp; Completed Jobs</h1>
+                <p>Track delivery status and jump straight into Field Jobs to assign crews, review work, or export a client closeout PDF.</p>
+              </div>
+              <a className="inline-primary" href="/workspace">Open Field Jobs <span>→</span></a>
+            </header>
+
+            <div className="manager-order-list">
+              {projects.map((proj) => {
+                const cust = customers.find((c) => c.id === proj.customer_id);
+                const linkedRecord = fieldRecords.find((r) => r.work_order_id === proj.work_order_id);
+                const wf = proj.workflow_snapshot ?? {};
+                return (
+                  <div className="pipeline-row" key={proj.id}>
+                    <div>
+                      <strong>{proj.proposal_title || proj.project_code}</strong>
+                      <small>
+                        {cust?.name ?? "Customer"} · {proj.project_code} · {formatMoney(proj.contract_base_cents)} ·{" "}
+                        {wf.requires_devices || wf.requires_coverage_photos ? "Equipment & Photo Checks" : "Standard Service Deliverables"}
+                      </small>
+                    </div>
+                    <div className="pipeline-row-actions">
+                      <span className="step-count">{friendlyJobStatus(proj, linkedRecord)}</span>
+                      <a className="secondary-inline-btn" href="/workspace">Open job →</a>
+                    </div>
+                  </div>
+                );
+              })}
+              {projects.length === 0 && (
+                <div className="team-empty">
+                  <strong>No active jobs yet.</strong>
+                  <p>Once a client approves a proposal, click “Start project” to create the job here.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* === CUSTOMERS === */}
+        {section === "customers" && canManageProjects && (
+          <div className="hub-stack">
+            <header className="hub-hero">
+              <div>
+                <span className="team-kicker">CUSTOMERS</span>
+                <h1>Customer Directory</h1>
+                <p>Add a new client once and reuse their contact and billing details across all proposals and jobs.</p>
+              </div>
+            </header>
+
+            <form className="onboarding-form pipeline-card" onSubmit={handleCreateCustomer}>
+              <span className="team-kicker">ADD A CUSTOMER</span>
+              <div className="form-grid">
+                <label className="onboarding-field"><span>COMPANY NAME</span><input name="name" required minLength={2} maxLength={200} placeholder="Acme Commercial Group" /></label>
+                <label className="onboarding-field"><span>PRIMARY CONTACT</span><input name="contact_name" required maxLength={120} placeholder="Jordan Taylor" /></label>
+                <label className="onboarding-field"><span>EMAIL</span><input name="contact_email" type="email" required maxLength={200} placeholder="contact@company.com" /></label>
+                <label className="onboarding-field"><span>PAYMENT TERMS</span><select name="payment_terms" defaultValue="Net 30"><option value="Due on receipt">Due on receipt</option><option value="Net 15">Net 15</option><option value="Net 30">Net 30</option></select></label>
+                <label className="onboarding-field field-wide"><span>BILLING ADDRESS</span><input name="billing_address" required maxLength={240} placeholder="Street address, city, state" /></label>
+              </div>
+              <label className="site-plan-required-toggle"><input type="checkbox" name="tax_exempt" /><span>Tax-exempt customer</span></label>
+              <button className="inline-primary" type="submit" disabled={busy}>Save customer <span>→</span></button>
+            </form>
+
+            <div className="manager-order-list">
+              {customers.map((c) => (
+                <div className="pipeline-row" key={c.id}>
+                  <div>
+                    <strong>{c.name}</strong>
+                    <small>{c.contact_name} · {c.contact_email} · {c.billing_address}</small>
+                  </div>
+                  <span className="step-count">{c.payment_terms}{c.tax_exempt ? " · Tax Exempt" : ""}</span>
+                </div>
+              ))}
+              {customers.length === 0 && (
+                <div className="team-empty">
+                  <strong>No customers saved yet.</strong>
+                  <p>Add your first customer above to get started.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* === BILLING === */}
+        {section === "billing" && canManageBilling && (
+          <div className="hub-stack">
+            <header className="hub-hero">
+              <div>
+                <span className="team-kicker">BILLING · QUICKBOOKS REMAINS ACCOUNTING AUTHORITY</span>
+                <h1>Ready to Bill &amp; Invoices</h1>
+                <p>Prepare deposit or completion invoices according to each project’s agreed payment schedule. Final payments unlock automatically after a manager approves the job.</p>
+              </div>
+            </header>
+
+            <section className="pipeline-section">
+              <div className="step-panel-heading">
+                <span className="team-kicker">PROJECT PAYMENT SCHEDULES</span>
+                <span className="step-count">{projects.length} PROJECT{projects.length === 1 ? "" : "S"}</span>
+              </div>
+              <div className="manager-order-list">
+                {projects.map((proj) => {
+                  const cust = customers.find((c) => c.id === proj.customer_id);
+                  const linkedRecord = fieldRecords.find((r) => r.work_order_id === proj.work_order_id);
+                  const projectInvoices = invoices.filter((inv) => inv.project_id === proj.id && inv.status !== "void");
+                  const opsApproved = Boolean(proj.operational_approved_at || linkedRecord?.phase === "approved" || linkedRecord?.phase === "closed");
+                  const storedMilestones = Array.isArray(proj.milestones) ? proj.milestones : [];
+
+                  return (
+                    <div className="pipeline-row pipeline-row-stack" key={proj.id}>
+                      <div className="pipeline-row-head">
+                        <div>
+                          <strong>{proj.proposal_title || proj.project_code}</strong>
+                          <small>
+                            {cust?.name ?? "Customer"} · Contract {formatMoney(proj.contract_base_cents)} ·{" "}
+                            {opsApproved ? "Work approved by manager" : "Waiting for manager job approval"}
+                          </small>
+                        </div>
+                        <span className="step-count">{friendlyJobStatus(proj, linkedRecord)}</span>
+                      </div>
+                      {storedMilestones.length > 0 && (
+                        <div className="pipeline-row-actions">
+                          {storedMilestones.map((ms) => {
+                            const alreadyIssued = projectInvoices.some((inv) => inv.milestone_id === ms.id);
+                            const locked = Boolean(ms.requires_ops_approval) && !opsApproved;
+                            return (
+                              <button
+                                key={ms.id}
+                                type="button"
+                                className={ms.requires_ops_approval ? "inline-primary" : "secondary-inline-btn"}
+                                disabled={busy || alreadyIssued || locked}
+                                onClick={() => void handleReleaseMilestone(proj, ms)}
+                              >
+                                {alreadyIssued
+                                  ? `${ms.label} · Invoiced`
+                                  : locked
+                                    ? `${ms.label} · Waiting on Job Approval`
+                                    : `Prepare ${ms.label} (${formatMoney(ms.amount_cents)})`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {projects.length === 0 && (
+                  <div className="team-empty">
+                    <strong>No projects ready for billing yet.</strong>
+                    <p>Start a project from an approved proposal and its payment schedule will appear here.</p>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="pipeline-section">
+              <div className="step-panel-heading">
+                <span className="team-kicker">ISSUED INVOICES</span>
+                <span className="step-count">{invoices.length} INVOICE{invoices.length === 1 ? "" : "S"}</span>
+              </div>
+              <div className="manager-order-list">
+                {invoices.map((inv) => (
+                  <div className="pipeline-row" key={inv.id}>
+                    <div>
+                      <strong>{inv.invoice_number}</strong>
+                      <small>
+                        Subtotal {formatMoney(inv.subtotal_cents)} · Tax {formatMoney(inv.tax_cents)} · Total {formatMoney(inv.total_cents)} · Due {inv.due_on}
+                      </small>
+                    </div>
+                    <span className="step-count">{inv.status.toUpperCase()}</span>
+                  </div>
+                ))}
+                {invoices.length === 0 && (
+                  <div className="team-empty">
+                    <strong>No invoices issued yet.</strong>
+                    <p>Use any “Prepare” button above when a payment milestone is ready.</p>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        <div className="team-page-footer">
+          <span>GEORGIA TECHNOLOGY SYSTEMS</span>
+          <span>{email}</span>
+        </div>
+      </section>
+    </main>
+  );
+}
