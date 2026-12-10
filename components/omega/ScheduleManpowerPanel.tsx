@@ -12,9 +12,65 @@ import {
   type SchedulableEmployee,
   type ScheduleShiftRecord,
 } from "@/lib/omega-scheduling";
+import { getDisplayInitials } from "@/lib/navigation";
+
+export type TimeEntrySummaryRow = {
+  id: string;
+  employee_id: string;
+  user_id?: string | null;
+  project_id?: string | null;
+  work_order_id?: string | null;
+  service_request_id?: string | null;
+  entry_type?: string | null;
+  job_reference?: string | null;
+  work_date: string;
+  clock_in_at: string;
+  clock_out_at: string | null;
+  computed_minutes?: number | null;
+  status: string;
+  location_consent_recorded?: boolean | null;
+};
 
 type ProjectOption = { id: string; project_code: string; proposal_title: string };
 type ServiceOption = { id: string; ticket_number: string; title: string };
+
+const JOB_COLORS = ["green", "amber", "plum", "blue", "coral"] as const;
+
+function colorForJob(label: string): (typeof JOB_COLORS)[number] {
+  let hash = 0;
+  for (let i = 0; i < label.length; i += 1) {
+    hash = (hash * 31 + label.charCodeAt(i)) | 0;
+  }
+  return JOB_COLORS[Math.abs(hash) % JOB_COLORS.length];
+}
+
+function parseMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map((n) => Number.parseInt(n, 10) || 0);
+  return h * 60 + m;
+}
+
+function shiftDurationHours(start: string, end: string): number {
+  return Math.max(0, (parseMinutes(end) - parseMinutes(start)) / 60);
+}
+
+function formatHHMM(totalMinutes: number): string {
+  const mins = Math.max(0, Math.round(totalMinutes));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}:${String(m).padStart(2, "0")}`;
+}
+
+function formatTime12(hhmm: string): string {
+  const [hRaw, mRaw] = hhmm.split(":");
+  const h = Number.parseInt(hRaw || "0", 10);
+  const suffix = h >= 12 ? "p" : "a";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${(mRaw || "00").slice(0, 2)}${suffix}`;
+}
+
+function enumerateFullWeek(mondayIso: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => shiftDateByDays(mondayIso, i));
+}
 
 export default function ScheduleManpowerPanel({
   organizationId,
@@ -24,6 +80,7 @@ export default function ScheduleManpowerPanel({
   initialShifts,
   initialLeaveRequests,
   initialAvailability,
+  initialTimeEntries = [],
   onDataChanged,
 }: {
   organizationId: string;
@@ -33,12 +90,19 @@ export default function ScheduleManpowerPanel({
   initialShifts: ScheduleShiftRecord[];
   initialLeaveRequests: LeaveRequestRecord[];
   initialAvailability: AvailabilityBlockRecord[];
+  initialTimeEntries?: TimeEntrySummaryRow[];
   onDataChanged?: () => Promise<void> | void;
 }) {
-  const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(new Date().toISOString().slice(0, 10)));
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [activeTab, setActiveTab] = useState<"matrix" | "attendance" | "timesheets" | "pto">("matrix");
+  const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(todayIso));
   const [shifts, setShifts] = useState<ScheduleShiftRecord[]>(initialShifts);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequestRecord[]>(initialLeaveRequests);
-  const [showComposer, setShowComposer] = useState(false);
+  const [timeEntries, setTimeEntries] = useState<TimeEntrySummaryRow[]>(initialTimeEntries);
+  const [employeeFilter, setEmployeeFilter] = useState("");
+
+  // Slide-over Shift Drawer (matches client desktop scheduling flow)
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>(() =>
     employees.length > 0 ? [employees[0].user_id] : [],
   );
@@ -48,26 +112,107 @@ export default function ScheduleManpowerPanel({
   const [serviceId, setServiceId] = useState(serviceCalls[0]?.id ?? "");
   const [startDate, setStartDate] = useState(weekStart);
   const [endDate, setEndDate] = useState(weekStart);
-  const [startTime, setStartTime] = useState("08:00");
-  const [endTime, setEndTime] = useState("16:00");
+  const [startTime, setStartTime] = useState("07:00");
+  const [endTime, setEndTime] = useState("15:30");
   const [label, setLabel] = useState("");
   const [crewLabel, setCrewLabel] = useState("");
+  const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  const weekDays = useMemo(() => enumerateWeekdays(weekStart, 5), [weekStart]);
+  const fullWeekDays = useMemo(() => enumerateFullWeek(weekStart), [weekStart]);
+  const workWeekDays = useMemo(() => enumerateWeekdays(weekStart, 5), [weekStart]);
 
   const manpower = useMemo(
-    () => computeProjectedManpower(employees, weekDays, shifts, leaveRequests, initialAvailability),
-    [employees, weekDays, shifts, leaveRequests, initialAvailability],
+    () => computeProjectedManpower(employees, workWeekDays, shifts, leaveRequests, initialAvailability),
+    [employees, workWeekDays, shifts, leaveRequests, initialAvailability],
   );
+
+  const filteredEmployees = useMemo(() => {
+    const q = employeeFilter.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter((e) => e.display_name.toLowerCase().includes(q));
+  }, [employees, employeeFilter]);
 
   const pendingLeaves = leaveRequests.filter((l) => l.status === "pending");
 
+  // Active open clock-ins right now
+  const activeClockInByUser = useMemo(() => {
+    const map = new Map<string, TimeEntrySummaryRow>();
+    for (const te of timeEntries) {
+      if (!te.clock_out_at && te.user_id) {
+        map.set(te.user_id, te);
+      }
+    }
+    return map;
+  }, [timeEntries]);
+
+  // Today's Live Attendance metrics (Video 1: Scheduled, Clocked in, Running late, Needs clock out)
+  const attendanceToday = useMemo(() => {
+    const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+    const todayShifts = shifts.filter((s) => s.shift_date === todayIso && s.status !== "called_out");
+    const rows = employees.map((emp) => {
+      const empShifts = todayShifts.filter((s) => s.user_id === emp.user_id);
+      const openEntry = activeClockInByUser.get(emp.user_id) ?? null;
+      const completedToday = timeEntries.filter(
+        (t) => t.user_id === emp.user_id && t.work_date === todayIso && t.clock_out_at,
+      );
+      const loggedMins = completedToday.reduce((sum, t) => sum + (t.computed_minutes ?? 0), 0);
+      const firstShift = empShifts[0] ?? null;
+
+      let state: "clocked_in" | "running_late" | "needs_clock_out" | "completed" | "scheduled" | "off" = "off";
+      if (openEntry) {
+        if (firstShift && nowMinutes > parseMinutes(firstShift.end_time) + 15) {
+          state = "needs_clock_out";
+        } else {
+          state = "clocked_in";
+        }
+      } else if (loggedMins > 0) {
+        state = "completed";
+      } else if (firstShift) {
+        state = nowMinutes > parseMinutes(firstShift.start_time) + 10 ? "running_late" : "scheduled";
+      }
+      return { emp, firstShift, openEntry, loggedMins, state };
+    });
+
+    return {
+      rows,
+      scheduledCount: rows.filter((r) => r.firstShift !== null).length,
+      clockedInCount: rows.filter((r) => r.state === "clocked_in").length,
+      runningLateCount: rows.filter((r) => r.state === "running_late").length,
+      needsClockOutCount: rows.filter((r) => r.state === "needs_clock_out").length,
+    };
+  }, [employees, shifts, timeEntries, activeClockInByUser, todayIso]);
+
+  // Weekly Timesheets summary (Video 1: Regular, OT >40h, Total)
+  const weeklyTimesheets = useMemo(() => {
+    const weekSet = new Set(fullWeekDays);
+    let totalRegularMins = 0;
+    let totalOtMins = 0;
+
+    const rows = filteredEmployees.map((emp) => {
+      const entries = timeEntries.filter((t) => t.user_id === emp.user_id && weekSet.has(t.work_date));
+      const totalMins = entries.reduce((sum, t) => {
+        if (typeof t.computed_minutes === "number" && t.computed_minutes > 0) return sum + t.computed_minutes;
+        if (!t.clock_out_at) {
+          return sum + Math.max(1, Math.floor((Date.now() - new Date(t.clock_in_at).getTime()) / 60000));
+        }
+        return sum;
+      }, 0);
+      const regularMins = Math.min(2400, totalMins);
+      const otMins = Math.max(0, totalMins - 2400);
+      totalRegularMins += regularMins;
+      totalOtMins += otMins;
+      return { emp, totalMins, regularMins, otMins, entryCount: entries.length };
+    });
+
+    return { rows, totalRegularMins, totalOtMins, totalMins: totalRegularMins + totalOtMins };
+  }, [filteredEmployees, timeEntries, fullWeekDays]);
+
   async function refreshSchedule() {
     const supabase = createSupabaseBrowserClient();
-    const [sQ, lQ, eQ] = await Promise.all([
+    const [sQ, lQ, eQ, tQ] = await Promise.all([
       supabase
         .from("gts_os_shifts")
         .select("id,employee_id,project_id,service_request_id,work_order_code,shift_date,start_time,end_time,status,assignment_type,confirmation_status,crew_label,notes")
@@ -78,10 +223,13 @@ export default function ScheduleManpowerPanel({
         .select("id,employee_id,start_date,end_date,reason,status")
         .eq("organization_id", organizationId)
         .order("created_at", { ascending: false }),
+      supabase.from("gts_os_employees").select("id,user_id").eq("organization_id", organizationId),
       supabase
-        .from("gts_os_employees")
-        .select("id,user_id")
-        .eq("organization_id", organizationId),
+        .from("gts_os_time_entries")
+        .select("id,employee_id,user_id,project_id,work_order_id,service_request_id,entry_type,job_reference,work_date,clock_in_at,clock_out_at,computed_minutes,status,location_consent_recorded")
+        .eq("organization_id", organizationId)
+        .order("clock_in_at", { ascending: false })
+        .limit(250),
     ]);
     const userByEmp = new Map<string, string>();
     for (const row of (eQ.data ?? []) as Array<{ id: string; user_id: string | null }>) {
@@ -97,7 +245,25 @@ export default function ScheduleManpowerPanel({
         (lQ.data as LeaveRequestRecord[]).map((l) => ({ ...l, user_id: userByEmp.get(l.employee_id) ?? null })),
       );
     }
+    if (tQ.data) {
+      setTimeEntries(
+        (tQ.data as TimeEntrySummaryRow[]).map((t) => ({ ...t, user_id: t.user_id ?? userByEmp.get(t.employee_id) ?? null })),
+      );
+    }
     if (onDataChanged) await onDataChanged();
+  }
+
+  function openDrawerForCell(userId?: string, dateIso?: string) {
+    if (userId) setSelectedUserIds([userId]);
+    if (dateIso) {
+      setStartDate(dateIso);
+      setEndDate(dateIso);
+    } else {
+      setStartDate(weekStart);
+      setEndDate(weekStart);
+    }
+    setError("");
+    setDrawerOpen(true);
   }
 
   function toggleTech(userId: string) {
@@ -125,30 +291,35 @@ export default function ScheduleManpowerPanel({
         target_start_time: startTime,
         target_end_time: endTime,
         target_assignment_type: assignmentType,
-        target_confirmation_status: assignmentType === "tentative" ? "tentative" : confirmationStatus,
+        target_confirmation_status: confirmationStatus,
         target_project_id: assignmentType === "project" && projectId ? projectId : null,
         target_service_request_id: assignmentType === "service_call" && serviceId ? serviceId : null,
         target_label: label.trim(),
         target_crew_label: crewLabel.trim(),
-        target_notes: "",
+        target_notes: notes.trim(),
       });
-      if (rpcErr) throw rpcErr;
+      if (rpcErr) {
+        setError(rpcErr.message);
+        return;
+      }
+      const res = (data ?? {}) as { created_count?: number; conflicts?: Array<{ date: string; reason: string }> };
+      const conflictCount = Array.isArray(res.conflicts) ? res.conflicts.length : 0;
+      setNotice(
+        `Published ${res.created_count ?? 0} shift(s) and notified assigned crew.${
+          conflictCount > 0 ? ` ${conflictCount} day(s) skipped due to approved time off.` : ""
+        }`,
+      );
+      setDrawerOpen(false);
+      setLabel("");
+      setCrewLabel("");
+      setNotes("");
       await refreshSchedule();
-      const res = data as { created_count?: number; conflicts?: Array<{ date: string; reason: string }> };
-      const conflictNote =
-        res?.conflicts && res.conflicts.length > 0
-          ? ` (${res.conflicts.length} day(s) skipped due to approved time off)`
-          : "";
-      setNotice(`Scheduled ${res?.created_count ?? 0} assignment(s) and notified assigned staff.${conflictNote}`);
-      setShowComposer(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not schedule assignment.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleReviewLeave(requestId: string, decision: "approved" | "denied") {
+  async function handleReviewLeave(reqId: string, decision: "approved" | "denied") {
     setBusy(true);
     setError("");
     setNotice("");
@@ -156,292 +327,451 @@ export default function ScheduleManpowerPanel({
       const supabase = createSupabaseBrowserClient();
       const { data, error: rpcErr } = await supabase.rpc("gts_os_review_time_off", {
         target_organization_id: organizationId,
-        target_request_id: requestId,
+        target_request_id: reqId,
         target_decision: decision,
       });
-      if (rpcErr) throw rpcErr;
+      if (rpcErr) {
+        setError(rpcErr.message);
+        return;
+      }
+      const res = (data ?? {}) as { conflicting_shifts?: number };
+      setNotice(
+        `Time-off request ${decision}.${
+          res.conflicting_shifts ? ` Heads up: ${res.conflicting_shifts} existing shift(s) overlap these dates.` : ""
+        }`,
+      );
       await refreshSchedule();
-      const res = data as { conflicting_shifts?: number };
-      const warn =
-        decision === "approved" && (res?.conflicting_shifts ?? 0) > 0
-          ? ` Warning: ${res.conflicting_shifts} existing shift(s) collide with this approved PTO.`
-          : "";
-      setNotice(`Time-off request ${decision}.${warn}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update time-off request.");
     } finally {
       setBusy(false);
     }
   }
 
-  function formatDayHeader(iso: string) {
-    const d = new Date(`${iso}T12:00:00Z`);
-    return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-  }
+  const drawerHours = shiftDurationHours(startTime, endTime);
 
   return (
     <div className="hub-stack">
-      <header className="hub-hero">
+      <header className="hub-section-head">
         <div>
-          <span className="team-kicker">MASTER SCHEDULE &amp; MANPOWER FORECAST</span>
-          <h1>Company Schedule</h1>
-          <p>Plan crews weeks ahead, see available manpower hours at a glance, and approve time-off requests without double-booking.</p>
+          <span className="team-kicker">MASTER SCHEDULE, LIVE ATTENDANCE & TIMESHEETS</span>
+          <h1>Company Schedule & Time Clock</h1>
+          <p>Assign crews across jobs, see who is clocked in live today, review weekly timesheets, and approve time off — all connected directly to your projects.</p>
         </div>
-        <button type="button" className="inline-primary" onClick={() => setShowComposer((v) => !v)}>
-          {showComposer ? "Close Scheduler" : "+ Schedule Crew / Job"}
+        <button type="button" className="inline-primary" onClick={() => openDrawerForCell()}>
+          + Assign Crew
         </button>
       </header>
 
       {error && <div className="team-error" role="alert"><span>{error}</span></div>}
       {notice && <div className="team-success-note" role="status">{notice}</div>}
 
-      {/* Projected Manpower Summary Strip (Section 4.2) */}
-      <div className="omega-kpi-strip" role="region" aria-label="Projected weekly manpower">
-        <div><span>CAPACITY</span><strong>{manpower.totalCapacityHours} hrs</strong></div>
-        <div><span>CONFIRMED</span><strong>{manpower.confirmedHours} hrs</strong></div>
-        <div><span>TENTATIVE</span><strong>{manpower.tentativeHours} hrs</strong></div>
-        <div><span>APPROVED PTO</span><strong>{manpower.approvedTimeOffHours} hrs</strong></div>
-        <div><span>UNALLOCATED</span><strong>{manpower.unallocatedHours} hrs</strong></div>
-        <div><span>UTILIZATION</span><strong>{manpower.projectedUtilizationPct}%</strong></div>
+      {/* Clean Sub-Navigation Matching Client Daily Flow */}
+      <div className="omega-subtabs" role="tablist" aria-label="Schedule and Time Clock views">
+        <button type="button" role="tab" aria-selected={activeTab === "matrix"} className={`hub-nav-btn${activeTab === "matrix" ? " is-active" : ""}`} onClick={() => setActiveTab("matrix")}>
+          Master Schedule
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === "attendance"} className={`hub-nav-btn${activeTab === "attendance" ? " is-active" : ""}`} onClick={() => setActiveTab("attendance")}>
+          Today&apos;s Attendance <em>{attendanceToday.clockedInCount}</em>
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === "timesheets"} className={`hub-nav-btn${activeTab === "timesheets" ? " is-active" : ""}`} onClick={() => setActiveTab("timesheets")}>
+          Timesheets
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === "pto"} className={`hub-nav-btn${activeTab === "pto" ? " is-active" : ""}`} onClick={() => setActiveTab("pto")}>
+          Time Off {pendingLeaves.length > 0 && <em>{pendingLeaves.length}</em>}
+        </button>
       </div>
 
-      {manpower.conflicts.length > 0 && (
-        <div className="team-error" role="alert">
-          <span>
-            <strong>{manpower.conflicts.length} scheduling conflict{manpower.conflicts.length === 1 ? "" : "s"} detected:</strong>{" "}
-            {manpower.conflicts.map((c) => `${c.employeeName} (${c.date}: ${c.reason})`).join(" · ")}
-          </span>
-        </div>
-      )}
-
-      {showComposer && (
-        <form className="onboarding-form pipeline-card" onSubmit={handleCreateAssignment}>
-          <span className="team-kicker">SCHEDULE ASSIGNMENT (SINGLE, MULTI-DAY OR CREW)</span>
-          <div className="form-grid">
-            <label className="onboarding-field">
-              <span>ASSIGNMENT TYPE</span>
-              <select
-                value={assignmentType}
-                onChange={(e) => setAssignmentType(e.target.value as typeof assignmentType)}
-              >
-                <option value="project">Project Installation</option>
-                <option value="service_call">Service Call</option>
-                <option value="tentative">Tentative Hold (Upcoming Job)</option>
-                <option value="shop">Shop / Non-Project</option>
-              </select>
-            </label>
-            <label className="onboarding-field">
-              <span>STATUS</span>
-              <select
-                value={confirmationStatus}
-                onChange={(e) => setConfirmationStatus(e.target.value as "confirmed" | "tentative")}
-              >
-                <option value="confirmed">Confirmed</option>
-                <option value="tentative">Tentative</option>
-              </select>
-            </label>
-            {assignmentType === "project" && (
-              <label className="onboarding-field">
-                <span>PROJECT</span>
-                <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                  <option value="">Custom / unassigned project label</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.project_code} · {p.proposal_title || p.project_code}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {assignmentType === "service_call" && (
-              <label className="onboarding-field">
-                <span>SERVICE TICKET</span>
-                <select value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
-                  <option value="">Choose service call…</option>
-                  {serviceCalls.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.ticket_number} · {s.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="onboarding-field">
-              <span>SHORT LABEL (OPTIONAL)</span>
-              <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Job A / North Campus" />
-            </label>
-            <label className="onboarding-field">
-              <span>START DATE</span>
-              <input type="date" required value={startDate} onChange={(e) => { setStartDate(e.target.value); if (endDate < e.target.value) setEndDate(e.target.value); }} />
-            </label>
-            <label className="onboarding-field">
-              <span>END DATE</span>
-              <input type="date" required min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-            </label>
-            <label className="onboarding-field">
-              <span>START TIME</span>
-              <input type="time" required value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-            </label>
-            <label className="onboarding-field">
-              <span>END TIME</span>
-              <input type="time" required value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-            </label>
-            <label className="onboarding-field">
-              <span>CREW NAME (OPTIONAL)</span>
-              <input value={crewLabel} onChange={(e) => setCrewLabel(e.target.value)} placeholder="Crew Alpha" />
-            </label>
-          </div>
-          <fieldset className="service-category-fieldset">
-            <legend>SELECT TECHNICIANS / CREW ({selectedUserIds.length} SELECTED)</legend>
-            <div className="service-category-grid">
-              {employees.map((emp) => (
-                <label key={emp.user_id} className={`service-chip${selectedUserIds.includes(emp.user_id) ? " is-selected" : ""}`}>
-                  <input
-                    type="checkbox"
-                    checked={selectedUserIds.includes(emp.user_id)}
-                    onChange={() => toggleTech(emp.user_id)}
-                  />
-                  <span>
-                    <strong>{emp.display_name}</strong>
-                    <small>{emp.role.replaceAll("_", " ")}</small>
-                  </span>
-                </label>
-              ))}
+      {/* === TAB 1: PEOPLE x DAYS MASTER SCHEDULE MATRIX === */}
+      {activeTab === "matrix" && (
+        <div className="hub-stack">
+          <div className="sched-toolbar">
+            <div className="sched-week-nav">
+              <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, -7))}>← Prev</button>
+              <strong className="sched-week-label">
+                {new Date(`${weekStart}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })} –{" "}
+                {new Date(`${fullWeekDays[6]}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+              </strong>
+              <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(getMondayOfWeek(todayIso))}>Today</button>
+              <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, 7))}>Next →</button>
             </div>
-          </fieldset>
-          <button className="inline-primary" type="submit" disabled={busy || selectedUserIds.length === 0}>
-            Save schedule &amp; notify crew <span>→</span>
-          </button>
-        </form>
-      )}
+            <input
+              type="search"
+              className="sched-search-input"
+              value={employeeFilter}
+              onChange={(e) => setEmployeeFilter(e.target.value)}
+              placeholder="Search team member…"
+              aria-label="Search team member"
+            />
+          </div>
 
-      {/* Week Navigation */}
-      <div className="pipeline-row-actions">
-        <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, -7))}>
-          ← Previous Week
-        </button>
-        <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(getMondayOfWeek(new Date().toISOString().slice(0, 10)))}>
-          This Week
-        </button>
-        <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, 7))}>
-          Next Week →
-        </button>
-        <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, 28))}>
-          +1 Month →
-        </button>
-      </div>
+          {/* Projected Manpower KPI Strip */}
+          <section className="omega-kpi-strip" aria-label="Weekly manpower forecast">
+            <div><span>CAPACITY (MON–FRI)</span><strong>{manpower.totalCapacityHours}h</strong></div>
+            <div><span>CONFIRMED</span><strong>{manpower.confirmedHours}h</strong></div>
+            <div><span>TENTATIVE</span><strong>{manpower.tentativeHours}h</strong></div>
+            <div><span>APPROVED PTO</span><strong>{manpower.approvedTimeOffHours}h</strong></div>
+            <div><span>UNALLOCATED</span><strong>{manpower.unallocatedHours}h</strong></div>
+            <div><span>UTILIZATION</span><strong>{manpower.projectedUtilizationPct}%</strong></div>
+          </section>
 
-      {/* Master Weekly Grid */}
-      <div className="omega-schedule-wrap">
-        <table className="omega-schedule-table">
-          <thead>
-            <tr>
-              <th>Employee</th>
-              {weekDays.map((day) => (
-                <th key={day}>{formatDayHeader(day)}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {employees.map((emp) => (
-              <tr key={emp.user_id}>
-                <td>
-                  <strong>{emp.display_name}</strong>
-                  <small>{emp.role.replaceAll("_", " ")}</small>
-                </td>
-                {weekDays.map((day) => {
-                  const onPto = leaveRequests.some(
-                    (lr) =>
-                      lr.status === "approved" &&
-                      (lr.user_id === emp.user_id || (emp.employee_id && lr.employee_id === emp.employee_id)) &&
-                      day >= lr.start_date &&
-                      day <= lr.end_date,
-                  );
-                  const dayShifts = shifts.filter(
-                    (s) =>
-                      s.shift_date === day &&
-                      s.status !== "called_out" &&
-                      (s.user_id === emp.user_id || (emp.employee_id && s.employee_id === emp.employee_id)),
-                  );
-                  if (onPto) {
-                    return <td key={day}><span className="sched-pill is-pto">PTO</span></td>;
-                  }
-                  if (dayShifts.length === 0) {
-                    return <td key={day}><span className="sched-pill is-open">Open</span></td>;
-                  }
-                  return (
-                    <td key={day}>
-                      <div className="sched-cell-stack">
-                        {dayShifts.map((s) => {
-                          const cls =
-                            s.confirmation_status === "tentative" || s.assignment_type === "tentative"
-                              ? "is-tentative"
-                              : s.assignment_type === "service_call"
-                                ? "is-service"
-                                : "is-project";
-                          return (
-                            <span key={s.id} className={`sched-pill ${cls}`} title={`${s.start_time}–${s.end_time}`}>
-                              {s.work_order_code}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th>Available Techs</th>
-              {weekDays.map((day) => (
-                <td key={day}><strong>{manpower.availableByDay[day] ?? 0}</strong></td>
-              ))}
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-
-      {/* Time-Off Approval Queue */}
-      <section className="pipeline-section">
-        <div className="step-panel-heading">
-          <span className="team-kicker">TIME-OFF REQUESTS</span>
-          <span className="step-count">{pendingLeaves.length} PENDING</span>
-        </div>
-        <div className="manager-order-list">
-          {leaveRequests.map((req) => {
-            const emp = employees.find((e) => e.user_id === req.user_id || (e.employee_id && e.employee_id === req.employee_id));
-            return (
-              <div className="pipeline-row" key={req.id}>
-                <div>
-                  <strong>{emp?.display_name ?? "Employee"} · {req.start_date} to {req.end_date}</strong>
-                  <small>{req.reason || "Time-off request"}</small>
-                </div>
-                <div className="pipeline-row-actions">
-                  <span className="step-count">{req.status.toUpperCase()}</span>
-                  {req.status === "pending" && (
-                    <>
-                      <button type="button" className="inline-primary" disabled={busy} onClick={() => void handleReviewLeave(req.id, "approved")}>
-                        Approve
-                      </button>
-                      <button type="button" className="secondary-inline-btn" disabled={busy} onClick={() => void handleReviewLeave(req.id, "denied")}>
-                        Deny
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          {leaveRequests.length === 0 && (
-            <div className="team-empty">
-              <strong>No time-off requests yet.</strong>
-              <p>Approved time off automatically appears on the Master Schedule and updates manpower availability.</p>
+          {manpower.conflicts.length > 0 && (
+            <div className="team-error" role="alert">
+              <span>{manpower.conflicts.length} scheduling conflict(s): {manpower.conflicts[0].employeeName} on {manpower.conflicts[0].date} ({manpower.conflicts[0].reason})</span>
             </div>
           )}
+
+          {/* People x 7-Day Matrix Grid */}
+          <div className="sched-matrix-wrap">
+            <table className="sched-matrix">
+              <thead>
+                <tr>
+                  <th className="sched-col-person">TEAM ({filteredEmployees.length})</th>
+                  {fullWeekDays.map((day) => {
+                    const dayShifts = shifts.filter((s) => s.shift_date === day && s.status !== "called_out");
+                    const dayHrs = dayShifts.reduce((sum, s) => sum + shiftDurationHours(s.start_time, s.end_time), 0);
+                    const isToday = day === todayIso;
+                    return (
+                      <th key={day} className={isToday ? "is-today" : undefined}>
+                        <div className="sched-day-head">
+                          <strong>{new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" })}</strong>
+                          <small>{Math.round(dayHrs)}h · {dayShifts.length} shift{dayShifts.length === 1 ? "" : "s"}</small>
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEmployees.map((emp) => {
+                  const empWeekShifts = shifts.filter(
+                    (s) => s.user_id === emp.user_id && fullWeekDays.includes(s.shift_date) && s.status !== "called_out",
+                  );
+                  const empWeekMins = empWeekShifts.reduce(
+                    (sum, s) => sum + Math.round(shiftDurationHours(s.start_time, s.end_time) * 60),
+                    0,
+                  );
+                  const activeClock = activeClockInByUser.get(emp.user_id);
+
+                  return (
+                    <tr key={emp.user_id}>
+                      <th className="sched-col-person" scope="row">
+                        <div className="sched-person-cell">
+                          <span className="sched-avatar" aria-hidden="true">{getDisplayInitials(emp.display_name)}</span>
+                          <div className="sched-person-meta">
+                            <strong>{emp.display_name}</strong>
+                            <small>
+                              {formatHHMM(empWeekMins)} · {empWeekShifts.length} shift{empWeekShifts.length === 1 ? "" : "s"}
+                              {activeClock ? " · Clocked in" : ""}
+                            </small>
+                          </div>
+                        </div>
+                      </th>
+                      {fullWeekDays.map((day) => {
+                        const cellShifts = empWeekShifts.filter((s) => s.shift_date === day);
+                        const onPto = leaveRequests.some(
+                          (l) => l.user_id === emp.user_id && l.status === "approved" && day >= l.start_date && day <= l.end_date,
+                        );
+                        return (
+                          <td key={day} className={day === todayIso ? "is-today" : undefined}>
+                            <div className="sched-cell-stack">
+                              {onPto && (
+                                <div className="sched-pill is-pto">
+                                  <strong>All Day</strong>
+                                  <span>Approved Time Off</span>
+                                </div>
+                              )}
+                              {cellShifts.map((s) => {
+                                const tone = colorForJob(s.work_order_code || s.assignment_type || "shift");
+                                const clockedNow = day === todayIso && Boolean(activeClock);
+                                return (
+                                  <div
+                                    key={s.id}
+                                    className={`sched-pill is-${tone}${s.confirmation_status === "tentative" ? " is-tentative" : ""}`}
+                                  >
+                                    <strong>{formatTime12(s.start_time)}–{formatTime12(s.end_time)}</strong>
+                                    <span>{s.work_order_code || s.assignment_type}</span>
+                                    {clockedNow && <em className="sched-live-dot">● Clocked in</em>}
+                                  </div>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                className="sched-cell-add"
+                                aria-label={`Assign ${emp.display_name} on ${day}`}
+                                onClick={() => openDrawerForCell(emp.user_id, day)}
+                              >
+                                +
+                              </button>
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+                {filteredEmployees.length === 0 && (
+                  <tr>
+                    <td colSpan={8}>
+                      <div className="team-empty"><strong>No matching team members.</strong></div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </section>
+      )}
+
+      {/* === TAB 2: TODAY'S LIVE ATTENDANCE (TIME CLOCK VIEW) === */}
+      {activeTab === "attendance" && (
+        <div className="hub-stack">
+          <section className="omega-kpi-strip" aria-label="Today attendance summary">
+            <div><span>SCHEDULED TODAY</span><strong>{attendanceToday.scheduledCount}</strong></div>
+            <div><span>CLOCKED IN</span><strong>{attendanceToday.clockedInCount}</strong></div>
+            <div><span>RUNNING LATE</span><strong>{attendanceToday.runningLateCount}</strong></div>
+            <div><span>NEED TO CLOCK OUT</span><strong>{attendanceToday.needsClockOutCount}</strong></div>
+          </section>
+
+          <section className="pipeline-section">
+            <div className="step-panel-heading">
+              <span className="team-kicker">LIVE CREW STATUS · {todayIso}</span>
+              <button type="button" className="secondary-inline-btn" onClick={() => void refreshSchedule()}>Refresh</button>
+            </div>
+            <div className="manager-order-list">
+              {attendanceToday.rows.map(({ emp, firstShift, openEntry, loggedMins, state }) => (
+                <div className="pipeline-row" key={emp.user_id}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span className="sched-avatar" aria-hidden="true">{getDisplayInitials(emp.display_name)}</span>
+                    <div>
+                      <strong>{emp.display_name}</strong>
+                      <small>
+                        {openEntry
+                          ? `Clocked in ${new Date(openEntry.clock_in_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${openEntry.job_reference || "Active Job"}${openEntry.location_consent_recorded ? " · Location verified" : ""}`
+                          : firstShift
+                            ? `Scheduled ${formatTime12(firstShift.start_time)}–${formatTime12(firstShift.end_time)} · ${firstShift.work_order_code}`
+                            : loggedMins > 0
+                              ? `Shift complete · Total ${formatHHMM(loggedMins)}`
+                              : "No shift scheduled today"}
+                      </small>
+                    </div>
+                  </div>
+                  <span className={`sched-status-tag is-${state}`}>
+                    {state === "clocked_in"
+                      ? "CLOCKED IN"
+                      : state === "running_late"
+                        ? "RUNNING LATE"
+                        : state === "needs_clock_out"
+                          ? "NEED CLOCK OUT"
+                          : state === "completed"
+                            ? `TOTAL ${formatHHMM(loggedMins)}`
+                            : state === "scheduled"
+                              ? "SCHEDULED"
+                              : "OFF"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* === TAB 3: WEEKLY TIMESHEETS === */}
+      {activeTab === "timesheets" && (
+        <div className="hub-stack">
+          <div className="sched-toolbar">
+            <div className="sched-week-nav">
+              <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, -7))}>← Prev Week</button>
+              <strong className="sched-week-label">
+                Pay Period: {weekStart} to {fullWeekDays[6]}
+              </strong>
+              <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, 7))}>Next Week →</button>
+            </div>
+            <input
+              type="search"
+              className="sched-search-input"
+              value={employeeFilter}
+              onChange={(e) => setEmployeeFilter(e.target.value)}
+              placeholder="Search employee…"
+              aria-label="Search employee timesheet"
+            />
+          </div>
+
+          <section className="omega-kpi-strip" aria-label="Weekly timesheet totals">
+            <div><span>REGULAR</span><strong>{formatHHMM(weeklyTimesheets.totalRegularMins)}</strong></div>
+            <div><span>OVERTIME (&gt;40H)</span><strong>{formatHHMM(weeklyTimesheets.totalOtMins)}</strong></div>
+            <div><span>TOTAL HOURS</span><strong>{formatHHMM(weeklyTimesheets.totalMins)}</strong></div>
+            <div><span>TEAM MEMBERS</span><strong>{weeklyTimesheets.rows.length}</strong></div>
+          </section>
+
+          <section className="pipeline-section">
+            <div className="manager-order-list">
+              {weeklyTimesheets.rows.map(({ emp, totalMins, regularMins, otMins, entryCount }) => (
+                <div className="pipeline-row" key={emp.user_id}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span className="sched-avatar" aria-hidden="true">{getDisplayInitials(emp.display_name)}</span>
+                    <div>
+                      <strong>{emp.display_name}</strong>
+                      <small>
+                        Regular {formatHHMM(regularMins)} · OT {formatHHMM(otMins)} · {entryCount} clock entr{entryCount === 1 ? "y" : "ies"}
+                      </small>
+                    </div>
+                  </div>
+                  <span className="step-count">{totalMins > 0 ? formatHHMM(totalMins) : "--"}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* === TAB 4: TIME-OFF APPROVALS === */}
+      {activeTab === "pto" && (
+        <section className="pipeline-section">
+          <div className="step-panel-heading">
+            <span className="team-kicker">TIME-OFF REQUESTS</span>
+            <span className="step-count">{pendingLeaves.length} PENDING</span>
+          </div>
+          <div className="manager-order-list">
+            {leaveRequests.map((req) => {
+              const empName = employees.find((e) => e.user_id === req.user_id)?.display_name ?? "Team Member";
+              return (
+                <div className="pipeline-row" key={req.id}>
+                  <div>
+                    <strong>{empName} · {req.start_date} to {req.end_date}</strong>
+                    <small>{req.reason || "Time off requested"} · Status: {req.status.toUpperCase()}</small>
+                  </div>
+                  {req.status === "pending" ? (
+                    <div className="pipeline-row-actions">
+                      <button type="button" className="inline-primary" disabled={busy} onClick={() => void handleReviewLeave(req.id, "approved")}>Approve</button>
+                      <button type="button" className="secondary-inline-btn" disabled={busy} onClick={() => void handleReviewLeave(req.id, "denied")}>Deny</button>
+                    </div>
+                  ) : (
+                    <span className="step-count">{req.status.toUpperCase()}</span>
+                  )}
+                </div>
+              );
+            })}
+            {leaveRequests.length === 0 && (
+              <div className="team-empty"><strong>No time-off requests yet.</strong></div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* === SLIDE-OVER SHIFT EDITOR DRAWER (Matches Client Video 2 Workflow) === */}
+      {drawerOpen && (
+        <div
+          className="gts-drawer-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDrawerOpen(false);
+          }}
+        >
+          <div className="gts-drawer-panel sched-shift-drawer" role="dialog" aria-modal="true" aria-label="Assign shift">
+            <div className="gts-drawer-head">
+              <div className="gts-drawer-identity">
+                <strong>Schedule Shift & Notify Crew</strong>
+                <span>{drawerHours.toFixed(1)} hours per day</span>
+              </div>
+              <button type="button" className="gts-drawer-close" aria-label="Close shift editor" onClick={() => setDrawerOpen(false)}>✕</button>
+            </div>
+
+            <form className="hub-stack" style={{ paddingTop: 14 }} onSubmit={handleCreateAssignment}>
+              <div className="onboarding-grid">
+                <label className="onboarding-field">
+                  <span>START DATE</span>
+                  <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); if (e.target.value > endDate) setEndDate(e.target.value); }} required />
+                </label>
+                <label className="onboarding-field">
+                  <span>END DATE</span>
+                  <input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} required />
+                </label>
+                <label className="onboarding-field">
+                  <span>START TIME</span>
+                  <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+                </label>
+                <label className="onboarding-field">
+                  <span>END TIME</span>
+                  <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+                </label>
+              </div>
+
+              <div className="onboarding-grid">
+                <label className="onboarding-field">
+                  <span>ASSIGNMENT TYPE</span>
+                  <select value={assignmentType} onChange={(e) => setAssignmentType(e.target.value as typeof assignmentType)}>
+                    <option value="project">Project / Job</option>
+                    <option value="service_call">Service Call</option>
+                    <option value="shop">Shop / Office</option>
+                    <option value="tentative">Tentative Hold</option>
+                  </select>
+                </label>
+                <label className="onboarding-field">
+                  <span>STATUS</span>
+                  <select value={confirmationStatus} onChange={(e) => setConfirmationStatus(e.target.value as typeof confirmationStatus)}>
+                    <option value="confirmed">Published (Confirmed)</option>
+                    <option value="tentative">Draft / Tentative</option>
+                  </select>
+                </label>
+              </div>
+
+              {assignmentType === "project" && (
+                <label className="onboarding-field">
+                  <span>JOB / PROJECT</span>
+                  <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                    <option value="">Select project…</option>
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.proposal_title}</option>)}
+                  </select>
+                </label>
+              )}
+
+              {assignmentType === "service_call" && (
+                <label className="onboarding-field">
+                  <span>SERVICE TICKET</span>
+                  <select value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+                    <option value="">Select ticket…</option>
+                    {serviceCalls.map((s) => <option key={s.id} value={s.id}>{s.ticket_number} — {s.title}</option>)}
+                  </select>
+                </label>
+              )}
+
+              <div className="onboarding-field">
+                <span>ASSIGNED CREW ({selectedUserIds.length} SELECTED)</span>
+                <div className="service-chip-grid">
+                  {employees.map((emp) => {
+                    const checked = selectedUserIds.includes(emp.user_id);
+                    return (
+                      <button
+                        key={emp.user_id}
+                        type="button"
+                        className={`service-chip${checked ? " is-selected" : ""}`}
+                        onClick={() => toggleTech(emp.user_id)}
+                      >
+                        {emp.display_name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="onboarding-field">
+                <span>SHIFT TITLE / SITE LABEL (OPTIONAL)</span>
+                <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. GTS - Israeli Consulate" />
+              </label>
+
+              <label className="onboarding-field">
+                <span>SITE ADDRESS / CREW NOTE</span>
+                <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Meet site supervisor at 7:00 AM, check in at front desk…" />
+              </label>
+
+              <div className="pipeline-row-actions">
+                <button type="submit" className="inline-primary" disabled={busy}>
+                  {busy ? "Publishing…" : confirmationStatus === "confirmed" ? "Publish & Notify Crew" : "Save Tentative Draft"}
+                </button>
+                <button type="button" className="secondary-inline-btn" onClick={() => setDrawerOpen(false)}>Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

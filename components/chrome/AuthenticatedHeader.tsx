@@ -246,7 +246,11 @@ export default function AuthenticatedHeader({
           {hasDestinations ? (
             <>
               {/* Offscreen exact-width measurement rail for ResizeObserver */}
-              <div className="gts-hdr-measure" aria-hidden="true">
+              <div
+                className="gts-hdr-measure"
+                aria-hidden="true"
+                style={{ position: "absolute", visibility: "hidden", pointerEvents: "none", height: 0, overflow: "hidden" }}
+              >
                 <div ref={measureListRef} className="gts-hdr-measure-list">
                   {orderedDestinations.map((item) => (
                     <span key={item.id} className="gts-nav-item">
