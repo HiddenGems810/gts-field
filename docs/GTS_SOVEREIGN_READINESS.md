@@ -14,11 +14,11 @@
 
 | Acceptance State | Status | Objective Basis |
 |---|---|---|
-| **IMPLEMENTATION APPROVED** | **PASSED** | All **11 / 11** automated quality gates pass (`npm run verify:sovereign`, exit `0`), including 25 unit tests, 21 Chromium checks, secret scan, `npm audit`, 8-migration PG17 replay, non-superuser SQL red-team suite, and parallel-connection PG17 financial concurrency stress test. |
-| **INTEGRATION APPROVED** | **PASSED** | Native local Supabase (`http://127.0.0.1:54321`, Docker 29.6.1) reset cleanly with all 8 migrations (`supabase db reset --local`, exit `0`). Verified real GoTrue JWT auth, PostgREST RLS, direct API negative auth denial, audit immutability, cross-org isolation (`Org B` denied), and Private Storage signed URL isolation (PM `HTTP 200`, Org B intruder denied). |
-| **OPERATIONALLY APPROVED** | **PASSED** | Full 5-role + cross-org intruder Playwright E2E lifecycle (`tests/sovereign-e2e-auth.mjs`, exit `0`, **8 / 8 phases**) passed across separate authenticated browser sessions (Admin, PM, Technician, Billing Manager, Customer), including PM correction → technician resubmission → PM approval → atomic closeout → PDF export → operational-gated final invoice → zero-trust customer portal. |
-| **ENTERPRISE 100 RELEASE CANDIDATE** | **PASSED (100 / 100)** | Every mandatory engineering, security, financial concurrency, native integration, operational, and clean cloud CI gate passed with objective executed evidence. |
-| **PRODUCTION AUTHORIZED** | **AWAITING OWNER AUTHORIZATION (§06)** | Production DB (`soyispnlyjaudagosvcv`), `main` merge, branch protection, and Custom SMTP remain protected pending owner sign-off. |
+| **IMPLEMENTATION APPROVED** | **PASSED** | All **11 / 11** automated quality gates pass (`npm run verify:sovereign`, exit `0`), including 25 unit tests, 21 Chromium checks, secret scan (`130` files), `npm audit`, **9-migration** PG17 replay, non-superuser SQL red-team suite, and parallel-connection PG17 financial concurrency stress test. |
+| **INTEGRATION APPROVED** | **PASSED** | Native local Supabase (`http://127.0.0.1:54321`, Docker 29.6.1) reset cleanly with all **9** migrations (`supabase db reset --local`, exit `0`). Verified real GoTrue JWT auth, PostgREST RLS, direct API negative auth denial, audit immutability, cross-org isolation (`Org B` denied), and Private Storage signed URL isolation (`gts-field-evidence` + `gts-proposals`). |
+| **OPERATIONALLY APPROVED (AUTOMATED)** | **PASSED (HUMAN EMPLOYEE TESTING PENDING)** | Full 5-role + cross-org intruder Playwright E2E lifecycle (`tests/sovereign-e2e-auth.mjs`, exit `0`, **10 / 10 Client Scenarios A–J**) passed across separate authenticated browser sessions on the Human-First Business Hub & Field Jobs (`1440px`, `390px`, `320px`, light & dark themes, verified instant light-mode contrast). Real unassisted GTS employee usability testing ([EMPLOYEE_USABILITY_TEST_SCRIPT.md](./EMPLOYEE_USABILITY_TEST_SCRIPT.md)) has **not yet been executed**. |
+| **ENTERPRISE 100 RELEASE CANDIDATE** | **PASSED — TECHNICAL GATES (100 / 100)** | Every mandatory engineering, security, financial concurrency, native integration, Human-First UX layout/contrast, and clean cloud CI gate passed with objective executed evidence. |
+| **PRODUCTION AUTHORIZED** | **HELD — AWAITING OWNER AUTHORIZATION (§06)** | PR #2 promotion remains held pending (a) live GTS employee usability validation, (b) fresh owner authorization for service-agnostic + Human-First scope, and (c) Condition 3 `supabase login` to the org owning `soyispnlyjaudagosvcv`. |
 
 ---
 
@@ -45,7 +45,7 @@
 - **Tables (`public`):** **33 tables** present — 9 `gts_field_*` tables (`gts_field_audit_events` [15], `gts_field_evidence` [3], `gts_field_invites` [1], `gts_field_members` [1], `gts_field_messages` [0], `gts_field_organizations` [0], `gts_field_records` [1], `gts_field_site_plans` [0], `gts_field_work_orders` [1]) + 24 `gts_os_*` tables (0 rows each).
 - **Auth URL Configuration:** Site URL `https://gts-field-one.vercel.app`, Redirect URLs include `https://gts-field-one.vercel.app/**`, `http://localhost:3000/auth/callback`, `http://127.0.0.1:3000/auth/callback`.
 - **Recorded Remote Migrations (`supabase_migrations.schema_migrations`):** **1 entry** (`20261210153628_fix_team_invite_policy`).
-- **Drift Diagnosis:** The 4 foundational migrations (`20261021204248`, `20261021215137`, `20261021223125`, `20261203110000`) are already represented in the 33 live tables (applied outside the CLI migration ledger). The 3 newer additive migrations (`20261210152753_field_atomic_closeout.sql`, `20261210153548_field_insert_returning.sql`, `20261210180000_sovereign_vertical_slice.sql`) are **genuinely outstanding**.
+- **Drift Diagnosis:** The 4 foundational migrations (`20261021204248`, `20261021215137`, `20261021223125`, `20261203110000`) are already represented in the 33 live tables (applied outside the CLI migration ledger). The **4** newer additive migrations (`20261210152753_field_atomic_closeout.sql`, `20261210153548_field_insert_returning.sql`, `20261210180000_sovereign_vertical_slice.sql`, `20261210200000_service_agnostic_proposals.sql`) are **genuinely outstanding**.
 
 ### Safe, Reproducible Reconciliation Procedure (Owner-Authorized Only)
 1. **Backup First:** Take a manual Supabase database backup / point-in-time snapshot of `soyispnlyjaudagosvcv` before any DDL.
@@ -53,13 +53,13 @@
    ```bash
    supabase migration repair --status applied 20261021204248 20261021215137 20261021223125 20261203110000
    ```
-3. **Apply Only the 3 Outstanding Additive Migrations:**
+3. **Apply Only the 4 Outstanding Additive Migrations:**
    ```bash
-   supabase db push --dry-run   # Verify ONLY 20261210152753, 20261210153548, 20261210180000 are queued
-   supabase db push
+   supabase db push --include-all --dry-run   # Verify ONLY 20261210152753, 20261210153548, 20261210180000, 20261210200000 are queued
+   supabase db push --include-all
    ```
-4. **Post-Migration Verification:** Run `supabase/verification/catalog.sql` (read-only) and verify `authenticated` can no longer directly `INSERT` into `gts_field_audit_events`.
-5. **Rollback Strategy:** All 3 additive migrations add/replace functions and 1 trigger without altering or dropping existing tables or rows; rollback drops `trg_sync_field_approval_to_project` and the 3 `gts_os_*` RPCs with zero data loss.
+4. **Post-Migration Verification:** Run `supabase/verification/catalog.sql` (read-only), confirm `authenticated` can no longer directly `INSERT` into `gts_field_audit_events`, and confirm `gts-proposals` bucket is private.
+5. **Rollback Strategy:** Prefer safe Vercel application rollback with backward-compatible database changes or a verified forward-recovery migration (see [PRODUCTION_PROMOTION_PLAN.md](./PRODUCTION_PROMOTION_PLAN.md)); never execute destructive down migrations automatically.
 
 ---
 
@@ -69,13 +69,13 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 
 | # | Mandatory Gate | Exit Code | Result |
 |---:|---|---:|---|
-| 1 | Secret Pattern Scan (`120` tracked files) | `0` | **PASS** (0 secret patterns) |
+| 1 | Secret Pattern Scan (`130` tracked files) | `0` | **PASS** (0 secret patterns) |
 | 2 | TypeScript Strict Check (`tsc --noEmit`) | `0` | **PASS** |
 | 3 | Domain, Finance, Workflow & RBAC Unit Tests (`npm test`) | `0` | **PASS** (25 / 25) |
 | 4 | Dependency Vulnerability Scan (`npm audit --audit-level=high`) | `0` | **PASS** (0 high/critical) |
 | 5 | Next.js 16.5 Production Build (`npm run build`) | `0` | **PASS** (13 routes) |
 | 6 | PG17 Compat Fixture | `0` | **PASS** |
-| 7 | PG17 8-Migration Replay | `0` | **PASS** (8 / 8) |
+| 7 | PG17 9-Migration Replay | `0` | **PASS** (9 / 9) |
 | 8 | SQL Atomic Closeout Suite (`field_atomic_closeout.sql`) | `0` | **PASS** |
 | 9 | SQL Vertical Slice & Red-Team Suite (`sovereign_vertical_slice.sql`, `ROLE authenticated`) | `0` | **PASS** |
 | 10 | PG17 Parallel Financial Concurrency Stress Test (`concurrency-stress.mjs`) | `0` | **PASS** (5x parallel races) |
@@ -85,7 +85,15 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 | 14 | Native Local Supabase 8-Migration Reset (`supabase db reset --local`, Docker 29.6.1) | `0` | **PASS** (all 8 migrations applied cleanly) |
 | 15 | Native Supabase 5-Role + Cross-Org Intruder E2E (`node tests/sovereign-e2e-auth.mjs`) | `0` | **PASS** (**8 / 8 phases**: Admin, PM, Tech, Billing, Customer, Org B Intruder + PM correction loop + Private Storage RLS) |
 | 16 | Isolated Backup & Restoration Rehearsal (`node scripts/rehearse-restore.mjs`) | `0` | **PASS** (298,877 bytes, SHA-256 `41DDF573...1AF71`, 100% row-count parity across all 8 verified tables/ledgers) |
-| 17 | Service-Agnostic PDF-First Client Acceptance Suite (`node tests/sovereign-e2e-auth.mjs` — Scenarios A–J on native local Supabase, 9 migrations) | `0` | **PASS (10 / 10 scenarios)**: General PDF-first zero-device project (A), Surveillance manual workflow + PM correction + Closeout PDF (B), Multi-service workflow snapshot (C), Revised PDF preserving locked accepted Rev 1 (D), Cross-org PDF & DB denial (E), Invalid/orphan PDF rejection (F), Custom contractual milestone ops gate (G), Misleading/unknown/cross-key duplicate billing blocked (H), 5-role + customer portal (I), Desktop/Mobile dual-theme zero overflow (J) |
+| 17 | Service-Agnostic PDF-First + Human-First Client Acceptance Suite (`node tests/sovereign-e2e-auth.mjs` — Scenarios A–J on native local Supabase, 9 migrations) | `0` | **PASS (10 / 10 scenarios)**: Human-First Home & 4-field PDF-first zero-device project (A), Surveillance manual workflow + PM correction + Closeout PDF (B), Multi-service workflow snapshot (C), Revised PDF preserving locked accepted Rev 1 (D), Cross-org PDF & DB denial (E), Invalid/orphan PDF rejection (F), Custom contractual milestone ops gate (G), Misleading/unknown/cross-key duplicate billing blocked (H), 5-role + role-scoped headers + customer portal (I), Desktop (`1440px`) + Mobile (`390px`, `320px`) dual-theme zero overflow & instant light-mode contrast verified (J) |
+
+### Human-First Enterprise Experience (Direct Client Usability Feedback)
+- **Root-Cause Remediation:** Resolved client overwhelm feedback (*"I'm a little overwhelmed by this one. We need to make things more easy to navigate for non techy people."*) without weakening any database, RLS, Storage, or financial invariant:
+  - **Action-First Business Hub (`/workspace/pipeline`):** Replaced the dense multi-form wall with a calm, role-scoped 5-tab workspace (**Home · Proposals · Jobs · Customers · Billing**). Home opens with a personal greeting, 4 plain-English action cards (with one dominant green **Upload Proposal PDF** primary action), and a live **Needs Your Attention** queue.
+  - **4-Field PDF-First Proposal Registration:** Upfront form asks only Customer, Upload PDF, Project Name + Location, and Proposal Amount + Status; service type, tax, custom payment schedules, line items, and reference # live cleanly inside progressive disclosure (`Customize service type, tax, payment schedule & reference # (optional)`).
+  - **Decluttered Field Jobs Header (`/workspace`):** Replaced 4 competing top-bar links (`Pipeline & Billing`, `GTS OS`, `Workflow Guide`, `Messages`) with a single role-scoped **`Business Hub`** link for managers and zero distracting links for technicians (never exposing synthetic `/os` demo data in authenticated technician navigation).
+  - **Visual Defect Caught & Fixed During QA:** Screenshot inspection revealed a 160ms CSS `background` transition causing dark-on-dark flash on `.hub-action-card` immediately after toggling Light mode. Removed background/color transition lag and added a computed-style Light-mode contrast regression assertion in `tests/sovereign-e2e-auth.mjs`.
+- **Unassisted Employee Usability Testing:** Authored [EMPLOYEE_USABILITY_TEST_SCRIPT.md](./EMPLOYEE_USABILITY_TEST_SCRIPT.md) covering 10 real-world unassisted tasks (5-second recognition, ≤3-click navigation, ≥95% unassisted completion target). **Status: Ready for live GTS employee sessions (not yet executed; no human usability scores fabricated).**
 
 ### Service-Agnostic Architectural Evolution (Direct Client Feedback)
 - **Root-Cause Remediation:** Removed hardcoded surveillance defaults (`Create Surveillance Quote`, `Camera Qty`, hardcoded 7% tax, `hardware` revenue classification, auto-approved estimates, hardcoded 50/50 schedules, and name-based milestone ops-gate checks) across both authenticated `/workspace/pipeline` and the local `/os` sandbox (`PipelineFlowView.tsx`, `OsShell.tsx`).
@@ -108,7 +116,7 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 
 ## 5. Consolidated Owner Release Authorization Request (§11)
 
-To advance from **IMPLEMENTATION APPROVED** through **INTEGRATION / OPERATIONALLY APPROVED** to **PRODUCTION AUTHORIZED**, confirm the following in one decision:
-1. **Pilot / Remote DB Reconciliation:** Authorize running `supabase migration repair` for the 4 baseline migrations and pushing the 3 additive migrations (`20261210152753`, `20261210153548`, `20261210180000`) to `soyispnlyjaudagosvcv` (after snapshot backup) — OR provisioning a Supabase Preview Branch for the 5-role native integration run first.
-2. **Branch Promotion:** Authorize merging `sovereign/vertical-slice` into `main` to deploy `/workspace/pipeline` and `.github/workflows/sovereign-ci.yml`.
-3. **Security & Email Governance:** Enable GitHub branch protection + secret scanning on `HiddenGems810/gts-field`, and configure Custom SMTP in Supabase (removing the 2-email/hr default SMTP limit).
+To promote this revised **Service-Agnostic + Human-First** release candidate to production (`PRODUCTION AUTHORIZED`), confirm the following in one decision (after live GTS employee usability sign-off using [EMPLOYEE_USABILITY_TEST_SCRIPT.md](./EMPLOYEE_USABILITY_TEST_SCRIPT.md)):
+1. **Remote DB Reconciliation & Backup (Condition 3):** Authenticate `supabase login` to the organization owning `soyispnlyjaudagosvcv`, capture a verified production backup, repair the 4 baseline migration entries, and apply the **4 additive migrations** (`20261210152753`, `20261210153548`, `20261210180000`, `20261210200000`) per [PRODUCTION_PROMOTION_PLAN.md](./PRODUCTION_PROMOTION_PLAN.md).
+2. **Protected PR #2 Merge:** Authorize merging `sovereign/vertical-slice` into protected `main` (GitHub branch protection, secret scanning, and push protection are already enabled).
+3. **Email Governance:** Configure Custom SMTP in Supabase before onboarding additional GTS staff (removing the 2-email/hr default SMTP limit).

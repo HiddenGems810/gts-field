@@ -106,15 +106,28 @@ async function main() {
 
   const browser = await chromium.launch();
   try {
-    // === SCENARIO A + F (UI PDF validation) + J (Desktop/Mobile & Dual Themes) ===
+    // === SCENARIO A + F (UI PDF validation) + J (Human-First Navigation, Desktop/Mobile & Dual Themes) ===
+    const shotDir = process.env.E2E_SCREENSHOT_DIR || "";
     const adminSession = await signInBrowser(browser, adminUser, { width: 1440, height: 900 });
     await adminSession.page.goto("/workspace/pipeline");
+
+    // Verify Human-First Action-First Home view loads cleanly within 1 step
+    await adminSession.page.getByRole("heading", { name: /Welcome back,/ }).waitFor();
+    if (shotDir) {
+      await adminSession.page.screenshot({ path: join(shotDir, "hub-home-1440-dark.png"), fullPage: true });
+    }
+
+    // Open Upload Proposal PDF directly from Home (1 click -> PDF-first form)
+    await adminSession.page.getByRole("button", { name: /Upload Proposal PDF/ }).first().click();
 
     // Verify PDF-first default tab is active
     const uploadTab = adminSession.page.getByRole("tab", { name: "Upload Existing Proposal (PDF)" });
     assert.equal(await uploadTab.getAttribute("aria-selected"), "true", "PDF upload must be the default entry mode");
 
-    // Create customer
+    // Create customer inline (already open automatically when organization has 0 customers!)
+    if (await adminSession.page.getByRole("button", { name: "+ New Customer" }).count()) {
+      await adminSession.page.getByRole("button", { name: "+ New Customer" }).click();
+    }
     await adminSession.page.getByPlaceholder("Acme Commercial Group").fill(`Client General ${suffix}`);
     await adminSession.page.getByPlaceholder("Jordan Taylor").fill("Jordan Hayes");
     await adminSession.page.getByPlaceholder("contact@company.com").fill(customerUser.email);
@@ -126,45 +139,65 @@ async function main() {
     await adminSession.page.getByLabel("Upload existing proposal PDF").setInputFiles(fakePdfPath);
     await adminSession.page.getByText(/Invalid PDF signature/).waitFor();
 
-    // Scenario A: Upload genuine PDF for General / Custom Services (zero cameras, lump-sum, custom billing)
+    // Scenario A: Upload genuine PDF for General / Custom Services (zero cameras, 4 essential fields + optional disclosure)
     await adminSession.page.getByLabel("Upload existing proposal PDF").setInputFiles(pdfV1Path);
-    await adminSession.page.getByText(/Verified PDF/).waitFor();
+    await adminSession.page.getByText(/PDF verified/).waitFor();
     const propGenCode = `PROP-GEN-${suffix.toUpperCase()}`;
     const woGenCode = `WO-GEN-${suffix.toUpperCase()}`;
-    await adminSession.page.getByPlaceholder("PROP-2026-1050").fill(propGenCode);
-    await adminSession.page.getByPlaceholder("HQ Network & Office Technology Upgrade").fill("Office Wi-Fi & Advisory Refresh");
+    await adminSession.page.getByPlaceholder("Office Wi-Fi & Network Upgrade").fill("Office Wi-Fi & Advisory Refresh");
     await adminSession.page.getByPlaceholder("Suite 400, Atlanta, GA").fill("Suite 400, Atlanta, GA");
     await adminSession.page.getByPlaceholder("4500.00").fill("3000.00");
-    await adminSession.page.getByRole("button", { name: /Upload PDF & Register Proposal/ }).click();
-    await adminSession.page.getByText(`Proposal ${propGenCode} registered in DRAFT status`).waitFor();
 
-    // Record customer acceptance -> locks Rev 1 PDF as accepted revision!
-    await adminSession.page.getByRole("button", { name: /Record Acceptance/ }).first().click();
-    await adminSession.page.getByPlaceholder("Authorized signer name").fill("Jordan Hayes");
-    await adminSession.page.getByRole("button", { name: /Confirm Customer Acceptance/ }).click();
-    await adminSession.page.getByText(/ACCEPTED REVISION \(LOCKED\)/).waitFor();
+    if (shotDir) {
+      await adminSession.page.screenshot({ path: join(shotDir, "hub-proposal-pdf-1440.png"), fullPage: true });
+    }
 
-    // Scenario D: Upload Revised PDF (Rev 2) -> original accepted Rev 1 MUST remain preserved & locked!
-    const reviseInput = adminSession.page.locator('input[type="file"]').nth(1);
+    // Open progressive disclosure only when specifying custom reference number
+    await adminSession.page.locator("details.pipeline-advanced summary").click();
+    await adminSession.page.getByPlaceholder("PROP-2026-1050").fill(propGenCode);
+    await adminSession.page.getByRole("button", { name: /Save proposal & upload PDF/ }).click();
+    await adminSession.page.getByText(new RegExp(`\\(${propGenCode}\\) saved as Draft`)).waitFor();
+
+    // Record customer acceptance -> locks Version 1 PDF as approved revision!
+    await adminSession.page.getByRole("button", { name: /Mark as Approved by Client/ }).first().click();
+    await adminSession.page.getByPlaceholder("Client contact name").fill("Jordan Hayes");
+    await adminSession.page.getByRole("button", { name: /Save client approval/ }).click();
+    await adminSession.page.getByText(/APPROVED VERSION \(LOCKED\)/).waitFor();
+
+    // Scenario D: Upload Revised PDF (Version 2) -> original accepted Version 1 MUST remain preserved & locked!
+    const reviseInput = adminSession.page.locator(".pipeline-row input[type='file']").first();
     await reviseInput.setInputFiles(pdfV2Path);
-    await adminSession.page.getByText(/Uploaded new PDF revision/).waitFor();
-    await adminSession.page.getByText(/ACCEPTED REVISION \(LOCKED\)/).waitFor();
-    assert.equal(await adminSession.page.getByText(/Rev 2:/).count(), 1, "Rev 2 must be recorded alongside preserved Rev 1");
+    await adminSession.page.getByText(/New PDF revision saved/).waitFor();
+    await adminSession.page.getByText(/APPROVED VERSION \(LOCKED\)/).waitFor();
+    assert.equal(await adminSession.page.getByText(/Version 2:/).count(), 1, "Version 2 must be recorded alongside preserved Version 1");
 
     // Convert accepted general proposal to project (no cameras!)
-    await adminSession.page.getByLabel(`Assign lead for ${propGenCode}`).selectOption(techUser.id);
-    await adminSession.page.getByRole("button", { name: /Convert to Project & Work Order/ }).click();
+    await adminSession.page.getByLabel(`Assign technician for ${propGenCode}`).selectOption(techUser.id);
+    await adminSession.page.getByRole("button", { name: /Start project/ }).click();
     await adminSession.page.getByText(`Project ${woGenCode}`).waitFor();
-    await adminSession.page.getByText(/General Deliverables \(Zero Devices Required\)/).waitFor();
-    console.log("PASS [Scenario A + D + F-UI]: General PDF-first proposal registered in draft, accepted, Rev 1 locked across Rev 2 upload, converted with ZERO devices required.");
+    await adminSession.page.getByText(/Standard Service Deliverables/).waitFor();
+    console.log("PASS [Scenario A + D + F-UI]: Human-First PDF-first proposal registered in draft, accepted, Version 1 locked across Version 2 upload, converted with ZERO devices required.");
 
-    // Scenario J: Check mobile (390px) & light/dark theme zero overflow on /workspace/pipeline
+    // Scenario J: Check desktop (1440px) & mobile (390px + 320px) & light/dark theme zero overflow on Business Hub
+    await adminSession.page.getByRole("button", { name: /^Home/ }).click();
+    await adminSession.page.getByRole("heading", { name: /Welcome back,/ }).waitFor();
     await adminSession.page.setViewportSize({ width: 390, height: 844 });
     const mobileDims = await adminSession.page.evaluate(() => ({ vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth }));
-    assert.ok(mobileDims.sw <= mobileDims.vw + 2, `Pipeline overflowed 390px mobile viewport: ${mobileDims.sw} > ${mobileDims.vw}`);
-    await adminSession.page.getByRole("button", { name: /Light mode|Dark mode/i }).click();
+    assert.ok(mobileDims.sw <= mobileDims.vw + 2, `Business Hub overflowed 390px mobile viewport: ${mobileDims.sw} > ${mobileDims.vw}`);
+    if (shotDir) {
+      await adminSession.page.screenshot({ path: join(shotDir, "hub-home-390-mobile.png"), fullPage: true });
+    }
+    await adminSession.page.setViewportSize({ width: 320, height: 700 });
+    const tinyDims = await adminSession.page.evaluate(() => ({ vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth }));
+    assert.ok(tinyDims.sw <= tinyDims.vw + 2, `Business Hub overflowed 320px mobile viewport: ${tinyDims.sw} > ${tinyDims.vw}`);
     await adminSession.page.setViewportSize({ width: 1440, height: 900 });
-    console.log("PASS [Scenario J]: /workspace/pipeline verified on desktop (1440px) & mobile (390px) across both themes with zero overflow.");
+    await adminSession.page.getByRole("button", { name: /Light mode|Dark mode/i }).click();
+    const lightCardBg = await adminSession.page.locator(".hub-action-card").nth(1).evaluate((el) => getComputedStyle(el).backgroundColor);
+    assert.equal(lightCardBg, "rgb(255, 255, 255)", `Light-mode quick-action card background must switch instantaneously to white, got ${lightCardBg}`);
+    if (shotDir) {
+      await adminSession.page.screenshot({ path: join(shotDir, "hub-home-1440-light.png"), fullPage: true });
+    }
+    console.log("PASS [Scenario J]: Human-First Business Hub verified on 1440px, 390px & 320px across both themes with zero overflow.");
 
     // === SCENARIO E + F (DB/Storage Isolation & Orphan Guard) ===
     const adminApiAuthed = await createAuthedApiClient(adminUser.email);
@@ -356,6 +389,9 @@ async function main() {
     await techSession.page.goto("/workspace/pipeline");
     await techSession.page.getByRole("heading", { name: "Commercial pipeline is restricted." }).waitFor();
     await techSession.page.goto("/workspace");
+    // Role-scoped navigation check: Technicians must NOT see Business Hub or synthetic GTS OS demo link in header
+    assert.equal(await techSession.page.getByRole("link", { name: /Business Hub/i }).count(), 0, "Technician header must not expose Business Hub");
+    assert.equal(await techSession.page.getByRole("link", { name: /^GTS OS/i }).count(), 0, "Technician header must not expose synthetic GTS OS demo link");
     await techSession.page.getByRole("button", { name: new RegExp(woSurvCode) }).click();
     await techSession.page.getByRole("button", { name: /Begin installation record/ }).click();
     await techSession.page.getByRole("heading", { name: "Confirm every installation detail." }).waitFor();
@@ -375,6 +411,7 @@ async function main() {
 
     // PM correction -> Tech resubmission -> PM approve & atomic closeout
     const pmSession = await signInBrowser(browser, pmUser);
+    assert.equal(await pmSession.page.getByRole("link", { name: /Business Hub/i }).count(), 1, "Manager header must expose Business Hub");
     await pmSession.page.getByRole("button", { name: /02\s*Review/i }).click();
     await pmSession.page.getByRole("button", { name: new RegExp(woSurvCode) }).click();
     await pmSession.page.getByPlaceholder("Required only when requesting a correction.").fill("Confirm recording retention.");
