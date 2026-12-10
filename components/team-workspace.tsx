@@ -492,9 +492,31 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
     const form = new FormData(formElement);
     const assignedRaw = String(form.get("assigned_to") || "").trim();
     try {
-      const { data, error } = await (browser.current ?? createSupabaseBrowserClient()).from("gts_field_work_orders").insert({ organization_id: organizationId, code: String(form.get("code")).trim().toUpperCase(), site_name: String(form.get("site_name")).trim(), site_location: String(form.get("site_location")).trim(), scope: String(form.get("scope")).trim(), assigned_to: assignedRaw || null, scheduled_for: String(form.get("scheduled_for") || "") || null, site_plan_required: form.get("site_plan_required") === "on" }).select(ORDER_FIELDS).single();
+      const created: WorkOrder = {
+        id: crypto.randomUUID(),
+        code: String(form.get("code")).trim().toUpperCase(),
+        site_name: String(form.get("site_name")).trim(),
+        site_location: String(form.get("site_location")).trim(),
+        scope: String(form.get("scope")).trim(),
+        assigned_to: assignedRaw || null,
+        scheduled_for: String(form.get("scheduled_for") || "") || null,
+        site_plan_required: form.get("site_plan_required") === "on",
+        status: "active",
+      };
+      if ([created.code, created.site_name, created.site_location, created.scope].some((value) => value.length < 2)) {
+        setOrderMessage("Enter at least two characters for the code, site name, address, and installation scope.");
+        return;
+      }
+
+      // The read policy can see the work order only after the insert commits.
+      const { error } = await (browser.current ?? createSupabaseBrowserClient())
+        .from("gts_field_work_orders")
+        .insert({ ...created, organization_id: organizationId });
+      if (error?.code === "23505") {
+        setOrderMessage("A work order with that code already exists. Use a different code or check the work order list.");
+        return;
+      }
       if (error) throw error;
-      const created = data as unknown as WorkOrder;
       setWorkOrders((current) => [created, ...current]);
       setOrderFilter(workOrderGroup(created.status, created.scheduled_for));
       setSelectedOrderId(created.id);
