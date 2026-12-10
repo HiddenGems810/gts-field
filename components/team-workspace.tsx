@@ -13,6 +13,7 @@ import { localDateKey, workOrderGroup } from "@/lib/workspace-state";
 import type { WorkOrderGroup, WorkOrderStatus } from "@/lib/workspace-state";
 import TeamMessages from "@/components/team-messages";
 import SitePlanPanel from "@/components/site-plan-panel";
+import TechnicianPortalTabs, { type TechPortalTab } from "@/components/omega/TechnicianPortalTabs";
 import type { SitePlan } from "@/lib/site-plan";
 
 type Role = "technician" | "project_manager" | "admin";
@@ -42,6 +43,7 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   const manager = role !== "technician";
   const steps = manager ? MANAGER_STEPS : TECH_STEPS;
   const [step, setStep] = useState(0);
+  const [techPortalTab, setTechPortalTab] = useState<TechPortalTab>("jobs");
   const [workspaceView, setWorkspaceView] = useState<"workflow" | "messages">("workflow");
   const [workOrders, setWorkOrders] = useState(initialOrders);
   const [sitePlans, setSitePlans] = useState<SitePlan[]>([]);
@@ -685,6 +687,41 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
         return <button type="button" key={label} className={`onboarding-step${step === index ? " is-current" : step > index ? " is-complete" : ""}`} onClick={() => (manager || index < step) && setStep(index)} aria-current={step === index ? "step" : undefined} disabled={!manager && index > step}><span className="onboarding-step-index">{!manager && step > index ? "✓" : `0${index + 1}`}</span><span><strong>{label}</strong><small>{index === 0 ? manager ? "Prepare the team" : "Confirm your assignment" : index === 1 ? manager ? "Review technician work" : "Complete install checks" : index === 2 ? manager ? "Track requested changes" : "Add photos and notes" : manager ? "Generate final closeout" : "Send for review"}</small></span><i aria-hidden="true">{step === index ? "Current" : manager ? managerBadge : step > index ? "Complete" : ""}</i></button>;
       })}</div><div className="team-rail-note"><span className="team-secure-icon" aria-hidden="true">✓</span><p><strong>Private team workspace</strong><span>Every change is tied to your account and recorded for review.</span></p></div><p className="team-rail-footer">{currentOrder ? `${currentOrder.code} · ${currentOrder.site_name}` : "Assignments are visible to your role"}</p></aside>
       <section className="onboarding-main">
+        {!manager && (
+          <nav className="tech-portal-tabs" aria-label="Technician portal sections">
+            {(
+              [
+                ["jobs", "My Jobs"],
+                ["schedule", "My Schedule"],
+                ["clock", "Clock In / Out"],
+                ["report", "Daily Report"],
+                ["timeoff", "Time Off"],
+              ] as Array<[TechPortalTab, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`hub-nav-btn${techPortalTab === id ? " is-active" : ""}`}
+                aria-current={techPortalTab === id ? "page" : undefined}
+                onClick={() => setTechPortalTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
+        {!manager && techPortalTab !== "jobs" ? (
+          <div className="onboarding-content">
+            <TechnicianPortalTabs
+              activeTab={techPortalTab}
+              organizationId={organizationId}
+              userId={userId}
+              displayName={displayName}
+              workOrders={workOrders.map((o) => ({ id: o.id, code: o.code, site_name: o.site_name }))}
+            />
+          </div>
+        ) : (
+        <>
         <div className="onboarding-topline"><span>{manager ? "PROJECT DELIVERY" : "FIELD INSTALLATION"}<i> / </i>{steps[step].toUpperCase()}</span><span className={`team-sync${online ? "" : " is-offline"}`}><i aria-hidden="true" />{syncState}</span></div>
         <div className="onboarding-mobile-progress"><span>STEP {String(step + 1).padStart(2, "0")} OF {String(steps.length).padStart(2, "0")}</span><div><i style={{ width: `${((step + 1) / steps.length) * 100}%` }} /></div></div>
         <div className="onboarding-content">
@@ -697,6 +734,8 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
           <div className="onboarding-actions"><button className="step-back" type="button" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={step === 0}>← <span>Back</span></button><span className="onboarding-action-note">{online ? "Changes sync securely as you work" : "Your draft stays on this device until connection returns"}</span>{manager ? <button className="step-next" type="button" onClick={() => { if (step === 3) { setSelectedTab("work"); setStep(0); return; } setStep((current) => Math.min(3, current + 1)); }} disabled={(step === 0 && workOrders.length === 0) || (step === 1 && !selectedOrderId)}>{step === 0 ? "Continue to review" : step === 1 ? "View corrections" : step === 2 ? "Continue to closeout" : "Back to assignments"}<span aria-hidden="true">→</span></button> : <button className="step-next" type="button" onClick={() => { if (step === 0) { void startRecord(); return; } setStep((current) => Math.min(3, current + 1)); }} disabled={step === 3 || (step === 0 && (!currentOrder || workOrderGroup(currentOrder.status, currentOrder.scheduled_for) !== "active" || !draftReady || !online || busy || selectedRow?.phase === "closed"))}>{step === 0 ? currentOrder?.status === "complete" ? "Job completed" : currentOrder?.status === "cancelled" ? "Job cancelled" : selectedRow?.phase === "closed" ? "Record closed" : currentOrder && workOrderGroup(currentOrder.status, currentOrder.scheduled_for) === "upcoming" ? `Available ${scheduleLabel(currentOrder.scheduled_for)}` : busy ? "Starting secure record…" : selectedRow ? "Open field record" : "Begin installation record" : step === 1 ? "Continue to evidence" : "Review submission"}<span aria-hidden="true">→</span></button>}</div>
           <div className="team-page-footer"><span>GTS FIELD <i>·</i> SECURE OPERATIONS <i>·</i> <a href="/demo/walkthrough" style={{ color: "inherit", textDecoration: "underline" }}>Workflow Guide</a></span><span>{email}</span></div>
         </div>
+        </>
+        )}
       </section>
       </>}
     </div>
