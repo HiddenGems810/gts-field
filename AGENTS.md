@@ -23,6 +23,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Do not claim production readiness, security enforcement, or migration compatibility without executed verification evidence.
 - Never merge to `main`, alter remote production Supabase (`soyispnlyjaudagosvcv`), modify production auth settings, or activate live accounting/payroll integrations without explicit owner authorization.
 
+## UI/UX Pro Max Design Intelligence
+
+- The `ui-ux-pro-max` skill is installed locally at `.agent/skills/ui-ux-pro-max` (`nextlevelbuilder/ui-ux-pro-max-skill` @ `95b29e8302d4`, MIT).
+- Consult `design-system/MASTER.md` (and applicable `design-system/pages/*.md` overrides) and run targeted `.agent/skills/ui-ux-pro-max/scripts/search.py` queries before material frontend design, component architecture, responsive corrections, or accessibility audits. Do not invoke it for unrelated backend or infrastructure work.
+- Follow the GTS Design Authority Hierarchy in `design-system/MASTER.md`: Client requirements → Operational simplicity → WCAG 2.2 AA accessibility → Approved GTS branding → Existing architecture → Skill recommendations. Never adopt conflicting palettes, fonts, or unapproved UI libraries blindly.
+
 <!-- BEGIN:nextjs-agent-upgrade -->
 
 ## Next.js upgrade reminders

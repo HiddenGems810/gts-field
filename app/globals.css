@@ -2601,6 +2601,27 @@ a {color: inherit; }
    CANONICAL PRIORITY-PLUS AUTHENTICATED HEADER (Project Omega Responsive Fix)
    3 predictable regions: LEFT (Brand) | CENTER (Priority-Plus Nav) | RIGHT (Controls)
    ============================================================================ */
+html {
+  scroll-padding-top: 84px;
+}
+.gts-skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--light-green, #67c45a);
+  color: #051006;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.gts-skip-link:focus {
+  top: 12px;
+  outline: 2px solid var(--light-ink, #ffffff);
+  outline-offset: 2px;
+}
 .gts-hdr {
   position: sticky;
   top: 0;
@@ -3221,7 +3242,8 @@ a {color: inherit; }
 }
 .sched-matrix-wrap {
   width: 100%;
-  overflow-x: auto;
+  max-height: 70vh;
+  overflow: auto;
   border: 1px solid var(--light-line, #222922);
   border-radius: 10px;
   background: var(--light-panel, #090d09);
@@ -3229,8 +3251,16 @@ a {color: inherit; }
 .sched-matrix {
   width: 100%;
   min-width: 860px;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
+}
+.sched-matrix.is-weekly {
+  table-layout: auto;
+}
+.sched-matrix.is-weekly th:not(.sched-col-person),
+.sched-matrix.is-weekly td {
+  min-width: 142px;
 }
 .sched-matrix th,
 .sched-matrix td {
@@ -3241,6 +3271,9 @@ a {color: inherit; }
   text-align: left;
 }
 .sched-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   background: var(--light-raised, #0f1510);
   font-size: 11px;
   font-weight: 600;
@@ -3251,7 +3284,16 @@ a {color: inherit; }
   background: rgba(87, 168, 78, 0.06);
 }
 .sched-col-person {
+  position: sticky;
+  left: 0;
+  z-index: 3;
   width: 196px;
+  min-width: 196px;
+  background: var(--light-panel, #090d09);
+}
+.sched-matrix thead th.sched-col-person {
+  z-index: 4;
+  background: var(--light-raised, #0f1510);
 }
 .sched-day-head {
   display: grid;
