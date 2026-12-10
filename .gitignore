@@ -8,3 +8,4 @@ out
 .env*
 !.env.example
 GTS_OS_Client_Requirements.md
+Client Files Sent/

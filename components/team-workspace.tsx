@@ -2,6 +2,7 @@
 
 import { sendTeamInvitation } from "@/app/workspace/send-invitation";
 import InviteLink from "@/components/invite-link";
+import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "./arrow-icon";
 
@@ -679,7 +680,22 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   const closeoutReadyCount = records.filter((row) => row.phase === "approved" || row.phase === "closed").length;
 
   return <main className="team-shell">
-    <header className="team-header"><a className="team-brand" href={manager ? "/workspace/pipeline" : "/workspace"}><img src="/brand/gts-field-wordmark.png" alt="GTS Field" width="493" height="105" /></a><div className="team-header-center"><span>GEORGIA TECHNOLOGY SYSTEMS</span><strong>FIELD JOBS</strong></div><div className="team-user"><ThemeToggle />{manager && <a className="team-os-link" href="/workspace/pipeline">Business Hub <ArrowIcon /></a>}<button className="team-messages-toggle" type="button" aria-pressed={workspaceView === "messages"} onClick={() => setWorkspaceView((current) => current === "messages" ? "workflow" : "messages")}>{workspaceView === "messages" ? "Back to work" : "Messages"}<ArrowIcon back={workspaceView === "messages"} /></button><span className="team-avatar" aria-hidden="true">{initials(displayName)}</span><span className="team-user-copy"><strong>{displayName}</strong><small>{role.replaceAll("_", " ")}</small></span><button className="team-signout" type="button" onClick={signOut}>Sign out</button></div></header>
+    <AuthenticatedHeader
+      brandHref={manager ? "/workspace/pipeline" : "/workspace"}
+      brandLabel="GTS Field"
+      subtitle="FIELD JOBS"
+      workspaceSwitch={manager ? { label: "Business Hub", href: "/workspace/pipeline" } : undefined}
+      secondaryAction={{
+        id: "messages",
+        label: workspaceView === "messages" ? "Back to work" : "Messages",
+        active: workspaceView === "messages",
+        onClick: () => setWorkspaceView((current) => (current === "messages" ? "workflow" : "messages")),
+      }}
+      displayName={displayName}
+      email={email}
+      role={role}
+      onSignOut={signOut}
+    />
     <div className={`team-layout${workspaceView === "messages" ? " is-messages" : ""}`}>
       {workspaceView === "messages" ? <TeamMessages userId={userId} organizationId={organizationId} team={team} onClose={() => setWorkspaceView("workflow")} /> : <>
       <aside className="onboarding-rail"><span className="team-kicker">YOUR WORKFLOW</span><div className="onboarding-progress" role="group" aria-label={`Workflow steps. ${steps[step]}, step ${step + 1} of ${steps.length}.`}>{steps.map((label, index) => {

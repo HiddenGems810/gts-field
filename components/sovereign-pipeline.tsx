@@ -1,8 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import ThemeToggle from "@/components/theme-toggle";
-import ArrowIcon from "@/components/arrow-icon";
+import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
+import type { NavDestination } from "@/lib/navigation";
 import ScheduleManpowerPanel from "@/components/omega/ScheduleManpowerPanel";
 import ServiceCallsPanel, { type ServiceCallRow } from "@/components/omega/ServiceCallsPanel";
 import SalesOpsPanel, {
@@ -385,16 +385,16 @@ export default function SovereignPipeline({
     return (Array.isArray(proj.milestones) ? proj.milestones : []).some((ms) => !billedIds.has(ms.id) && (!ms.requires_ops_approval || opsApproved));
   });
 
-  const navItems: Array<{ id: HubSection; label: string; count?: number }> = [
-    { id: "home", label: "Home" },
-    ...(canManageProjects ? [{ id: "schedule" as const, label: "Schedule", count: initialLeaveRequests.filter((l) => l.status === "pending").length || undefined }] : []),
-    ...(canManageProjects ? [{ id: "proposals" as const, label: "Proposals", count: proposals.length }] : []),
-    { id: "jobs", label: "Jobs", count: projects.length },
-    ...(canManageProjects ? [{ id: "ops" as const, label: "Sales & Ops", count: initialOpportunities.length || undefined }] : []),
-    ...(canManageProjects ? [{ id: "service" as const, label: "Service", count: initialServiceCalls.filter((s) => s.status !== "billed_closed" && s.status !== "resolved").length || undefined }] : []),
-    ...(canManageProjects ? [{ id: "customers" as const, label: "Customers", count: customers.length }] : []),
-    ...(canManageBilling ? [{ id: "billing" as const, label: "Billing", count: projectsReadyToBill.length || undefined }] : []),
-    ...(canManageBilling ? [{ id: "finance" as const, label: "Finance" }] : []),
+  const navItems: NavDestination[] = [
+    { id: "home", label: "Home", priority: 1 },
+    ...(canManageProjects ? [{ id: "schedule", label: "Schedule", priority: 2, count: initialLeaveRequests.filter((l) => l.status === "pending").length || undefined }] : []),
+    ...(canManageProjects ? [{ id: "proposals", label: "Proposals", priority: 3, count: proposals.length }] : []),
+    { id: "jobs", label: "Jobs", priority: 4, count: projects.length },
+    ...(canManageProjects ? [{ id: "customers", label: "Customers", priority: 5, count: customers.length }] : []),
+    ...(canManageProjects ? [{ id: "service", label: "Service", priority: 6, count: initialServiceCalls.filter((s) => s.status !== "billed_closed" && s.status !== "resolved").length || undefined }] : []),
+    ...(canManageBilling ? [{ id: "billing", label: "Billing", priority: 7, count: projectsReadyToBill.length || undefined }] : []),
+    ...(canManageProjects ? [{ id: "ops", label: "Sales & Ops", priority: 8, count: initialOpportunities.length || undefined }] : []),
+    ...(canManageBilling ? [{ id: "finance", label: "Finance", priority: 9 }] : []),
   ];
 
   const cleanSearch = searchQuery.trim().toLowerCase();
@@ -825,41 +825,19 @@ export default function SovereignPipeline({
 
   return (
     <main className="team-shell">
-      <header className="team-header">
-        <a
-          className="team-brand"
-          href="/workspace/pipeline"
-          onClick={(e) => {
-            e.preventDefault();
-            navigateSection("home");
-          }}
-        >
-          <img src="/brand/gts-field-wordmark.png" alt="GTS" width="493" height="105" />
-        </a>
-        <nav className="hub-nav" aria-label="Business Hub navigation">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`hub-nav-btn${section === item.id ? " is-active" : ""}`}
-              aria-current={section === item.id ? "page" : undefined}
-              onClick={() => navigateSection(item.id)}
-            >
-              <span>{item.label}</span>
-              {typeof item.count === "number" && item.count > 0 && <em>{item.count}</em>}
-            </button>
-          ))}
-        </nav>
-        <div className="team-user">
-          <ThemeToggle />
-          <a className="team-os-link" href="/workspace">Field Jobs <ArrowIcon /></a>
-          <span className="team-user-copy">
-            <strong>{displayName}</strong>
-            <small>{role.replaceAll("_", " ")}</small>
-          </span>
-          <button className="team-signout" type="button" onClick={() => void handleSignOut()}>Sign out</button>
-        </div>
-      </header>
+      <AuthenticatedHeader
+        brandHref="/workspace/pipeline"
+        brandLabel="GTS"
+        onBrandClick={() => navigateSection("home")}
+        destinations={navItems}
+        activeId={section}
+        onSelectDestination={(id) => navigateSection(id as HubSection)}
+        workspaceSwitch={{ label: "Field Jobs", href: "/workspace" }}
+        displayName={displayName}
+        email={email}
+        role={role}
+        onSignOut={handleSignOut}
+      />
 
       <section className="hub-shell">
         {errorMessage && <div className="team-error" role="alert"><span>{errorMessage}</span></div>}
