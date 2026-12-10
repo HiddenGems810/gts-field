@@ -296,8 +296,15 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
         if (item.blob && !objectPath) {
           const extension = item.blob.type === "image/png" ? "png" : item.blob.type === "image/webp" ? "webp" : "jpg";
           objectPath = `${organizationId}/${recordId}/${item.id}.${extension}`;
-          const { error: uploadError } = await client.storage.from("gts-field-evidence").upload(objectPath, item.blob, { contentType: item.blob.type, cacheControl: "3600", upsert: true });
-          if (uploadError) throw uploadError;
+          // New files are unreadable until their evidence row exists. Create-only
+          // uploads require no read access and reuse this draft's path on retry.
+          const { error: uploadError } = await client.storage
+            .from("gts-field-evidence")
+            .upload(objectPath, item.blob, { contentType: item.blob.type, cacheControl: "3600", upsert: false });
+          const uploadStatus = uploadError && "statusCode" in uploadError ? String(uploadError.statusCode) : "";
+          const uploadCode = uploadError && "code" in uploadError ? String(uploadError.code) : "";
+          const alreadyUploaded = uploadStatus === "409" || uploadCode === "Duplicate";
+          if (uploadError && !alreadyUploaded) throw uploadError;
         }
         if (!objectPath) continue;
         const { data: known } = await client.from("gts_field_evidence").select("id").eq("object_path", objectPath).maybeSingle();
