@@ -237,9 +237,13 @@ export default function FinanceView({
                         </strong>
                       </div>
                       <div>
-                        <span>DIRECT COST / MARGIN EST</span>
+                        <span>RECORDED COST / PROVISIONAL MARGIN</span>
                         <strong>
-                          {formatUsdFromCents(costing.verifiedDirectCostCents)} ({costing.estimatedContractMarginPercent}% est)
+                          {costing.recordedDirectCostCents === null
+                            ? "Awaiting approved costs"
+                            : formatUsdFromCents(costing.recordedDirectCostCents)}
+                          {costing.estimatedContractMarginPercent !== null &&
+                            ` (${costing.estimatedContractMarginPercent}% of contract)`}
                         </strong>
                       </div>
                     </div>

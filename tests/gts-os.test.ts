@@ -268,6 +268,37 @@ test("integer-cents financial calculations handle taxable, tax-exempt, and chang
   assert.equal(costing.approvedCoCents, 50000);
 });
 
+test("billed projects with missing costs do not report profit or margin", () => {
+  const seed = createSeedOsWorkspace();
+  const project = seed.projects.find((item) => item.id === "prj-1039")!;
+  const workspace = { ...seed, timeEntries: [], expenses: [] };
+  const costing = computeProjectJobCosting(workspace, project);
+
+  assert.ok(costing.billedSubtotalCents > 0);
+  assert.equal(costing.estimatedContractMarginPercent, null);
+  assert.equal(costing.recordedDirectCostCents, null);
+  assert.equal(costing.provisionalBilledSurplusCents, null);
+  assert.equal(costing.provisionalBilledMarginPercent, null);
+
+  const field = createSeedWorkspace();
+  const intelligence = computeIntelligenceSnapshot(workspace, field.workOrders, field.records);
+  assert.equal(intelligence.provisionalBilledSurplus.amountCents, undefined);
+});
+
+test("billed surplus uses recorded costs and remains provisional", () => {
+  const workspace = createSeedOsWorkspace();
+  const project = workspace.projects.find((item) => item.id === "prj-1039")!;
+  const costing = computeProjectJobCosting(workspace, project);
+
+  assert.ok(costing.recordedDirectCostCents !== null && costing.recordedDirectCostCents > 0);
+  assert.equal(costing.provisionalBilledSurplusCents, costing.billedSubtotalCents - costing.recordedDirectCostCents);
+
+  const field = createSeedWorkspace();
+  const intelligence = computeIntelligenceSnapshot(workspace, field.workOrders, field.records);
+  assert.equal(intelligence.provisionalBilledSurplus.amountCents, costing.provisionalBilledSurplusCents);
+  assert.equal(intelligence.provisionalBilledSurplus.truthTag, "estimated");
+});
+
 test("RBAC rejects unauthorized operations across Finance and Operations roles", () => {
   const os0 = createSeedOsWorkspace();
   assert.throws(

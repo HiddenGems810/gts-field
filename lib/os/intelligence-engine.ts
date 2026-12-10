@@ -32,7 +32,7 @@ export type BottleneckAlert = {
 export type IntelligenceSnapshot = {
   revenueAwaitingInvoicing: TraceableMetric;
   outstandingArBalances: TraceableMetric;
-  realizedBilledProfit: TraceableMetric;
+  provisionalBilledSurplus: TraceableMetric;
   estimatedContractPipeline: TraceableMetric;
   laborUtilizationPercent: number;
   pendingTimesheetCount: number;
@@ -46,9 +46,9 @@ export type IntelligenceSnapshot = {
     collectedCents: number;
     arBalanceCents: number;
     unbilledReadyCents: number;
-    verifiedDirectCostCents: number;
-    realizedMarginPercent: number | null;
-    estimatedContractMarginPercent: number;
+    recordedDirectCostCents: number | null;
+    provisionalBilledMarginPercent: number | null;
+    estimatedContractMarginPercent: number | null;
     fieldPhase: string;
   }>;
 };
@@ -69,9 +69,9 @@ export function computeIntelligenceSnapshot(
   const awaitingCodes: string[] = [];
   let arCents = 0;
   const arCodes: string[] = [];
-  let realizedProfitCents = 0;
-  let realizedBilledSubtotalCents = 0;
-  const realizedCodes: string[] = [];
+  let provisionalBilledSurplusCents = 0;
+  const billedCodes: string[] = [];
+  const billedCodesWithoutCosts: string[] = [];
   let pipelineForecastCents = 0;
   const pipelineCodes: string[] = [];
 
@@ -110,9 +110,12 @@ export function computeIntelligenceSnapshot(
     }
 
     if (costing.billedSubtotalCents > 0 && opsApproved) {
-      realizedBilledSubtotalCents += costing.billedSubtotalCents;
-      realizedProfitCents += costing.realizedGrossProfitCents;
-      realizedCodes.push(project.code);
+      billedCodes.push(project.code);
+      if (costing.provisionalBilledSurplusCents === null) {
+        billedCodesWithoutCosts.push(project.code);
+      } else {
+        provisionalBilledSurplusCents += costing.provisionalBilledSurplusCents;
+      }
     }
 
     if (!opsApproved) {
@@ -166,8 +169,8 @@ export function computeIntelligenceSnapshot(
       collectedCents: costing.collectedCents,
       arBalanceCents: costing.arBalanceCents,
       unbilledReadyCents,
-      verifiedDirectCostCents: costing.verifiedDirectCostCents,
-      realizedMarginPercent: costing.realizedMarginPercent,
+      recordedDirectCostCents: costing.recordedDirectCostCents,
+      provisionalBilledMarginPercent: costing.provisionalBilledMarginPercent,
       estimatedContractMarginPercent: costing.estimatedContractMarginPercent,
       fieldPhase: rec?.phase ?? "work",
     });
@@ -259,13 +262,17 @@ export function computeIntelligenceSnapshot(
       explanation: "Sum of issued & partial invoices minus verified recorded payments.",
       contributingProjectCodes: arCodes,
     },
-    realizedBilledProfit: {
-      id: "metric-realized-profit",
-      label: "Completed-Project Gross Profit",
-      amountCents: realizedProfitCents,
-      truthTag: "verified",
-      explanation: `Approved jobs billed ($${Math.round(realizedBilledSubtotalCents / 100).toLocaleString("en-US")}) minus verified costs; excludes $${Math.round(awaitingInvoicingCents / 100).toLocaleString("en-US")} approved awaiting billing.`,
-      contributingProjectCodes: realizedCodes,
+    provisionalBilledSurplus: {
+      id: "metric-billed-surplus",
+      label: "Billed Less Recorded Costs",
+      amountCents: billedCodes.length > 0 && billedCodesWithoutCosts.length === 0
+        ? provisionalBilledSurplusCents
+        : undefined,
+      truthTag: "estimated",
+      explanation: billedCodesWithoutCosts.length > 0
+        ? `Awaiting approved cost records for ${billedCodesWithoutCosts.join(", ")}.`
+        : "Billed subtotal for operationally approved projects, less approved labor and expenses recorded so far.",
+      contributingProjectCodes: billedCodes,
     },
     estimatedContractPipeline: {
       id: "metric-forecast-pipeline",

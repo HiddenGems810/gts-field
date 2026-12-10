@@ -152,17 +152,20 @@ export function computeProjectJobCosting(
   const pendingLaborCostCents = pendingTime.reduce((sum, t) => sum + t.laborCostCents, 0);
   const materialExpenseCents = projectExpenses.reduce((sum, e) => sum + e.amountCents, 0);
 
-  const verifiedDirectCostCents = approvedLaborCostCents + materialExpenseCents;
-  const realizedGrossProfitCents = billedSubtotalCents - verifiedDirectCostCents;
-  const realizedMarginPercent =
-    billedSubtotalCents > 0
-      ? Math.round((realizedGrossProfitCents / billedSubtotalCents) * 100)
+  const approvedCostCents = approvedLaborCostCents + materialExpenseCents;
+  const recordedDirectCostCents = approvedCostCents > 0 ? approvedCostCents : null;
+  const provisionalBilledSurplusCents =
+    recordedDirectCostCents !== null && billedSubtotalCents > 0
+      ? billedSubtotalCents - recordedDirectCostCents
       : null;
-
+  const provisionalBilledMarginPercent =
+    provisionalBilledSurplusCents === null
+      ? null
+      : Math.round((provisionalBilledSurplusCents / billedSubtotalCents) * 100);
   const estimatedContractMarginPercent =
-    contract.subtotalCents > 0
-      ? Math.round(((contract.subtotalCents - verifiedDirectCostCents) / contract.subtotalCents) * 100)
-      : 0;
+    recordedDirectCostCents !== null && contract.subtotalCents > 0
+      ? Math.round(((contract.subtotalCents - recordedDirectCostCents) / contract.subtotalCents) * 100)
+      : null;
 
   return {
     contractBaseCents: contract.baseCents,
@@ -178,9 +181,9 @@ export function computeProjectJobCosting(
     approvedLaborCostCents,
     pendingLaborCostCents,
     materialExpenseCents,
-    verifiedDirectCostCents,
-    realizedGrossProfitCents,
-    realizedMarginPercent,
+    recordedDirectCostCents,
+    provisionalBilledSurplusCents,
+    provisionalBilledMarginPercent,
     estimatedContractMarginPercent,
   };
 }
