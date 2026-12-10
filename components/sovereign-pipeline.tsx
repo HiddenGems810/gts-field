@@ -3,6 +3,26 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
+import ScheduleManpowerPanel from "@/components/omega/ScheduleManpowerPanel";
+import ServiceCallsPanel, { type ServiceCallRow } from "@/components/omega/ServiceCallsPanel";
+import SalesOpsPanel, {
+  type ChangeOrderRow,
+  type CommunicationRow,
+  type MaterialRequestRow,
+  type OpportunityRow,
+  type ProjectMilestoneRow,
+  type PurchaseOrderRow,
+} from "@/components/omega/SalesOpsPanel";
+import FinanceReportsPanel, {
+  type ExpenseRow,
+  type InventoryItemRow,
+  type ServiceAgreementRow,
+} from "@/components/omega/FinanceReportsPanel";
+import type {
+  AvailabilityBlockRecord,
+  LeaveRequestRecord,
+  ScheduleShiftRecord,
+} from "@/lib/omega-scheduling";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
   ACCEPTANCE_SOURCES,
@@ -119,8 +139,8 @@ type FieldRecordSummary = {
   closed_at: string | null;
 };
 
-type TeamMember = { user_id: string; role: string; display_name: string };
-type HubSection = "home" | "proposals" | "jobs" | "customers" | "billing";
+type TeamMember = { user_id: string; employee_id?: string | null; role: string; display_name: string };
+type HubSection = "home" | "schedule" | "proposals" | "jobs" | "ops" | "service" | "customers" | "billing" | "finance";
 
 type LineItemDraft = {
   id: string;
@@ -190,6 +210,19 @@ export default function SovereignPipeline({
   initialDocuments,
   initialProjects,
   initialInvoices,
+  initialShifts = [],
+  initialLeaveRequests = [],
+  initialAvailability = [],
+  initialServiceCalls = [],
+  initialOpportunities = [],
+  initialMilestones = [],
+  initialPurchaseOrders = [],
+  initialMaterialRequests = [],
+  initialChangeOrders = [],
+  initialCommunications = [],
+  initialExpenses = [],
+  initialAgreements = [],
+  initialInventory = [],
   fieldRecords,
   team,
 }: {
@@ -206,15 +239,28 @@ export default function SovereignPipeline({
   initialDocuments: ProposalDocRow[];
   initialProjects: ProjectRow[];
   initialInvoices: InvoiceRow[];
+  initialShifts?: ScheduleShiftRecord[];
+  initialLeaveRequests?: LeaveRequestRecord[];
+  initialAvailability?: AvailabilityBlockRecord[];
+  initialServiceCalls?: ServiceCallRow[];
+  initialOpportunities?: OpportunityRow[];
+  initialMilestones?: ProjectMilestoneRow[];
+  initialPurchaseOrders?: PurchaseOrderRow[];
+  initialMaterialRequests?: MaterialRequestRow[];
+  initialChangeOrders?: ChangeOrderRow[];
+  initialCommunications?: CommunicationRow[];
+  initialExpenses?: ExpenseRow[];
+  initialAgreements?: ServiceAgreementRow[];
+  initialInventory?: InventoryItemRow[];
   fieldRecords: FieldRecordSummary[];
   team: TeamMember[];
 }) {
   const [section, setSection] = useState<HubSection>(() => {
-    if (initialSection === "proposals" && !canManageProjects) return "home";
-    if (initialSection === "customers" && !canManageProjects) return "home";
-    if (initialSection === "billing" && !canManageBilling) return "home";
+    if ((initialSection === "proposals" || initialSection === "customers" || initialSection === "schedule" || initialSection === "service" || initialSection === "ops") && !canManageProjects) return "home";
+    if ((initialSection === "billing" || initialSection === "finance") && !canManageBilling) return "home";
     return initialSection;
   });
+  const [searchQuery, setSearchQuery] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [customers, setCustomers] = useState(initialCustomers);
   const [proposals, setProposals] = useState(initialProposals);
@@ -266,8 +312,8 @@ export default function SovereignPipeline({
 
   const navigateSection = useCallback(
     (next: HubSection) => {
-      if ((next === "proposals" || next === "customers") && !canManageProjects) return;
-      if (next === "billing" && !canManageBilling) return;
+      if ((next === "proposals" || next === "customers" || next === "schedule" || next === "service" || next === "ops") && !canManageProjects) return;
+      if ((next === "billing" || next === "finance") && !canManageBilling) return;
       setSection(next);
       setErrorMessage("");
       if (typeof window !== "undefined") {
@@ -283,11 +329,11 @@ export default function SovereignPipeline({
   useEffect(() => {
     const onPopState = () => {
       const param = new URLSearchParams(window.location.search).get("section");
-      const valid: HubSection[] = ["home", "proposals", "jobs", "customers", "billing"];
+      const valid: HubSection[] = ["home", "schedule", "proposals", "jobs", "ops", "service", "customers", "billing", "finance"];
       const candidate = (valid.includes(param as HubSection) ? param : "home") as HubSection;
-      if ((candidate === "proposals" || candidate === "customers") && !canManageProjects) {
+      if ((candidate === "proposals" || candidate === "customers" || candidate === "schedule" || candidate === "service" || candidate === "ops") && !canManageProjects) {
         setSection("home");
-      } else if (candidate === "billing" && !canManageBilling) {
+      } else if ((candidate === "billing" || candidate === "finance") && !canManageBilling) {
         setSection("home");
       } else {
         setSection(candidate);
@@ -341,11 +387,33 @@ export default function SovereignPipeline({
 
   const navItems: Array<{ id: HubSection; label: string; count?: number }> = [
     { id: "home", label: "Home" },
+    ...(canManageProjects ? [{ id: "schedule" as const, label: "Schedule", count: initialLeaveRequests.filter((l) => l.status === "pending").length || undefined }] : []),
     ...(canManageProjects ? [{ id: "proposals" as const, label: "Proposals", count: proposals.length }] : []),
     { id: "jobs", label: "Jobs", count: projects.length },
+    ...(canManageProjects ? [{ id: "ops" as const, label: "Sales & Ops", count: initialOpportunities.length || undefined }] : []),
+    ...(canManageProjects ? [{ id: "service" as const, label: "Service", count: initialServiceCalls.filter((s) => s.status !== "billed_closed" && s.status !== "resolved").length || undefined }] : []),
     ...(canManageProjects ? [{ id: "customers" as const, label: "Customers", count: customers.length }] : []),
     ...(canManageBilling ? [{ id: "billing" as const, label: "Billing", count: projectsReadyToBill.length || undefined }] : []),
+    ...(canManageBilling ? [{ id: "finance" as const, label: "Finance" }] : []),
   ];
+
+  const cleanSearch = searchQuery.trim().toLowerCase();
+  const searchMatches = cleanSearch.length >= 2
+    ? [
+        ...customers
+          .filter((c) => c.name.toLowerCase().includes(cleanSearch) || c.contact_name.toLowerCase().includes(cleanSearch))
+          .map((c) => ({ key: `c-${c.id}`, label: c.name, meta: `Customer · ${c.contact_name}`, section: "customers" as HubSection })),
+        ...proposals
+          .filter((p) => (p.title || "").toLowerCase().includes(cleanSearch) || p.estimate_number.toLowerCase().includes(cleanSearch))
+          .map((p) => ({ key: `p-${p.id}`, label: `${p.estimate_number} · ${p.title || p.site_name}`, meta: `Proposal · ${friendlyProposalStatus(p.status)}`, section: "proposals" as HubSection })),
+        ...projects
+          .filter((p) => p.project_code.toLowerCase().includes(cleanSearch) || (p.proposal_title || "").toLowerCase().includes(cleanSearch))
+          .map((p) => ({ key: `pr-${p.id}`, label: `${p.project_code} · ${p.proposal_title || p.project_code}`, meta: "Project / Job", section: "jobs" as HubSection })),
+        ...initialServiceCalls
+          .filter((s) => s.ticket_number.toLowerCase().includes(cleanSearch) || (s.title || "").toLowerCase().includes(cleanSearch))
+          .map((s) => ({ key: `sv-${s.id}`, label: `${s.ticket_number} · ${s.title}`, meta: `Service Call · ${s.status}`, section: "service" as HubSection })),
+      ].slice(0, 8)
+    : [];
 
   function toggleCategory(code: string) {
     setSelectedCategories((prev) => {
@@ -807,13 +875,56 @@ export default function SovereignPipeline({
                 <h1>Welcome back, {displayName.split(" ")[0]}.</h1>
                 <p>Pick an action below or handle the items waiting for your attention today.</p>
               </div>
+              <label className="onboarding-field" style={{ minWidth: 260 }}>
+                <span>QUICK SEARCH</span>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Customer, proposal #, job # or ticket…"
+                />
+              </label>
             </header>
+
+            {searchMatches.length > 0 && (
+              <div className="hub-attention-list" role="region" aria-label="Search results">
+                {searchMatches.map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    className="hub-attention-row"
+                    onClick={() => {
+                      setSearchQuery("");
+                      navigateSection(m.section);
+                    }}
+                  >
+                    <div>
+                      <strong>{m.label}</strong>
+                      <small>{m.meta}</small>
+                    </div>
+                    <span>Open →</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="hub-quick-actions" role="region" aria-label="Common actions">
               {canManageProjects && (
                 <button type="button" className="hub-action-card is-primary" onClick={openQuickUploadProposal}>
                   <strong>Upload Proposal PDF</strong>
                   <span>Attach an existing client proposal in under a minute.</span>
+                </button>
+              )}
+              {canManageProjects && (
+                <button type="button" className="hub-action-card" onClick={() => navigateSection("schedule")}>
+                  <strong>Master Schedule</strong>
+                  <span>Plan crews, check manpower capacity, and approve time off.</span>
+                </button>
+              )}
+              {canManageProjects && (
+                <button type="button" className="hub-action-card" onClick={() => navigateSection("service")}>
+                  <strong>Service Calls</strong>
+                  <span>Log and dispatch independent customer service tickets.</span>
                 </button>
               )}
               {canManageProjects && (
@@ -898,6 +1009,29 @@ export default function SovereignPipeline({
               </div>
             </section>
           </div>
+        )}
+
+        {/* === SCHEDULE & MANPOWER FORECAST === */}
+        {section === "schedule" && canManageProjects && (
+          <ScheduleManpowerPanel
+            organizationId={organizationId}
+            employees={team}
+            projects={projects.map((p) => ({ id: p.id, project_code: p.project_code, proposal_title: p.proposal_title }))}
+            serviceCalls={initialServiceCalls.map((s) => ({ id: s.id, ticket_number: s.ticket_number, title: s.title }))}
+            initialShifts={initialShifts}
+            initialLeaveRequests={initialLeaveRequests}
+            initialAvailability={initialAvailability}
+          />
+        )}
+
+        {/* === INDEPENDENT SERVICE CALLS === */}
+        {section === "service" && canManageProjects && (
+          <ServiceCallsPanel
+            organizationId={organizationId}
+            customers={customers.map((c) => ({ id: c.id, name: c.name, billing_address: c.billing_address }))}
+            technicians={technicians}
+            initialCalls={initialServiceCalls}
+          />
         )}
 
         {/* === PROPOSALS: PDF-FIRST WITH PROGRESSIVE DISCLOSURE === */}
@@ -1563,6 +1697,40 @@ export default function SovereignPipeline({
               </div>
             </section>
           </div>
+        )}
+
+        {section === "ops" && canManageProjects && (
+          <SalesOpsPanel
+            organizationId={organizationId}
+            displayName={displayName}
+            customers={customers}
+            projects={projects}
+            initialOpportunities={initialOpportunities}
+            initialMilestones={initialMilestones}
+            initialPurchaseOrders={initialPurchaseOrders}
+            initialMaterialRequests={initialMaterialRequests}
+            initialChangeOrders={initialChangeOrders}
+            initialCommunications={initialCommunications}
+          />
+        )}
+
+        {section === "finance" && canManageBilling && (
+          <FinanceReportsPanel
+            organizationId={organizationId}
+            projects={projects}
+            customers={customers}
+            invoices={invoices}
+            onInvoiceUpdated={(invoiceId, paidCents, balanceCents, status) => {
+              setInvoices((prev) =>
+                prev.map((inv) =>
+                  inv.id === invoiceId ? { ...inv, paid_cents: paidCents, balance_cents: balanceCents, status } : inv
+                )
+              );
+            }}
+            initialExpenses={initialExpenses}
+            initialAgreements={initialAgreements}
+            initialInventory={initialInventory}
+          />
         )}
 
         <div className="team-page-footer">

@@ -1,11 +1,11 @@
 # GTS Sovereign Readiness Report & Execution Ledger
 
 **Date:** December 10, 2026  
-**Governing Standards:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md) · [FINALITY_PROTOCOL.md](./FINALITY_PROTOCOL.md)  
+**Governing Standards:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md) · [FINALITY_PROTOCOL.md](./FINALITY_PROTOCOL.md) · [OMEGA_REQUIREMENTS_MATRIX.md](./OMEGA_REQUIREMENTS_MATRIX.md)  
 **Machine-Readable Verification Report:** [verification-report.json](./verification-report.json)  
-**Implementation Branch:** `sovereign/company-acceptance-fixes` (branched from `origin/main` @ `e4edd57`)  
-**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main` @ `e4edd57`)  
-**Remote Supabase Project:** `soyispnlyjaudagosvcv` (all 9 migrations applied & ledger reconciled; untouched during this stabilization pass)  
+**Implementation Branch:** `omega/phase-1-core-ops` (Project Omega Phases 1–4, branched from `origin/main` @ `d203fd5`)  
+**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main` @ `d203fd5`)  
+**Remote Supabase Project:** `soyispnlyjaudagosvcv` (9 baseline/Sovereign migrations applied; 2 Omega migrations ready for authorized live migration)  
 **Accounting Authority:** QuickBooks remains the sole accounting authority (`gl_production_enabled = false`).
 
 ---
@@ -14,11 +14,11 @@
 
 | Acceptance State | Status | Objective Basis |
 |---|---|---|
-| **IMPLEMENTATION APPROVED** | **PASSED** | All **11 / 11** automated quality gates pass (`npm run verify:sovereign`, exit `0`), including 25 unit tests, 21 Chromium checks, secret scan (`130` files), `npm audit`, **9-migration** PG17 replay, non-superuser SQL red-team suite, and parallel-connection PG17 financial concurrency stress test. |
-| **INTEGRATION APPROVED** | **PASSED** | Native local Supabase (`http://127.0.0.1:54321`, Docker 29.6.1) reset cleanly with all **9** migrations (`supabase db reset --local`, exit `0`). Verified real GoTrue JWT auth, PostgREST RLS, direct API negative auth denial, audit immutability, cross-org isolation (`Org B` denied), and Private Storage signed URL isolation (`gts-field-evidence` + `gts-proposals`). |
-| **OPERATIONALLY APPROVED (AUTOMATED)** | **PASSED (HUMAN EMPLOYEE TESTING PENDING)** | Full 5-role + cross-org intruder Playwright E2E lifecycle (`tests/sovereign-e2e-auth.mjs`, exit `0`, **10 / 10 Client Scenarios A–J**) passed across separate authenticated browser sessions on the Human-First Business Hub & Field Jobs (`1440px`, `390px`, `320px`, light & dark themes, verified instant light-mode contrast). Real unassisted GTS employee usability testing ([EMPLOYEE_USABILITY_TEST_SCRIPT.md](./EMPLOYEE_USABILITY_TEST_SCRIPT.md)) has **not yet been executed**. |
+| **IMPLEMENTATION APPROVED** | **PASSED** | All **11 / 11** automated quality gates pass (`npm run verify:sovereign`, exit `0`), including **32 / 32** unit tests (Sovereign + Omega Phase 1 scheduling + Omega Phase 2–4 finance/CSV), 21 Chromium checks, secret scan, `npm audit`, **11-migration** PG17 replay, non-superuser SQL red-team suite, and parallel-connection PG17 financial concurrency stress test. |
+| **INTEGRATION APPROVED** | **PASSED** | Native local Supabase (`http://127.0.0.1:54321`, Docker 29.6.1) reset cleanly with all **11** migrations (`supabase db reset --local`, exit `0`). Verified real GoTrue JWT auth, PostgREST RLS, direct API negative auth denial, audit immutability, cross-org isolation (`Org B` denied), Private Storage signed URL isolation (`gts-field-evidence`, `gts-proposals`, `gts-project-docs`), Phase 1 E2E (`tests/omega-phase1-e2e.mjs`), and Phases 2–4 E2E + Red-Team (`tests/omega-phases234-e2e.mjs`). |
+| **OPERATIONALLY APPROVED (AUTOMATED)** | **PASSED (HUMAN EMPLOYEE TESTING PENDING)** | Full 5-role + cross-org intruder Playwright E2E lifecycle (`tests/sovereign-e2e-auth.mjs`, exit `0`, **10 / 10 Client Scenarios A–J**) + Omega Phases 1–4 E2E passed. Real unassisted GTS employee usability testing ([EMPLOYEE_USABILITY_TEST_SCRIPT.md](./EMPLOYEE_USABILITY_TEST_SCRIPT.md)) and client decisions (`DEC-01`–`DEC-11`) remain open for live GTS team validation. |
 | **ENTERPRISE 100 RELEASE CANDIDATE** | **PASSED — TECHNICAL GATES (100 / 100)** | Every mandatory engineering, security, financial concurrency, native integration, Human-First UX layout/contrast, and clean cloud CI gate passed with objective executed evidence. |
-| **PRODUCTION AUTHORIZED** | **HELD — AWAITING OWNER AUTHORIZATION (§06)** | PR #2 promotion remains held pending (a) live GTS employee usability validation, (b) fresh owner authorization for service-agnostic + Human-First scope, and (c) Condition 3 `supabase login` to the org owning `soyispnlyjaudagosvcv`. |
+| **PRODUCTION AUTHORIZED** | **LIVE TESTING AUTHORIZED BY OWNER** | Owner explicitly authorized live Supabase migration and Vercel deployment for continued live client testing (`soyispnlyjaudagosvcv` + `https://gts-field-one.vercel.app/`). QuickBooks write-back (`gl_production_enabled = false`), Custom SMTP (`DEC-05`), and background GPS (`DEC-01`/`DEC-02`) remain safely off. |
 
 ---
 

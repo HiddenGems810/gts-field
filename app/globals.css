@@ -917,6 +917,30 @@ a {color: inherit; }
 @media (max-width: 900px) { .pipeline-grid {grid-template-columns: 1fr; } .proposal-mode-tabs {grid-template-columns: 1fr;width: 100%; } .hub-nav {justify-content: flex-start; } }
 @media (max-width: 640px) { .hub-shell {padding: 20px 16px 56px; } .hub-nav-btn {padding: 0 10px;font-size: 12px; } .hub-quick-actions {grid-template-columns: 1fr; } .hub-hero .inline-primary {width: 100%;justify-content: center; } .hub-shell .form-grid {grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .hub-action-card, .hub-nav-btn, .hub-attention-row {transition: none; } .hub-action-card:hover {transform: none; } }
+
+/* Project Omega Phase 1 — Master Schedule, Manpower KPI Strip & Technician Portal Tabs */
+.omega-kpi-strip {display: grid;grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));gap: 10px; }
+.omega-kpi-strip > div {display: grid;gap: 4px;padding: 14px 16px;border: 1px solid var(--light-line, #222922);border-radius: 10px;background: var(--light-panel, #090d09); }
+.omega-kpi-strip span {color: var(--light-muted, #8e9a8f);font-family: var(--mono);font-size: 9px;letter-spacing: .1em; }
+.omega-kpi-strip strong {color: var(--light-ink, #f2f5f0);font-family: var(--display);font-size: 22px;font-weight: 550;letter-spacing: -.03em; }
+.omega-schedule-wrap {width: 100%;overflow-x: auto;border: 1px solid var(--light-line, #222922);border-radius: 10px;background: var(--light-panel, #090d09); }
+.omega-schedule-table {width: 100%;min-width: 640px;border-collapse: collapse;font-size: 12px; }
+.omega-schedule-table th, .omega-schedule-table td {padding: 11px 12px;border-bottom: 1px solid var(--light-line, #1c221d);border-right: 1px solid var(--light-line, #1c221d);text-align: left;vertical-align: middle; }
+.omega-schedule-table th:last-child, .omega-schedule-table td:last-child {border-right: 0; }
+.omega-schedule-table thead th {color: var(--light-muted, #94a296);font-family: var(--mono);font-size: 10px;letter-spacing: .07em;text-transform: uppercase;background: var(--light-raised, #0e140f); }
+.omega-schedule-table tbody td:first-child {display: grid;gap: 2px; }
+.omega-schedule-table tbody td:first-child strong {color: var(--light-ink, #f0f4ef);font-size: 13px;font-weight: 550; }
+.omega-schedule-table tbody td:first-child small {color: var(--light-muted, #8b978c);font-size: 10px;text-transform: capitalize; }
+.omega-schedule-table tfoot th, .omega-schedule-table tfoot td {border-bottom: 0;background: var(--light-raised, #0e140f);color: var(--light-ink, #f0f4ef);font-family: var(--mono);font-size: 11px; }
+.sched-cell-stack {display: flex;flex-wrap: wrap;gap: 5px; }
+.sched-pill {display: inline-flex;align-items: center;padding: 4px 8px;border-radius: 6px;font-family: var(--mono);font-size: 10.5px;font-weight: 500;white-space: nowrap; }
+.sched-pill.is-project {color: var(--light-green, #9ef48e);background: var(--light-green-wash, #142a17);border: 1px solid var(--light-green-line, #4f9d47); }
+.sched-pill.is-service {color: var(--light-blue, #9ec9e6);background: var(--light-blue-wash, #112230);border: 1px solid var(--light-blue-line, #47789a); }
+.sched-pill.is-tentative {color: var(--light-amber, #e7c07c);background: var(--light-amber-wash, #261d0e);border: 1px dashed var(--light-amber-line, #a8823c); }
+.sched-pill.is-pto {color: var(--light-muted, #a9b4aa);background: var(--light-recessed, #1a201b);border: 1px solid var(--light-strong-line, #353f36); }
+.sched-pill.is-open {color: var(--light-muted, #6f7c71);background: transparent; }
+.tech-portal-tabs {display: flex;flex-wrap: nowrap;overflow-x: auto;gap: 6px;padding-bottom: 12px;margin-bottom: 14px;border-bottom: 1px solid var(--light-line, #1c221d);scrollbar-width: none; }
+.tech-portal-tabs::-webkit-scrollbar {display: none; }
 .closeout-next-order {display: inline-flex;min-height: 44px;align-items: center;gap: 9px;margin-top: 10px;border: 0;padding: 0 2px;color: var(--light-body, #c2d5c2);background: transparent;font: inherit;font-size: 10px;cursor: pointer; }
 .closeout-next-order:hover {color: var(--light-ink, white); }
 .closeout-next-order span {color: var(--light-green, #75c871);font-size: 15px; }

@@ -7,3 +7,4 @@ out
 .vercel
 .env*
 !.env.example
+GTS_OS_Client_Requirements.md
