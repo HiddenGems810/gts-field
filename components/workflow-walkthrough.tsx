@@ -1,5 +1,6 @@
 "use client";
 
+import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "./arrow-icon";
 
 import Link from "next/link";
@@ -199,6 +200,7 @@ export default function WorkflowWalkthrough() {
             Team Sign-In <ArrowIcon />
           </Link>
         </nav>
+        <ThemeToggle />
       </header>
 
       <main className="walkthrough-main">

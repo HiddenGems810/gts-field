@@ -1,5 +1,6 @@
 "use client";
 
+import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -820,6 +821,7 @@ export default function FieldConsole() {
           </div>
 
           <div className="topbar-right">
+            <ThemeToggle />
             <span
               className={`save-indicator${saveState === "error" ? " is-error" : ""}`}
               title={saveMessage}

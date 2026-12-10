@@ -1,5 +1,6 @@
 "use client";
 
+import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -650,6 +651,7 @@ export default function OsShell() {
           </div>
 
           <div className="os-topbar-status">
+            <ThemeToggle />
             <button
               type="button"
               className="os-ghost-btn os-knowhow-trigger"

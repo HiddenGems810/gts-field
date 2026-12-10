@@ -1,5 +1,6 @@
 "use client";
 
+import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
 import { FormEvent, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -56,6 +57,7 @@ export default function TeamLogin({ issue }: { issue?: string }) {
   }
 
   return <main className="auth-shell">
+    <div className="auth-theme"><ThemeToggle /></div>
     <img src="/demo-assets/gts-hero-command.jpg" alt="" className="auth-backdrop-art" aria-hidden="true" />
     <section className="auth-story" aria-label="GTS Field workflow">
       <a className="auth-brand" href="/" aria-label="GTS Field home"><img src="/brand/gts-field-wordmark.png" alt="GTS Field" width="493" height="105" /></a>

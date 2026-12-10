@@ -1,3 +1,4 @@
+import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -8,7 +9,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; setup?: string }> }) {
-  if (!isSupabaseConfigured()) return <main className="setup-shell"><section><span className="auth-kicker">TEAM ACCESS / NOT CONFIGURED</span><h1>Secure access is ready for setup.</h1><p>Add the Supabase URL and publishable key, then apply the team workflow migration to enable sign-in.</p><a className="auth-submit setup-link" href="/demo">Open GTS Field Preview <span><ArrowIcon /></span></a></section></main>;
+  if (!isSupabaseConfigured()) return <main className="setup-shell"><div className="auth-theme"><ThemeToggle /></div><section><span className="auth-kicker">TEAM ACCESS / NOT CONFIGURED</span><h1>Secure access is ready for setup.</h1><p>Add the Supabase URL and publishable key, then apply the team workflow migration to enable sign-in.</p><a className="auth-submit setup-link" href="/demo">Open GTS Field Preview <span><ArrowIcon /></span></a></section></main>;
 
   let hasActiveSession = false;
   try {
