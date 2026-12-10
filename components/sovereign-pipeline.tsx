@@ -1684,6 +1684,8 @@ export default function SovereignPipeline({
           <SalesOpsPanel
             organizationId={organizationId}
             displayName={displayName}
+            isAdmin={role === "admin"}
+            team={team}
             customers={customers}
             projects={projects}
             initialOpportunities={initialOpportunities}
