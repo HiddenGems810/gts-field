@@ -11,6 +11,7 @@ export type ScheduleShiftRecord = {
   status: string;
   assignment_type?: "project" | "service_call" | "shop" | "tentative";
   confirmation_status?: "confirmed" | "tentative";
+  location_id?: string | null;
   crew_label?: string;
   notes?: string;
 };
@@ -233,4 +234,257 @@ export function computeProjectedManpower(
     availableByDay,
     conflicts,
   };
+}
+
+// ============================================================================
+// LONG-RANGE PLANNING HORIZONS (Day, 1W, 2W, 4W, 10W, Month, Custom)
+// ============================================================================
+
+export type PlanningHorizon = "day" | "1w" | "2w" | "4w" | "10w" | "month" | "custom";
+
+export type HorizonRange = {
+  horizon: PlanningHorizon;
+  startDate: string;
+  endDate: string;
+  dates: string[];
+  weekStarts: string[];
+  presentation: "daily" | "weekly";
+};
+
+export function buildHorizonRange(
+  anchorDate: string,
+  horizon: PlanningHorizon,
+  customEndDate?: string,
+): HorizonRange {
+  const start = horizon === "day" ? anchorDate : getMondayOfWeek(anchorDate);
+  let totalDays = 7;
+  if (horizon === "day") totalDays = 1;
+  else if (horizon === "1w") totalDays = 7;
+  else if (horizon === "2w") totalDays = 14;
+  else if (horizon === "4w") totalDays = 28;
+  else if (horizon === "10w") totalDays = 70;
+  else if (horizon === "month") totalDays = 35;
+  else if (horizon === "custom" && customEndDate && customEndDate >= start) {
+    const diffMs = new Date(`${customEndDate}T12:00:00Z`).getTime() - new Date(`${start}T12:00:00Z`).getTime();
+    totalDays = Math.min(120, Math.max(1, Math.floor(diffMs / 86_400_000) + 1));
+  }
+
+  const dates = Array.from({ length: totalDays }, (_, i) => shiftDateByDays(start, i));
+  const endDate = dates[dates.length - 1] ?? start;
+  const weekStarts: string[] = [];
+  for (let i = 0; i < totalDays; i += 7) {
+    weekStarts.push(shiftDateByDays(start, i));
+  }
+
+  return {
+    horizon,
+    startDate: start,
+    endDate,
+    dates,
+    weekStarts,
+    presentation: totalDays <= 14 ? "daily" : "weekly",
+  };
+}
+
+export type WeeklyEmployeeBucket = {
+  weekStart: string;
+  capacityHours: number;
+  confirmedHours: number;
+  tentativeHours: number;
+  ptoHours: number;
+  remainingHours: number;
+  utilizationPct: number;
+  overallocated: boolean;
+  shiftCount: number;
+};
+
+export type WeeklyForecastRow = {
+  employee: SchedulableEmployee;
+  weeks: WeeklyEmployeeBucket[];
+  totalScheduledHours: number;
+  totalCapacityHours: number;
+  overallocatedWeeks: number;
+};
+
+export function computeWeeklyForecastBuckets(
+  employees: SchedulableEmployee[],
+  weekStarts: string[],
+  shifts: ScheduleShiftRecord[],
+  leaves: LeaveRequestRecord[],
+  availability: AvailabilityBlockRecord[],
+): {
+  rows: WeeklyForecastRow[];
+  weekTotals: Array<{
+    weekStart: string;
+    capacityHours: number;
+    confirmedHours: number;
+    tentativeHours: number;
+    ptoHours: number;
+    remainingHours: number;
+    utilizationPct: number;
+    overallocatedCount: number;
+  }>;
+  overallocatedEmployees: string[];
+} {
+  const weekTotals = weekStarts.map((ws) => ({
+    weekStart: ws,
+    capacityHours: 0,
+    confirmedHours: 0,
+    tentativeHours: 0,
+    ptoHours: 0,
+    remainingHours: 0,
+    utilizationPct: 0,
+    overallocatedCount: 0,
+  }));
+
+  const overallocatedSet = new Set<string>();
+
+  const rows: WeeklyForecastRow[] = employees.map((emp) => {
+    let totalScheduledHours = 0;
+    let totalCapacityHours = 0;
+    let overallocatedWeeks = 0;
+
+    const weeks: WeeklyEmployeeBucket[] = weekStarts.map((ws, idx) => {
+      const workDays = enumerateWeekdays(ws, 5);
+      const allSeven = Array.from({ length: 7 }, (_, i) => shiftDateByDays(ws, i));
+      const allSevenSet = new Set(allSeven);
+
+      const summary = computeProjectedManpower([emp], workDays, shifts, leaves, availability);
+      // Include weekend shifts if any exist in this 7-day bucket
+      const empShifts = shifts.filter(
+        (s) =>
+          s.status !== "called_out" &&
+          allSevenSet.has(s.shift_date) &&
+          (s.user_id === emp.user_id || (emp.employee_id && s.employee_id === emp.employee_id)),
+      );
+      const effectivePool = Math.max(0, summary.totalCapacityHours - summary.approvedTimeOffHours - summary.unavailableHours);
+      const allocated = summary.confirmedHours + summary.tentativeHours;
+      const overallocated = allocated > effectivePool && effectivePool > 0;
+      const util = effectivePool > 0 ? Math.round((allocated / effectivePool) * 1000) / 10 : allocated > 0 ? 100 : 0;
+
+      totalScheduledHours += allocated;
+      totalCapacityHours += effectivePool;
+      if (overallocated) {
+        overallocatedWeeks += 1;
+        overallocatedSet.add(emp.display_name);
+      }
+
+      weekTotals[idx].capacityHours += effectivePool;
+      weekTotals[idx].confirmedHours += summary.confirmedHours;
+      weekTotals[idx].tentativeHours += summary.tentativeHours;
+      weekTotals[idx].ptoHours += summary.approvedTimeOffHours;
+      if (overallocated) weekTotals[idx].overallocatedCount += 1;
+
+      return {
+        weekStart: ws,
+        capacityHours: effectivePool,
+        confirmedHours: summary.confirmedHours,
+        tentativeHours: summary.tentativeHours,
+        ptoHours: summary.approvedTimeOffHours,
+        remainingHours: Math.max(0, Math.round((effectivePool - allocated) * 10) / 10),
+        utilizationPct: util,
+        overallocated,
+        shiftCount: empShifts.length,
+      };
+    });
+
+    return {
+      employee: emp,
+      weeks,
+      totalScheduledHours: Math.round(totalScheduledHours * 10) / 10,
+      totalCapacityHours: Math.round(totalCapacityHours * 10) / 10,
+      overallocatedWeeks,
+    };
+  });
+
+  for (const wt of weekTotals) {
+    const alloc = wt.confirmedHours + wt.tentativeHours;
+    wt.capacityHours = Math.round(wt.capacityHours * 10) / 10;
+    wt.confirmedHours = Math.round(wt.confirmedHours * 10) / 10;
+    wt.tentativeHours = Math.round(wt.tentativeHours * 10) / 10;
+    wt.ptoHours = Math.round(wt.ptoHours * 10) / 10;
+    wt.remainingHours = Math.max(0, Math.round((wt.capacityHours - alloc) * 10) / 10);
+    wt.utilizationPct = wt.capacityHours > 0 ? Math.round((alloc / wt.capacityHours) * 1000) / 10 : 0;
+  }
+
+  return {
+    rows,
+    weekTotals,
+    overallocatedEmployees: Array.from(overallocatedSet),
+  };
+}
+
+// ============================================================================
+// BULK LOCATION CSV / PASTE PARSER WITH PREVIEW & DUPLICATE DETECTION
+// ============================================================================
+
+export type ParsedLocationDraft = {
+  location_code: string;
+  label: string;
+  address: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  site_contact_name: string;
+  site_contact_phone: string;
+  billing_entity_name: string;
+  error?: string;
+  duplicate?: boolean;
+};
+
+export function parseBulkLocationsCsv(
+  rawText: string,
+  existingCodes: string[] = [],
+): ParsedLocationDraft[] {
+  const existingSet = new Set(existingCodes.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  const seenInBatch = new Set<string>();
+
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) return [];
+
+  // Skip optional header row
+  const startIdx = /^code\b|^location[_\s-]?code\b|^site[_\s-]?code\b/i.test(lines[0]) ? 1 : 0;
+
+  return lines.slice(startIdx).map((line) => {
+    const cols = line.split(",").map((c) => c.trim());
+    const location_code = cols[0] ?? "";
+    const label = cols[1] ?? "";
+    const address = cols[2] ?? "";
+    const city = cols[3] ?? "";
+    const state = cols[4] ?? "";
+    const postal_code = cols[5] ?? "";
+    const site_contact_name = cols[6] ?? "";
+    const site_contact_phone = cols[7] ?? "";
+    const billing_entity_name = cols[8] ?? "";
+
+    const normCode = location_code.toLowerCase();
+    const normKey = normCode || `${address.toLowerCase()}|${city.toLowerCase()}`;
+    const duplicate = Boolean(
+      (normCode && existingSet.has(normCode)) || (normKey && seenInBatch.has(normKey)),
+    );
+    if (normKey) seenInBatch.add(normKey);
+
+    let error: string | undefined;
+    if (label.length < 2) error = "Location name required";
+    else if (address.length < 2) error = "Street address required";
+    else if (duplicate) error = "Duplicate location";
+
+    return {
+      location_code,
+      label,
+      address,
+      city,
+      state,
+      postal_code,
+      site_contact_name,
+      site_contact_phone,
+      billing_entity_name,
+      error,
+      duplicate,
+    };
+  });
 }

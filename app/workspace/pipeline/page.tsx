@@ -126,19 +126,20 @@ export default async function WorkspacePipelinePage({
     agreementsQ,
     inventoryQ,
     timeEntriesQ,
+    locationsQ,
   ] = await Promise.all([
-    supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt").eq("organization_id", orgId).order("created_at", { ascending: false }),
-    supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,master_agreement_ref").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,primary_location_id,location_ids,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_proposal_documents").select("id,estimate_id,revision_number,file_name,byte_size,sha256_hex,object_path,scan_status,is_accepted_revision,created_at").eq("organization_id", orgId).order("revision_number", { ascending: false }),
-    supabase.from("gts_os_projects").select("id,customer_id,estimate_id,work_order_id,project_code,proposal_title,service_categories,revenue_classification,workflow_snapshot,accepted_document_id,status,contract_base_cents,tax_rate_bps,tax_treatment,tax_cents,milestones,operational_approved_at,billing_reviewed_at,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_projects").select("id,customer_id,estimate_id,work_order_id,project_code,proposal_title,service_categories,revenue_classification,workflow_snapshot,accepted_document_id,status,contract_base_cents,tax_rate_bps,tax_treatment,tax_cents,milestones,operational_approved_at,billing_reviewed_at,primary_location_id,location_ids,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_invoices").select("id,project_id,customer_id,invoice_number,milestone_id,status,subtotal_cents,tax_cents,total_cents,paid_cents,balance_cents,due_on,issued_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_field_records").select("id,work_order_id,phase,submitted_at,reviewed_at,closed_at").eq("organization_id", orgId),
     supabase.from("gts_field_members").select("user_id,role,display_name").eq("organization_id", orgId).eq("active", true),
     supabase.from("gts_os_service_templates").select("code,name,description,default_revenue_category,requires_devices,requires_coverage_photos,requires_site_plan").eq("organization_id", orgId).eq("active", true).order("name"),
-    supabase.from("gts_os_shifts").select("id,employee_id,project_id,service_request_id,work_order_code,shift_date,start_time,end_time,status,assignment_type,confirmation_status,crew_label,notes").eq("organization_id", orgId).order("shift_date", { ascending: true }),
+    supabase.from("gts_os_shifts").select("id,employee_id,project_id,service_request_id,location_id,work_order_code,shift_date,start_time,end_time,status,assignment_type,confirmation_status,crew_label,notes").eq("organization_id", orgId).order("shift_date", { ascending: true }),
     supabase.from("gts_os_leave_requests").select("id,employee_id,start_date,end_date,reason,status").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_employee_availability").select("id,user_id,unavailable_date,all_day,reason").eq("organization_id", orgId),
-    supabase.from("gts_os_service_requests").select("id,customer_id,ticket_number,title,description,severity,site_address,assigned_to,scheduled_for,is_warranty,billable,return_visit_required,status,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_service_requests").select("id,customer_id,location_id,ticket_number,title,description,severity,site_address,assigned_to,scheduled_for,is_warranty,billable,return_visit_required,status,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_employees").select("id,user_id").eq("organization_id", orgId),
     supabase.from("gts_os_opportunities").select("id,customer_id,title,description,estimated_value_cents,anticipated_award_date,follow_up_date,status,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_project_milestones").select("id,project_id,sort_order,code,label,completed,completed_by_name,completed_at").eq("organization_id", orgId).order("sort_order", { ascending: true }),
@@ -150,6 +151,7 @@ export default async function WorkspacePipelinePage({
     supabase.from("gts_os_service_agreements").select("id,customer_id,title,cadence,next_service_date,annual_value_cents,status").eq("organization_id", orgId).order("next_service_date", { ascending: true }),
     supabase.from("gts_os_inventory_items").select("id,sku,name,category,qty_on_hand,reorder_point,unit_cost_cents,warehouse_location").eq("organization_id", orgId).order("sku", { ascending: true }),
     supabase.from("gts_os_time_entries").select("id,employee_id,user_id,project_id,work_order_id,service_request_id,entry_type,job_reference,work_date,clock_in_at,clock_out_at,computed_minutes,status,location_consent_recorded").eq("organization_id", orgId).order("clock_in_at", { ascending: false }).limit(250),
+    supabase.from("gts_os_customer_locations").select("id,customer_id,location_code,label,address,city,state,postal_code,billing_entity_name,billing_exception_notes,site_contact_name,site_contact_phone,site_contact_email,site_notes,is_primary,active").eq("organization_id", orgId).order("location_code", { ascending: true }),
   ]);
 
   if (customersQ.error || estimatesQ.error || projectsQ.error || invoicesQ.error) {
@@ -217,6 +219,7 @@ export default async function WorkspacePipelinePage({
       initialAgreements={(agreementsQ.data ?? []) as never[]}
       initialInventory={(inventoryQ.data ?? []) as never[]}
       initialTimeEntries={((timeEntriesQ.data ?? []) as Array<Record<string, unknown>>).map((t) => ({ ...t, user_id: t.user_id ?? userByEmp.get(String(t.employee_id)) ?? null })) as never[]}
+      initialLocations={(locationsQ.data ?? []) as never[]}
       fieldRecords={(recordsQ.data ?? []) as never[]}
       team={((teamQ.data ?? []) as Array<{ user_id: string; role: string; display_name: string }>).map((m) => ({ ...m, employee_id: empByUser.get(m.user_id) ?? null })) as never[]}
     />
