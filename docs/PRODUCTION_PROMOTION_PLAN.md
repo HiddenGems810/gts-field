@@ -22,6 +22,7 @@ Inspected read-only on December 10, 2026:
   1. `20261210152753_field_atomic_closeout.sql` — Adds `complete_work_order_at_closeout()`, `require_closed_record_for_completion()`, `gts_field_records_complete_work_order`, and `gts_field_work_orders_require_closed_record`.
   2. `20261210153548_field_insert_returning.sql` — Alters `gts_field_work_orders_read` and `gts_field_records_read` RLS policies to authorize `INSERT ... RETURNING` without self-referential snapshot misses.
   3. `20261210180000_sovereign_vertical_slice.sql` — Revokes direct `INSERT/UPDATE/DELETE/TRUNCATE` on `gts_field_audit_events` from `authenticated`, adds `trg_sync_field_approval_to_project` + `sync_field_approval_to_project()`, and adds `gts_os_convert_estimate_to_project()`, `gts_os_release_milestone_invoice()`, and `gts_os_client_portal_snapshot()`.
+  4. `20261210200000_service_agnostic_proposals.sql` — Adds configurable `gts_os_service_templates`, private `gts-proposals` PDF bucket & `gts_os_proposal_documents` revision history (with accepted-revision immutability trigger), additive proposal/project columns (`service_categories`, `workflow_snapshot`, `revenue_classification`, `tax_treatment`), atomic `gts_os_create_proposal()`, `gts_os_register_proposal_document()`, `gts_os_record_proposal_acceptance()`, `gts_os_update_proposal_status()`, hardened contractual-milestone billing validation in `gts_os_release_milestone_invoice()` & `guard_os_invoice()`, and service-agnostic `guard_record()`.
 
 ---
 
@@ -56,10 +57,10 @@ supabase link --project-ref soyispnlyjaudagosvcv
 # 2. Record the 4 foundational migrations already present in live tables (NEVER run supabase db reset!)
 supabase migration repair --status applied 20261021204248 20261021215137 20261021223125 20261203110000
 
-# 3. Dry-run — verify ONLY 20261210152753, 20261210153548, and 20261210180000 are queued
+# 3. Dry-run — verify ONLY 20261210152753, 20261210153548, 20261210180000, and 20261210200000 are queued
 supabase db push --include-all --dry-run
 
-# 4. Apply the 3 additive migrations
+# 4. Apply the 4 additive migrations
 supabase db push --include-all
 ```
 

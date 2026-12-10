@@ -48,8 +48,21 @@ async function main() {
       values ('${ORG_ID}', 'Concurrency Corp', 'Alex Rivera', 'alex@conc.test', '500 Race Ave', false)
       returning id
     ), e as (
-      insert into public.gts_os_estimates (organization_id, customer_id, estimate_number, site_name, site_location, scope, tax_rate_bps)
-      select '${ORG_ID}', c.id, 'EST-CONC-1', 'Race Site', '500 Race Ave', 'Parallel stress test scope', 700 from c
+      insert into public.gts_os_estimates (
+        organization_id, customer_id, estimate_number, title, site_name, site_location, scope,
+        status, tax_rate_bps, milestones
+      )
+      select '${ORG_ID}', c.id, 'EST-CONC-1', 'Race Site', 'Race Site', '500 Race Ave', 'Parallel stress test scope',
+        'accepted', 700,
+        '[
+          {"id":"deposit-50","label":"50% Deposit","amount_cents":50000,"requires_ops_approval":false},
+          {"id":"progress-0","label":"Progress 0","amount_cents":40000,"requires_ops_approval":false},
+          {"id":"progress-1","label":"Progress 1","amount_cents":40000,"requires_ops_approval":false},
+          {"id":"progress-2","label":"Progress 2","amount_cents":40000,"requires_ops_approval":false},
+          {"id":"progress-3","label":"Progress 3","amount_cents":40000,"requires_ops_approval":false},
+          {"id":"progress-4","label":"Progress 4","amount_cents":40000,"requires_ops_approval":false}
+        ]'::jsonb
+      from c
       returning id
     )
     insert into public.gts_os_estimate_lines (organization_id, estimate_id, category, description, quantity, unit_price_cents, cost_unit_cents)

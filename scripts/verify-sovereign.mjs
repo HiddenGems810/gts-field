@@ -110,14 +110,14 @@ if (existsSync(psqlExe)) {
       }
     }
     report.gates.push({
-      name: "PG17 8-Migration Replay",
+      name: "PG17 Full Migration Replay",
       command: `replay ${migrations.length} migrations`,
       exitCode: migOk ? 0 : 1,
       passed: migOk,
       durationMs: Date.now() - migStarted,
       summary: `${migrations.length} migrations replayed`,
     });
-    if (migOk) console.log(`PASS [PG17 8-Migration Replay] (${migrations.length} migrations)`);
+    if (migOk) console.log(`PASS [PG17 Full Migration Replay] (${migrations.length} migrations)`);
 
     runGate("SQL Atomic Closeout Suite", psqlExe, [...pgArgs, "-f", "supabase/tests/field_atomic_closeout.sql"]);
     runGate("SQL Sovereign Vertical Slice & Red-Team Suite", psqlExe, [...pgArgs, "-f", "supabase/tests/sovereign_vertical_slice.sql"]);

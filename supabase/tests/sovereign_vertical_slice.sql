@@ -78,6 +78,20 @@ begin
   insert into public.gts_os_estimate_lines (organization_id, estimate_id, category, description, quantity, unit_price_cents, cost_unit_cents)
   values (org_a, est_a, 'hardware', '4K Turret Camera', 4, 25000, 12000); -- 100,000 cents ($1,000.00)
 
+  -- Negative Test 0: Unaccepted draft proposal CANNOT be converted to a project
+  failed_as_expected := false;
+  begin
+    perform public.gts_os_convert_estimate_to_project(org_a, est_a, 'WO-SOV-100', tech_a, current_date);
+  exception when check_violation then
+    failed_as_expected := true;
+  end;
+  if not failed_as_expected then
+    raise exception 'RED TEAM FAILURE: Draft proposal was converted before customer acceptance';
+  end if;
+
+  -- Record explicit customer acceptance before conversion
+  perform public.gts_os_record_proposal_acceptance(org_a, est_a, 'Dana Cole', 'signed_pdf', 'PO-100');
+
   -- Negative Test 1: Direct authenticated INSERT into gts_field_audit_events must be BLOCKED
   failed_as_expected := false;
   begin
@@ -179,15 +193,26 @@ begin
     raise exception 'RED TEAM FAILURE: Final invoice released before operational PM approval';
   end if;
 
-  -- Negative Test 6: Over-billing (> remaining 50,000) BLOCKED
+  -- Negative Test 6: Over-billing & unknown/spoofed milestone IDs BLOCKED
   failed_as_expected := false;
   begin
-    perform public.gts_os_release_milestone_invoice(org_a, proj_id, 'progress-extra', 'INV-SOV-OVER', 'key-over-1', 60000, current_date + 30);
+    perform public.gts_os_release_milestone_invoice(org_a, proj_id, 'sneaky-spoofed-milestone', 'INV-SOV-SPOOF', 'key-spoof-1', 10000, current_date + 30);
   exception when check_violation then
     failed_as_expected := true;
   end;
   if not failed_as_expected then
-    raise exception 'RED TEAM FAILURE: Over-billing was not blocked';
+    raise exception 'RED TEAM FAILURE: Unknown milestone ID was not blocked';
+  end if;
+
+  -- Negative Test 6b: Duplicate milestone billing with DIFFERENT idempotency_key BLOCKED
+  failed_as_expected := false;
+  begin
+    perform public.gts_os_release_milestone_invoice(org_a, proj_id, 'deposit-50', 'INV-SOV-DUP2', 'key-dep-different', 50000, current_date + 30);
+  exception when check_violation then
+    failed_as_expected := true;
+  end;
+  if not failed_as_expected then
+    raise exception 'RED TEAM FAILURE: Duplicate milestone billing with different idempotency_key was not blocked';
   end if;
 
   -- Positive Test 3: Technician A starts Field record, uploads private storage objects, registers evidence, submits; Admin A approves -> trigger stamps project

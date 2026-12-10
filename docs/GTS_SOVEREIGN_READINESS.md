@@ -85,6 +85,16 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 | 14 | Native Local Supabase 8-Migration Reset (`supabase db reset --local`, Docker 29.6.1) | `0` | **PASS** (all 8 migrations applied cleanly) |
 | 15 | Native Supabase 5-Role + Cross-Org Intruder E2E (`node tests/sovereign-e2e-auth.mjs`) | `0` | **PASS** (**8 / 8 phases**: Admin, PM, Tech, Billing, Customer, Org B Intruder + PM correction loop + Private Storage RLS) |
 | 16 | Isolated Backup & Restoration Rehearsal (`node scripts/rehearse-restore.mjs`) | `0` | **PASS** (298,877 bytes, SHA-256 `41DDF573...1AF71`, 100% row-count parity across all 8 verified tables/ledgers) |
+| 17 | Service-Agnostic PDF-First Client Acceptance Suite (`node tests/sovereign-e2e-auth.mjs` — Scenarios A–J on native local Supabase, 9 migrations) | `0` | **PASS (10 / 10 scenarios)**: General PDF-first zero-device project (A), Surveillance manual workflow + PM correction + Closeout PDF (B), Multi-service workflow snapshot (C), Revised PDF preserving locked accepted Rev 1 (D), Cross-org PDF & DB denial (E), Invalid/orphan PDF rejection (F), Custom contractual milestone ops gate (G), Misleading/unknown/cross-key duplicate billing blocked (H), 5-role + customer portal (I), Desktop/Mobile dual-theme zero overflow (J) |
+
+### Service-Agnostic Architectural Evolution (Direct Client Feedback)
+- **Root-Cause Remediation:** Removed hardcoded surveillance defaults (`Create Surveillance Quote`, `Camera Qty`, hardcoded 7% tax, `hardware` revenue classification, auto-approved estimates, hardcoded 50/50 schedules, and name-based milestone ops-gate checks) across both authenticated `/workspace/pipeline` and the local `/os` sandbox (`PipelineFlowView.tsx`, `OsShell.tsx`).
+- **New Capabilities (Additive Migration `20261210200000_service_agnostic_proposals.sql`):**
+  - Default **Upload Existing Proposal (PDF)** entry mode with private org-scoped `gts-proposals` Storage bucket, `%PDF-` + `%%EOF` signature validation, SHA-256 integrity hash, orphan cleanup, and immutable accepted-revision locking (`gts_os_proposal_documents`).
+  - Secondary **Create Proposal Manually** mode with configurable service templates (`gts_os_service_templates`), multi-service selection, snapshotted `workflow_snapshot` on `gts_os_projects`, lump-sum or optional itemized pricing, configurable tax treatment (`taxable` / `tax_exempt` / `custom`), and configurable contractual milestones.
+  - Explicit proposal lifecycle (`draft -> submitted -> accepted -> converted` + `declined / withdrawn / superseded`) enforced atomically via `gts_os_create_proposal()` and `gts_os_record_proposal_acceptance()`.
+  - Hardened `gts_os_release_milestone_invoice()` & `guard_os_invoice()` validating every invoice against stored contractual milestones (blocking unknown milestones, misleading names, milestone over-caps, and duplicate milestone billing even under different `idempotency_key`s).
+- **Release Hold:** PR #2 promotion remains suspended pending fresh owner release authorization for this expanded service-agnostic scope + Condition 3 `soyispnlyjaudagosvcv` CLI authentication/backup.
 
 **Executable Production Promotion Plan:** [PRODUCTION_PROMOTION_PLAN.md](./PRODUCTION_PROMOTION_PLAN.md)  
 **5-Role Authenticated E2E Suite (Verified Native):** [tests/sovereign-e2e-auth.mjs](../tests/sovereign-e2e-auth.mjs)  

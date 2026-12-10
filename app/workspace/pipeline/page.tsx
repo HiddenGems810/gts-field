@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
 import SovereignPipeline from "@/components/sovereign-pipeline";
+import { DEFAULT_SERVICE_TEMPLATES, type ServiceTemplate } from "@/lib/proposals";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -35,7 +36,7 @@ export default async function WorkspacePipelinePage() {
     return (
       <PipelineNotice
         title="Connect the GTS database."
-        body="Add the Supabase URL and publishable key to enable authenticated customer, estimate, project, and billing operations."
+        body="Add the Supabase URL and publishable key to enable authenticated customer, proposal, project, and billing operations."
         href="/demo"
         cta="Open GTS Field Preview"
       />
@@ -65,7 +66,6 @@ export default async function WorkspacePipelinePage() {
     );
   }
 
-  // Check extended OS role grants (e.g., billing_manager) in addition to core Field role
   const roleGrantQuery = await supabase
     .from("gts_os_role_grants")
     .select("os_role")
@@ -83,29 +83,38 @@ export default async function WorkspacePipelinePage() {
     return (
       <PipelineNotice
         title="Commercial pipeline is restricted."
-        body="Customer records, estimates, and billing review are limited to administrators, project managers, and billing managers."
+        body="Customer records, proposals, and billing review are limited to administrators, project managers, and billing managers."
       />
     );
   }
 
   const orgId = membership.organization_id;
-  const [customersQ, estimatesQ, projectsQ, invoicesQ, recordsQ, teamQ] = await Promise.all([
+  // Seed configurable default templates for this organization if none exist yet (safe no-op if already seeded)
+  await supabase.rpc("gts_os_ensure_default_service_templates", { target_organization_id: orgId });
+
+  const [customersQ, estimatesQ, docsQ, projectsQ, invoicesQ, recordsQ, teamQ, templatesQ] = await Promise.all([
     supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt").eq("organization_id", orgId).order("created_at", { ascending: false }),
-    supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,site_name,site_location,scope,site_plan_required,status,tax_rate_bps,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
-    supabase.from("gts_os_projects").select("id,customer_id,estimate_id,work_order_id,project_code,status,contract_base_cents,tax_rate_bps,operational_approved_at,billing_reviewed_at,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_proposal_documents").select("id,estimate_id,revision_number,file_name,byte_size,sha256_hex,object_path,scan_status,is_accepted_revision,created_at").eq("organization_id", orgId).order("revision_number", { ascending: false }),
+    supabase.from("gts_os_projects").select("id,customer_id,estimate_id,work_order_id,project_code,proposal_title,service_categories,revenue_classification,workflow_snapshot,accepted_document_id,status,contract_base_cents,tax_rate_bps,tax_treatment,tax_cents,milestones,operational_approved_at,billing_reviewed_at,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_invoices").select("id,project_id,customer_id,invoice_number,milestone_id,status,subtotal_cents,tax_cents,total_cents,paid_cents,balance_cents,due_on,issued_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_field_records").select("id,work_order_id,phase,submitted_at,reviewed_at,closed_at").eq("organization_id", orgId),
     supabase.from("gts_field_members").select("user_id,role,display_name").eq("organization_id", orgId).eq("active", true),
+    supabase.from("gts_os_service_templates").select("code,name,description,default_revenue_category,requires_devices,requires_coverage_photos,requires_site_plan").eq("organization_id", orgId).eq("active", true).order("name"),
   ]);
 
   if (customersQ.error || estimatesQ.error || projectsQ.error || invoicesQ.error) {
     return (
       <PipelineNotice
         title="Commercial tables are not migrated yet."
-        body="Apply the GTS OS foundation and Sovereign vertical slice migrations in Supabase before using the authenticated commercial pipeline."
+        body="Apply the GTS OS foundation and Service-Agnostic Proposal migrations in Supabase before using the authenticated commercial pipeline."
       />
     );
   }
+
+  const serviceTemplates = ((templatesQ.data ?? []) as ServiceTemplate[]).length > 0
+    ? (templatesQ.data as ServiceTemplate[])
+    : DEFAULT_SERVICE_TEMPLATES;
 
   return (
     <SovereignPipeline
@@ -115,8 +124,10 @@ export default async function WorkspacePipelinePage() {
       role={membership.role}
       canManageBilling={osRoles.has("admin") || osRoles.has("billing_manager")}
       canManageProjects={osRoles.has("admin") || osRoles.has("project_manager")}
+      serviceTemplates={serviceTemplates}
       initialCustomers={(customersQ.data ?? []) as never[]}
-      initialEstimates={(estimatesQ.data ?? []) as never[]}
+      initialProposals={(estimatesQ.data ?? []) as never[]}
+      initialDocuments={(docsQ.data ?? []) as never[]}
       initialProjects={(projectsQ.data ?? []) as never[]}
       initialInvoices={(invoicesQ.data ?? []) as never[]}
       fieldRecords={(recordsQ.data ?? []) as never[]}
