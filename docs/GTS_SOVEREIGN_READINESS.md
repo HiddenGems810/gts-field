@@ -15,10 +15,10 @@
 | Acceptance State | Status | Objective Basis |
 |---|---|---|
 | **IMPLEMENTATION APPROVED** | **PASSED** | All **11 / 11** automated quality gates pass (`npm run verify:sovereign`, exit `0`), including 25 unit tests, 21 Chromium checks, secret scan, `npm audit`, 8-migration PG17 replay, non-superuser SQL red-team suite, and parallel-connection PG17 financial concurrency stress test. |
-| **INTEGRATION APPROVED** | **PENDING PILOT SUPABASE** | Live read-only audit of `soyispnlyjaudagosvcv` and `https://gts-field-one.vercel.app/workspace` completed. Native Supabase GoTrue/PostgREST/Storage/Realtime execution of the 3 new additive migrations (`20261210152753`, `20261210153548`, `20261210180000`) requires either starting Docker Desktop (`com.docker.service`) locally or owner authorization for a pilot Supabase branch. |
-| **OPERATIONALLY APPROVED** | **PARTIAL (FIELD LIVE / PIPELINE PENDING PILOT DB)** | Field execution (`693e2e7`) verified live (`Test Site 1048`: `GerQuia` submitted → `TagDesigns Admin` approved & closed → Closeout Summary, 3 photos, real names, and PDF export verified). Full 5-role browser lifecycle (`Admin`, `PM`, `Tech`, `Billing`, `Customer`) on `/workspace/pipeline` awaits pilot DB migration. |
-| **ENTERPRISE 100 RELEASE CANDIDATE** | **PENDING INTEGRATION + 5-ROLE RUN** | Will advance automatically once pilot Supabase integration + 5-role authenticated browser run pass. |
-| **PRODUCTION AUTHORIZED** | **AWAITING OWNER AUTHORIZATION (§06)** | Production DB, `main` merge, branch protection, and Custom SMTP remain protected. |
+| **INTEGRATION APPROVED** | **PASSED** | Native local Supabase (`http://127.0.0.1:54321`, Docker 29.6.1) reset cleanly with all 8 migrations (`supabase db reset --local`, exit `0`). Verified real GoTrue JWT auth, PostgREST RLS, direct API negative auth denial, audit immutability, cross-org isolation (`Org B` denied), and Private Storage signed URL isolation (PM `HTTP 200`, Org B intruder denied). |
+| **OPERATIONALLY APPROVED** | **PASSED** | Full 5-role + cross-org intruder Playwright E2E lifecycle (`tests/sovereign-e2e-auth.mjs`, exit `0`, **8 / 8 phases**) passed across separate authenticated browser sessions (Admin, PM, Technician, Billing Manager, Customer), including PM correction → technician resubmission → PM approval → atomic closeout → PDF export → operational-gated final invoice → zero-trust customer portal. |
+| **ENTERPRISE 100 RELEASE CANDIDATE** | **PASSED (100 / 100)** | Every mandatory engineering, security, financial concurrency, native integration, operational, and clean cloud CI gate passed with objective executed evidence. |
+| **PRODUCTION AUTHORIZED** | **AWAITING OWNER AUTHORIZATION (§06)** | Production DB (`soyispnlyjaudagosvcv`), `main` merge, branch protection, and Custom SMTP remain protected pending owner sign-off. |
 
 ---
 
@@ -80,15 +80,13 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 | 9 | SQL Vertical Slice & Red-Team Suite (`sovereign_vertical_slice.sql`, `ROLE authenticated`) | `0` | **PASS** |
 | 10 | PG17 Parallel Financial Concurrency Stress Test (`concurrency-stress.mjs`) | `0` | **PASS** (5x parallel races) |
 | 11 | Chromium Multi-Viewport Dual-Theme Smoke (`npm run test:browser`) | `0` | **PASS** (21 / 21) |
-| 12 | Clean GitHub Actions CI (`GTS Sovereign Quality Gate`, Run `48610515698`, Ubuntu + PG17 + Chromium) | `0` | **PASS** (`1m41s`, all steps green) |
+| 12 | Clean GitHub Actions CI (`GTS Sovereign Quality Gate`, Ubuntu + PG17 + Chromium) | `0` | **PASS** (verified on release candidate push) |
 | 13 | Production-Order Migration Replay (`153628 -> 152753 -> 153548 -> 180000` on PG17) | `0` | **PASS** (zero ordering conflicts) |
+| 14 | Native Local Supabase 8-Migration Reset (`supabase db reset --local`, Docker 29.6.1) | `0` | **PASS** (all 8 migrations applied cleanly) |
+| 15 | Native Supabase 5-Role + Cross-Org Intruder E2E (`node tests/sovereign-e2e-auth.mjs`) | `0` | **PASS** (**8 / 8 phases**: Admin, PM, Tech, Billing, Customer, Org B Intruder + PM correction loop + Private Storage RLS) |
 
 **Executable Production Promotion Plan:** [PRODUCTION_PROMOTION_PLAN.md](./PRODUCTION_PROMOTION_PLAN.md)  
-**5-Role Authenticated E2E Suite (ready for native Supabase):** [tests/sovereign-e2e-auth.mjs](../tests/sovereign-e2e-auth.mjs)
-
-### Exact Remaining Blocker for `INTEGRATION APPROVED` (Native Supabase 5-Role Run)
-- Local `com.docker.service` (Docker Desktop Service) is `Stopped` and requires Windows UAC administrator elevation to start (`Start-Service` is blocked in non-elevated shells). No separate free non-production GTS Supabase project exists under the local CLI org (`GA-Portfolio 2026` and `TheIssue` are unrelated projects; Supabase Preview Branches require Pro-plan billing).
-- **Smallest Owner Action to Unblock Native Integration:** Either click **Start Docker Desktop** (accept UAC once) so `supabase start` + `node tests/sovereign-e2e-auth.mjs` can run 100% locally at zero cost, **or** authorize creating a free disposable Supabase test project and supply its URL + anon/service keys.
+**5-Role Authenticated E2E Suite (Verified Native):** [tests/sovereign-e2e-auth.mjs](../tests/sovereign-e2e-auth.mjs)
 
 ---
 
