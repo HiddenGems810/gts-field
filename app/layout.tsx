@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { Archivo, IBM_Plex_Mono } from "next/font/google";
 import AuthRecoveryListener from "@/components/auth-recovery-listener";
 import { restoreColorTheme } from "@/lib/color-theme";
@@ -39,10 +40,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       className={`${archivo.variable} ${ibmPlexMono.variable}`}
       data-scroll-behavior="smooth"
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: restoreColorTheme }} />
-      </head>
       <body>
+        <Script id="gts-color-theme" strategy="beforeInteractive">
+          {restoreColorTheme}
+        </Script>
         <AuthRecoveryListener />
         {children}
       </body>
