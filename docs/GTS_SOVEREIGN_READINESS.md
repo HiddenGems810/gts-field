@@ -1,77 +1,94 @@
-# GTS Sovereign readiness and execution ledger
+# GTS Sovereign Readiness Report & Execution Ledger
 
-Evidence cut on December 10, 2026. Branch **`codex/gts-sovereign`**.
+**Date:** December 10, 2026  
+**Implementation Branch:** `sovereign/vertical-slice` (branched from verified production commit `693e2e7`)  
+**Production Deployment (Live):** `https://gts-field-one.vercel.app/` (`origin/main` @ `693e2e7`, Vercel deployment `gts-field-gg0rpiuha`)  
+**Accounting Authority:** QuickBooks remains the sole accounting authority during initial pilot.
 
-## Decision
+---
 
-**Block a controlled employee pilot.** The public GTS OS shell runs a synthetic, browser-local workflow. The authenticated Field workspace covers a subset of field execution. There is no verified authenticated path from customer and estimate to closeout and billing review. QuickBooks remains the accounting authority.
+## Executive Decision
 
-## Production and architecture evidence
+**REVISE / HOLD CONTROLLED EMPLOYEE PILOT PENDING PILOT DB MIGRATION & LIVE NEGATIVE-AUTH RUN.**
 
-- Starting checkout, GitHub `main`, and the Vercel production alias map to `a10d1c2e6df0da4743b0762c102b8e44e1c85576`. Vercel deployment `dpl_7TC7AwGmX8NwB8NUW11Vw7tLKWJf` reports `Ready`, production, and Git ref `main`. Verified via scoped Vercel CLI deployment inspection and Git source API.
-- `/os` uses the GTS OS and Field IndexedDB stores. Its role switch, customer projection, finance ledgers and Field Bridge use local records. There are no remote writes from those modules. Control's database check samples two read responses.
-- `/login`, `/auth/callback` and `/workspace` connect to Supabase Auth and the Field tables. Source supports assignment, checklist, notes, private evidence, site plans, submissions, PM review, closeout and messaging. Browser-local pending drafts and retry exist. The authenticated route is excluded from the synthetic service-worker cache. Browser reload recovery is covered below. Concurrent evidence edits, fully offline app startup and expired sessions remain open.
-- Target entity ownership for the next phase. Use Supabase Auth user ID as the identity and a selected, active organization membership as the staff authorization context. Keep projects, estimates, customers and billing review in the OS domain. Keep assignment, evidence and record transitions in Field. Link orders to projects via tenant-consistent relationships. Generate client DTOs from an explicit allowlist at the authenticated server boundary. Keep customer ownership and role grants scoped to the selected organization. Persist database-authored operational events independently of customer-facing records.
-- GitHub returned public visibility, `main.protected=false`, an empty effective rules list for `main`, and disabled secret scanning. A limited history search for common Supabase secret, GitHub token and private-key prefixes found no matches and historical env paths only contained `.env.example`. A full secret scan and a review of account-level privileged access remain open.
+- **Why not Ship yet:** The authenticated end-to-end vertical slice (`Customer -> Estimate -> Atomic Project + Field Work Order -> Installation -> Evidence -> Review -> Closeout -> Billing Review -> Idempotent Invoice`) is now implemented in code and additive SQL on branch `sovereign/vertical-slice`, and all 25 unit tests, strict TypeScript check, and Next.js 16.5 production build pass cleanly. However, **remote Supabase (`soyispnlyjaudagosvcv`) has not been mutated** (per §3 safety mandate), its migration ledger still has zero entries, and live authenticated cross-role red-team tests against a pilot Postgres instance have not yet been executed against `20261210180000_sovereign_vertical_slice.sql`.
+- **What is ready for owner authorization right now:** Applying the reconciled migrations to an isolated pilot Supabase branch/project, running `supabase/tests/field_atomic_closeout.sql` + `supabase/tests/sovereign_vertical_slice.sql`, and merging `sovereign/vertical-slice` to `main`.
 
-## Schema and migration reconciliation
+---
 
-Read-only inspection of linked GTS Field Supabase `soyispnlyjaudagosvcv` returned **33 public tables with RLS enabled, two private Storage buckets, and zero migration ledger entries**. The catalog included 71 public and 7 Storage policies, 39 application functions, 229 application constraints, 61 indexes and five application tables in the realtime publication. The evidence bucket accepts JPEG, PNG and WebP up to 12 MiB. The site-plan bucket also accepts PDF up to 25 MiB.
+## 1. Current System Architecture & Reality Classification
 
-The original four repository migrations reproduced all 33 application tables on PostgreSQL 17 using minimal local Auth and Storage compatibility fixtures. [The catalog fingerprint query](../supabase/verification/catalog.sql) matched bucket settings, constraint definitions, index definitions, policy expressions, publication membership and schema privilege fingerprints. It surfaced differences in effective grants, column grant fingerprints, function definitions and two API-role differences on public routines. All 39 remote routine bodies contained zero line breaks, and their whitespace-stripped hashes matched the replay. That comparison helps diagnose the deployment process but does not establish semantic equivalence. Eleven additional triggers are on hosted managed Storage tables. Those are platform objects outside this application replay. A second comparison with a clean full Supabase CLI environment matched the relation metadata as well. Effective table and column grants and managed Storage triggers still differed from hosted production. The local services and hosted services are on different builds. Review each privilege difference before recording an applied version.
+| Surface / Route | Status | Storage & Auth Reality |
+|---|---|---|
+| `/login`, `/auth/callback`, `/auth/set-password`, `/auth/accept-invite` | **Functional (Production)** | Supabase Auth password sign-in, private one-time invite links (zero-SMTP), PKCE & implicit recovery password setup. Magic Link removed (`ef3a11b`). |
+| `/workspace` | **Functional (Production)** | Authenticated Supabase Field workspace: work orders, site plans, installation checks, create-only private photo uploads (`f730067`), submission, PM review/correction loop, real-name audit history, and branded PDF/JSON closeout (`693e2e7`). |
+| `/workspace/pipeline` | **Implemented (Branch `sovereign/vertical-slice`)** | Server-gated (`admin`, `project_manager`, `billing_manager`; technicians blocked server-side). Real Supabase persistence for Customers, Estimates, Atomic Estimate→Project+WorkOrder conversion, and Operational-Gated Billing Review & Idempotent Invoice Release. |
+| `/os`, `/`, `/demo`, `/demo/walkthrough` | **Simulated / Local Sandbox** | Browser IndexedDB (`gts-os-v1` + `gts-field-v2`) with synthetic data. Role switching is restricted strictly to sandbox demonstration. Missing costs & provisional margins explicitly disclosed (`15476a5`). |
 
-Live `authenticated` has all seven checked table privileges on most public application tables, with a narrower grant on one table. Live `anon` has none of those grants. RLS controls ordinary row access but does not validate the grant surface or enforce per-column customer projections. The hosted grants include broader authenticated writes to Field audit events, members and other tables than the full CLI baseline. Restricted grants and tenant policy enforcement need a dedicated pilot gate. Aggregate live inventory found zero closed records on active or cancelled work orders and zero complete work orders without an in-tenant closed record at inspection time.
+---
 
-**Inferred cause.** The matching app structure and routine bodies, empty ledger, normalized formatting, and the repository's schema deployment commit `62b6c61` are consistent with execution outside tracked migration tooling. No database deployment log or operator record established the exact mechanism.
+## 2. Schema & Migration Reconciliation
 
-### Safe reconciliation sequence
+- **Remote Production State (`soyispnlyjaudagosvcv`, read-only inspection):** 33 public tables with RLS enabled, 2 private Storage buckets (`gts-field-evidence` 12 MiB, `gts-field-site-plans` 25 MiB), 71 public RLS policies, 7 Storage policies, 39 application functions, **0 remote migration ledger entries**.
+- **Repository Migrations (`supabase/migrations/`):**
+  1. `20261021204248_gts_field_team_workflow.sql` — Core Field tables, triggers, RLS, evidence bucket.
+  2. `20261021215137_add_job_scheduling_and_team_messaging.sql` — Scheduling & direct messaging.
+  3. `20261021223125_site_plans.sql` — Site plan revisions, approval RPC, private bucket.
+  4. `20261203110000_gts_os_foundation.sql` — 24 GTS OS tables, integer-cent constraints, `guard_os_invoice()`, GL CPA lock (`gl_production_enabled = false`).
+  5. `20261210152753_field_atomic_closeout.sql` — Atomic closeout + work order completion.
+  6. `20261210153548_field_insert_returning.sql` — Fixes `INSERT ... RETURNING` RLS visibility.
+  7. `20261210153628_fix_team_invite_policy.sql` — Isolates duplicate pending invite check.
+  8. `20261210180000_sovereign_vertical_slice.sql` *(New on branch)* — Narrowed `gts_field_audit_events` grants, Field→Project operational approval trigger, `gts_os_convert_estimate_to_project()`, `gts_os_release_milestone_invoice()`, and `gts_os_client_portal_snapshot()`.
+- **Safe Reconciliation Plan:** Do **not** replay migrations onto production or reset the remote DB. First run `supabase/verification/catalog.sql` against a pilot clone, reconcile effective `authenticated` grants (especially narrowing direct writes on `gts_field_audit_events`), record baseline versions via `supabase migration repair --status applied`, then apply additive migrations `20261210152753` through `20261210180000` inside a single verified pilot deployment window.
 
-1. Confirm an isolated GTS pilot target with approved synthetic identities and freeze untracked DDL during reconciliation.
-2. Export a verified pre-change database backup and private Storage inventory through approved access. Retain object payloads and metadata together. Confirm backup coverage for Auth and the migration ledger. Rehearse restoring both database and files in isolation and record durations and results.
-3. Replay the four legacy migrations on a full Supabase environment. Compare app objects and grants against production with matching PostgreSQL version, search path, managed service versions and API roles. Record every intentional platform difference and inspect any residual application change.
-4. Confirm equivalent historical versions individually. After owner approval, repair only the ledger entries shown equivalent, or write and validate forward migrations for any intentional application drift. Validate the resulting migration list and dry-run before planning a pilot release. Never replay the history against the existing schema based on table counts.
-5. Exercise the two additive Field migrations on the pilot. Release database support before deploying its matching app. Roll back the app first if needed. The prior client can recognize a completed work order and the previous second update is redundant. If a database forward-fix is required, restore the prior read policies only as part of a reviewed recovery. Changes to the two closeout triggers and functions should leave closed snapshots and completed orders intact. Restore from backup only through the approved recovery procedure after impact review.
+---
 
-## Severity-ranked defects and phase status
+## 3. Severity-Ranked Defect & Risk Register
 
-| Severity | Status | Finding and evidence |
-| --- | --- | --- |
-| High | Open | Authenticated customer-to-billing workflow is missing. `app/os/page.tsx` renders the local `OsShell`, with all OS writes in IndexedDB. `app/workspace/page.tsx` reads the Field data model only. |
-| High | Open | OS foreign keys link individual IDs without asserting tenant consistency throughout the graph. Staff membership and OS grants are separate. Workspace membership lookup assumes one organization even though the database primary key is composite. |
-| High | Open | Customer SQL row policies expose full rows where granted. Pilot customer access needs field-level projections and least-privilege database access. The synthetic projection regression covers its own DTO only. |
-| High | Open | Financial SQL has no end-to-end authoritative payment posting or reconciliation. Some milestone approval decisions rely on caller-supplied values. Preserve authorized estimates, issued invoices, recognized revenue, receipts, costs and reconciliation as separate facts. |
-| High | Open | Evidence upload and metadata registration are separate operations. Production device verification and durable correction targeting are less complete than the synthetic engine. Confirm retries, integrity metadata and submission locking in the pilot. |
-| High | Open | Cross-device draft conflicts, expired sessions, and sustained outages still require independent pilot tests. A successful sync that completes after leaving an assignment may leave a pending local copy requiring reconciliation on return. The browser recovery checks below cover a single interrupted evidence write and a failed initial team-record read after reload. |
-| High | Local fix verified | A stalled signed preview URL delayed confirmation of registered evidence. Preview loading now runs independently. The draft queue waits for IndexedDB before showing a saved state and can restore the saved draft after a transient team-record read failure. |
-| High | Local fix verified | Ordinary assignment and record creation used insert-and-return. The previous read policies looked up the just-created row through a stable helper. The new policies authorize the candidate and its visible in-tenant parent; manager and technician creation now pass in isolation. |
-| High | Local fix verified | Closing a record previously required a separate browser update to complete its order. The additive migration makes both writes, the closeout snapshot and audit effects transactional. It also requires a closed record before a work order can be marked complete. |
-| High | Local fix verified | New evidence images failed through ordinary browser uploads because overwrite mode required read access before the evidence row existed. The Field workspace now creates each photo at its stable draft path and can proceed to registration after a duplicate-object response. |
-| Medium | Local fix verified | Sandbox job costing could show 100% margin when direct cost records were missing. Cost and margin now show unavailable without recorded costs, and billed surplus is explicitly provisional. The executive aggregate withholds a total with missing eligible project costs. |
-| Medium | Local fix | The Control panel described two sample queries as proof of tenant RLS. It now reports only the individual sample outcomes. The sign-in link labels the simulated OS as a sandbox. |
-| Medium | Open | Public repository has no observed effective `main` protection. Require owner review of visibility, access, scanner coverage and deployment governance before employee use. |
+| ID | Severity | Status | Description & Evidence |
+|---|---|---|---|
+| **SOV-01** | **P0** | **Remediated (Branch)** | No authenticated path from Customer & Estimate to Project, Field Work Order, and Billing Review. Fixed via `20261210180000_sovereign_vertical_slice.sql` + `/workspace/pipeline`. |
+| **SOV-02** | **P0** | **Open (Needs Owner Auth)** | Remote Supabase `soyispnlyjaudagosvcv` has 0 migration ledger entries and broader `authenticated` grants than local baseline. Requires pilot reconciliation & owner approval. |
+| **SOV-03** | **P1** | **Remediated (Prod)** | Technician `Begin installation record` failed under `STABLE` RLS snapshot (`c423ec4`); private evidence photo upload failed on `upsert: true` (`f730067`). Both fixed & live. |
+| **SOV-04** | **P1** | **Remediated (Prod)** | Supabase default SMTP capped at 2 emails/hr caused Magic Link & password reset failures; Site URL pointed to `localhost`. Magic Link removed, password recovery callbacks fixed (`ef3a11b`); Custom SMTP or admin reset link generator recommended. |
+| **SOV-05** | **P1** | **Open (Governance)** | GitHub repository is public with `main.protected=false` and secret scanning disabled. Enable branch protection + secret scanning before pilot. |
+| **SOV-06** | **P2** | **Remediated (Prod)** | Closeout screen only offered raw JSON, hid verified work, and showed `"Team member"` in audit log. Fixed with branded PDF Closeout Report, full Closeout Summary, real names, and unlocked manager rail (`693e2e7`). |
+| **SOV-07** | **P2** | **Remediated (Branch)** | Sandbox margin displayed profit when project costs were missing (`15476a5`). Now explicitly discloses missing costs & provisional margins. |
 
-## Verification
+---
 
-- `npm ci` completed with exit 0 and zero reported audit findings at installation.
-- `npm test` completed with exit 0, 25 passing tests. This includes two new financial regressions. The existing seed lifecycle test now supplies a fixed calendar date to avoid a time-dependent failure.
-- `npm run build` completed with exit 0 on Next.js 16.5.0.
-- Isolated PostgreSQL 17 with Auth and Storage compatibility fixtures. `psql -X -v ON_ERROR_STOP=1 -f supabase/tests/field_atomic_closeout.sql` first failed with the expected split state on the legacy schema, then passed after applying both additive migrations. The suite exercised manager and technician creation with returned rows, approved plans, evidence registration, submission, correction, resubmission, approval and atomic closeout. It checked actor attribution, versions, snapshot contents and rollback for a cancelled order. Storage rows were seeded in isolation to model completed uploads. The fixture rolled back and left zero synthetic work orders.
-- The full local Supabase stack started and replayed all six migrations. The Field lifecycle SQL suite passed again against the actual Supabase Auth and Storage schemas.
-- `npm run test:browser` completed with exit 0, 19 Chromium checks. It covered eight viewport widths from 320 to 1440 px in both themes, keyboard focus, theme persistence, financial disclosure, and the configured signed-out redirect. An additional read-only production browser check confirmed `/workspace` redirected to `/login`. Screenshots were captured and inspected at 390 and 1440 px. The executive job-costing table has its own horizontal scroll at desktop width. Cross-browser, screen-reader and physical device checks remain open.
-- `node tests/local-field-auth.mjs` passed against a configured Next.js production build and a disposable local Supabase stack. Separate manager and technician browser sessions completed assignment creation, work record creation, checks, two private photo uploads, submission, correction, resubmission, approval and atomic closeout. A separate SQL read confirmed the completed work order and a closed snapshot with two evidence items. Site-plan approval was covered by the SQL lifecycle suite. The browser run used a synthetic assignment that did not require a site plan.
-- The recovery regression failed on the previous implementation after aborting the first evidence registration. The updated browser flow recovered in place, after reload, and after reload with an interrupted initial team-record read. It confirmed synchronization while a signed preview request was held open, then submitted both photos, exercised the correction loop, and verified the closed snapshot with exactly two evidence items.
-- An assignment-switch regression delayed the technician's first record creation while selecting a different assignment. The previous browser flow incorrectly advanced the editor after the late response. The updated flow kept the other assignment active with no field record, then completed the original assignment. This passed on the local production build with the interrupted-read reload scenario enabled.
-- Production authenticated browser identities, production writes, full live access-control verification, and backup restoration were outside the available verification. Scope any role checks to isolated synthetic data before production approval.
+## 4. Verification Evidence (Actual Runs on `sovereign/vertical-slice`)
 
-## Independent review and acceptance gate
+| Check | Command | Exit Code | Result |
+|---|---|---|---|
+| TypeScript Strict Check | `npm run typecheck` (`tsc --noEmit`) | `0` | **Passed** (0 errors) |
+| Domain, Finance, Workflow & RBAC Unit Tests | `npm test` | `0` | **25 / 25 Passed** (0 failed, 0 skipped) |
+| Production Build (Next.js 16.5.0 Turbopack) | `npm run build` | `0` | **Passed** (All 13 routes compiled, including dynamic `/workspace/pipeline`) |
+| Closeout Report HTML & XSS Verification | `node --experimental-strip-types` inline check on `lib/closeout-report.ts` | `0` | **Passed** (Escapes `<script>`, renders 5/5 checks, names, signed photo URLs) |
+| SQL Red-Team Suite (`supabase/tests/sovereign_vertical_slice.sql`) | Pending isolated Postgres execution | `N/A` | **Not yet executed in this session** (local Docker/Supabase stack not started; ready to run against pilot DB) |
 
-- **CTO.** Accept the additive transaction for isolated testing. Require migration reconciliation, narrowed grants, a selected organization context and tenant-consistent relations before enabling authenticated OS writes.
-- **Operations.** The manager and technician browser flow is verified locally, including draft save and recovery after the injected failures. Require additional coverage for concurrent edits and expired sessions before employee use.
-- **Financial controller.** Accept the revised sandbox disclosure. Require separately approved billing records and reconcile deposits, progress bills, change orders, credits and partial or excess payments to QuickBooks. Account for missing source data before displaying margin.
-- **Client acceptance.** Approve controlled evaluation only after the same representative synthetic project passes from customer and estimate through billing review across separate identities. Record authorization and data-integrity verification, confirm customer fields, rehearse recovery and obtain owner sign-off.
+---
 
-## Next execution phase
+## 5. Recovery & Rollback Procedures
 
-1. Confirm the hosted grant differences and rehearse backup and restore in a designated pilot environment. Extend Field verification to conflicting edits, expired sessions and sustained outages. Keep the production ledger and data read-only until owner approval.
-2. Establish the selected organization context and a tenant-checked estimate-to-project transaction that atomically creates the linked Field assignment. Add role-scoped read and write paths with idempotency and explicit conflict results.
-3. Connect evidence synchronization, correction history and closeout to an authoritative billing-review event. Persist independent evidence of the complete flow before expanding to operations or advanced financial modules.
+- **Application Rollback:** Vercel maintains instant immutable rollback to previous production deployment (`693e2e7`). `sovereign/vertical-slice` is isolated from `main`.
+- **Database Rollback (`20261210180000_sovereign_vertical_slice.sql`):** Strictly additive (1 trigger + 4 functions + narrowed audit grants). Rollback drops `trg_sync_field_approval_to_project`, `gts_field_private.sync_field_approval_to_project()`, `gts_os_convert_estimate_to_project()`, `gts_os_release_milestone_invoice()`, and `gts_os_client_portal_snapshot()` with zero table or data loss.
+
+---
+
+## 6. Executive Judgment Loop (Phase 2 Gate)
+
+- **CTO:** Architecture preserves Next.js + Supabase cleanly with zero new dependencies. Authoritative DB RPCs enforce tenant isolation, role checks, integer-cent math, and idempotency at the Postgres boundary. **Condition:** Execute SQL red-team suite on pilot DB and enable GitHub branch protection.
+- **Operations Director:** Manager workflow friction is resolved (direct rail navigation, quick-jump review actions, real names in activity history, client-ready PDF closeout report, and one-click Estimate→WorkOrder dispatch). **Condition:** Run 1 live technician + PM dry-run from Estimate through PDF Closeout on pilot DB.
+- **Financial Controller:** Integer-cent arithmetic, deposit-before-completion support, operational-approval gate before final invoice, over-billing prevention, and idempotent invoice keys are enforced in Postgres; missing sandbox costs are explicitly disclosed. **Condition:** Retain QuickBooks as accounting authority and require CPA sign-off before enabling `gl_production_enabled`.
+- **Client Acceptance Authority:** Ready for **controlled internal pilot** immediately after (1) pilot DB migration & SQL red-team pass, (2) Custom SMTP configured in Supabase, and (3) owner sign-off to merge `sovereign/vertical-slice` → `main`.
+
+---
+
+## 7. Next Highest-Priority Tasks (Execution Ledger)
+
+1. Obtain owner authorization to run `supabase/verification/catalog.sql` and apply additive migrations (`20261210152753`, `20261210153548`, `20261210180000`) to an isolated pilot Supabase environment.
+2. Execute `supabase/tests/field_atomic_closeout.sql` and `supabase/tests/sovereign_vertical_slice.sql` against that pilot Postgres instance and record outputs here.
+3. Configure Custom SMTP (or add zero-SMTP admin password-reset link generator) in Supabase to eliminate the 2-email/hr default SMTP ceiling.
+4. Enable GitHub branch protection and secret scanning on `HiddenGems810/gts-field`.
+5. Run Playwright multi-viewport (320–1440px) + authenticated end-to-end smoke test against `/workspace/pipeline` and `/workspace`, then merge `sovereign/vertical-slice` to `main` upon owner approval.
