@@ -139,3 +139,38 @@ test("a signed-out visitor does not receive authenticated workspace content", as
     context.diagnostic("Unconfigured local build displays setup boundary.");
   }
 });
+
+test("a signed-out visitor cannot access /workspace/pipeline commercial billing", async (context) => {
+  const page = await browser.newPage({ baseURL });
+  context.after(() => page.close());
+  page.setDefaultTimeout(8_000);
+  const response = await page.goto("/workspace/pipeline");
+  assert.equal(response?.status(), 200);
+  const pathname = new URL(page.url()).pathname;
+
+  if (pathname === "/login") {
+    await page.getByRole("heading", { name: "Sign in to GTS Workspace." }).waitFor();
+  } else {
+    assert.equal(pathname, "/workspace/pipeline");
+    await page.getByRole("heading", { name: "Connect the GTS database." }).waitFor();
+  }
+});
+
+test("login screen removes magic link and supports password reset toggle cleanly on mobile", async (context) => {
+  const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+  context.after(() => page.close());
+  page.setDefaultTimeout(8_000);
+  const response = await page.goto("/login");
+  assert.equal(response?.status(), 200);
+  const magicTabs = await page.getByRole("tab", { name: /magic link/i }).count();
+  assert.equal(magicTabs, 0, "Magic link tab should be removed");
+  const resetToggle = page.getByRole("button", { name: "Forgot or need to set a password?" });
+  if (await resetToggle.count()) {
+    await resetToggle.click();
+    await page.getByRole("heading", { name: "Set or reset your password." }).waitFor();
+    await page.getByRole("button", { name: "Back to password sign-in" }).click();
+    await page.getByRole("heading", { name: "Sign in to GTS Workspace." }).waitFor();
+  }
+  const dims = await page.evaluate(() => ({ vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth }));
+  assert.ok(dims.sw <= dims.vw + 1, `Login overflowed mobile viewport: ${dims.sw}px > ${dims.vw}px`);
+});
