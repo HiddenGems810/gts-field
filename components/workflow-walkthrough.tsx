@@ -299,7 +299,7 @@ export default function WorkflowWalkthrough() {
                 </>
               ) : (
                 <>
-                  <span aria-hidden="true">{active === scenes.length - 1 ? "↺" : "▶"}</span>{" "}
+                  <span aria-hidden="true">{active === scenes.length - 1 ? "↺" : "▶︎"}</span>{" "}
                   {active === scenes.length - 1 ? "Replay tour" : "Start tour"}
                 </>
               )}
@@ -823,7 +823,7 @@ function VisualScene({ step }: { step: number }) {
             ARCHITECTURE <b>POSTGRES + IDB</b>
           </span>
           <article className="walk-queue-row is-done">
-            <i>🔒</i>
+            <i>RLS</i>
             <span>
               <b>Row-Level Security + Invite-Only Auth</b>
               <small>Tenant isolated · Tech wages hidden</small>
