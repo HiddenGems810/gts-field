@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3000",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/workflow.test.ts tests/v2-engine.test.ts tests/gts-os.test.ts tests/omega-phase1.test.ts tests/omega-phases234.test.ts",
+    "test": "node --experimental-strip-types --test tests/workflow.test.ts tests/v2-engine.test.ts tests/gts-os.test.ts tests/omega-phase1.test.ts tests/omega-phases234.test.ts tests/navigation.test.ts",
     "test:browser": "node --test tests/browser-smoke.test.mjs",
     "verify:sovereign": "node scripts/verify-sovereign.mjs"
   },
