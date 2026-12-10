@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -181,6 +181,7 @@ export default function SovereignPipeline({
   email,
   displayName,
   role,
+  initialSection = "home",
   canManageBilling,
   canManageProjects,
   serviceTemplates,
@@ -196,6 +197,7 @@ export default function SovereignPipeline({
   email: string;
   displayName: string;
   role: string;
+  initialSection?: HubSection;
   canManageBilling: boolean;
   canManageProjects: boolean;
   serviceTemplates: ServiceTemplate[];
@@ -207,7 +209,13 @@ export default function SovereignPipeline({
   fieldRecords: FieldRecordSummary[];
   team: TeamMember[];
 }) {
-  const [section, setSection] = useState<HubSection>("home");
+  const [section, setSection] = useState<HubSection>(() => {
+    if (initialSection === "proposals" && !canManageProjects) return "home";
+    if (initialSection === "customers" && !canManageProjects) return "home";
+    if (initialSection === "billing" && !canManageBilling) return "home";
+    return initialSection;
+  });
+  const [signedOut, setSignedOut] = useState(false);
   const [customers, setCustomers] = useState(initialCustomers);
   const [proposals, setProposals] = useState(initialProposals);
   const [documents, setDocuments] = useState(initialDocuments);
@@ -222,6 +230,7 @@ export default function SovereignPipeline({
   const [selectedCategories, setSelectedCategories] = useState<string[]>(["general_service"]);
   const [revenueClassification, setRevenueClassification] = useState("services");
   const [pricingMode, setPricingMode] = useState<ProposalPricingMode>("lump_sum");
+  const [subtotalDollarsInput, setSubtotalDollarsInput] = useState("");
   const [taxTreatment, setTaxTreatment] = useState<ProposalTaxTreatment>("taxable");
   const [taxRatePercent, setTaxRatePercent] = useState("0");
   const [customTaxDollars, setCustomTaxDollars] = useState("0");
@@ -230,6 +239,11 @@ export default function SovereignPipeline({
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfValidationNote, setPdfValidationNote] = useState("");
   const [uploadProgress, setUploadProgress] = useState("");
+  const [pendingUploadProposal, setPendingUploadProposal] = useState<{
+    id: string;
+    estimateNumber: string;
+    title: string;
+  } | null>(null);
   const [lineItems, setLineItems] = useState<LineItemDraft[]>([
     { id: "line-1", description: "", category: "services", quantity: "1", unitPriceDollars: "" },
   ]);
@@ -243,17 +257,79 @@ export default function SovereignPipeline({
   const [approverName, setApproverName] = useState("");
   const [acceptanceSource, setAcceptanceSource] = useState<string>("signed_pdf");
   const [acceptanceRef, setAcceptanceRef] = useState("");
+  const [termsConfirmed, setTermsConfirmed] = useState(false);
   const [assignTechByProposal, setAssignTechByProposal] = useState<Record<string, string>>({});
 
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
+  const navigateSection = useCallback(
+    (next: HubSection) => {
+      if ((next === "proposals" || next === "customers") && !canManageProjects) return;
+      if (next === "billing" && !canManageBilling) return;
+      setSection(next);
+      setErrorMessage("");
+      if (typeof window !== "undefined") {
+        const nextUrl = next === "home" ? "/workspace/pipeline" : `/workspace/pipeline?section=${next}`;
+        if (window.location.pathname + window.location.search !== nextUrl) {
+          window.history.pushState({ section: next }, "", nextUrl);
+        }
+      }
+    },
+    [canManageBilling, canManageProjects],
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const param = new URLSearchParams(window.location.search).get("section");
+      const valid: HubSection[] = ["home", "proposals", "jobs", "customers", "billing"];
+      const candidate = (valid.includes(param as HubSection) ? param : "home") as HubSection;
+      if ((candidate === "proposals" || candidate === "customers") && !canManageProjects) {
+        setSection("home");
+      } else if (candidate === "billing" && !canManageBilling) {
+        setSection("home");
+      } else {
+        setSection(candidate);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [canManageBilling, canManageProjects]);
+
+  async function handleSignOut() {
+    setSignedOut(true);
+    const { error } = await createSupabaseBrowserClient().auth.signOut();
+    if (!error) {
+      window.location.assign("/login");
+    } else {
+      setSignedOut(false);
+      setErrorMessage("Sign out could not finish. Refresh and retry.");
+    }
+  }
+
   const technicians = team.filter((member) => member.role === "technician");
   const workflowPreview = mergeWorkflowRequirements(selectedCategories, serviceTemplates);
 
-  // Action-first homepage attention counters (plain English, zero noise)
-  const proposalsAwaitingClient = proposals.filter((p) => p.status === "draft" || p.status === "submitted" || p.status === "sent");
+  // Live financial preview so tax ($0.00 or configured rate/amount) is always visible upfront
+  const previewSubtotalCents =
+    pricingMode === "itemized"
+      ? lineItems.reduce(
+          (sum, item) => sum + Math.round(Number(item.quantity || "0") * Math.round(Number(item.unitPriceDollars || "0") * 100)),
+          0,
+        )
+      : Math.round(Number(subtotalDollarsInput || "0") * 100);
+  const previewTaxCents =
+    taxTreatment === "tax_exempt"
+      ? 0
+      : taxTreatment === "custom"
+        ? Math.round(Number(customTaxDollars || "0") * 100)
+        : Math.round((previewSubtotalCents * Math.round(Number(taxRatePercent || "0") * 100)) / 10000);
+  const previewTotalCents = Math.max(0, previewSubtotalCents + previewTaxCents);
+
+  // Action-first homepage attention counters (plain English; drafts separated from sent proposals!)
+  const draftProposals = proposals.filter((p) => p.status === "draft");
+  const proposalsAwaitingClient = proposals.filter((p) => p.status === "submitted" || p.status === "sent");
   const proposalsReadyToStart = proposals.filter((p) => p.status === "accepted" || p.status === "approved");
   const jobsAwaitingReview = fieldRecords.filter((r) => r.phase === "submitted");
   const projectsReadyToBill = projects.filter((proj) => {
@@ -450,6 +526,23 @@ export default function SovereignPipeline({
               : "30% Deposit / 40% Progress / 30% Final";
       }
 
+      // If a previous attempt saved the proposal but the PDF upload was interrupted, resume attaching to that exact proposal (ZERO duplicates!)
+      if (pendingUploadProposal) {
+        if (!pdfFile) throw new Error("Choose a verified PDF file to finish attaching it to the saved proposal.");
+        await uploadProposalPdfForEstimate(pendingUploadProposal.id, pdfFile);
+        await refreshCommercialData();
+        const finished = pendingUploadProposal;
+        setPendingUploadProposal(null);
+        setPdfFile(null);
+        setPdfValidationNote("");
+        setUploadProgress("");
+        setSubtotalDollarsInput("");
+        setShowProposalForm(false);
+        setStatusMessage(`PDF attached to "${finished.title}" (${finished.estimateNumber}).`);
+        formElement.reset();
+        return;
+      }
+
       const supabase = createSupabaseBrowserClient();
       const { data: created, error: createErr } = await supabase.rpc("gts_os_create_proposal", {
         target_organization_id: organizationId,
@@ -478,13 +571,25 @@ export default function SovereignPipeline({
 
       const estId = (created as { estimate_id: string }).estimate_id;
       if (pdfFile) {
-        await uploadProposalPdfForEstimate(estId, pdfFile);
+        try {
+          await uploadProposalPdfForEstimate(estId, pdfFile);
+        } catch (uploadErr) {
+          await refreshCommercialData();
+          setPendingUploadProposal({ id: estId, estimateNumber, title });
+          setUploadProgress("");
+          setErrorMessage(
+            `Proposal "${title}" (${estimateNumber}) was saved, but uploading the PDF was interrupted (${uploadErr instanceof Error ? uploadErr.message : "network error"}). Click "Retry PDF Upload" below to finish attaching it — no duplicate proposal will be created.`,
+          );
+          return;
+        }
       }
 
       await refreshCommercialData();
+      setPendingUploadProposal(null);
       setPdfFile(null);
       setPdfValidationNote("");
       setUploadProgress("");
+      setSubtotalDollarsInput("");
       setShowProposalForm(false);
       setStatusMessage(
         `Proposal "${title}" (${estimateNumber}) saved as ${friendlyProposalStatus(initialStatus)} (${formatMoney((created as { total_cents: number }).total_cents)}).`,
@@ -546,6 +651,7 @@ export default function SovereignPipeline({
       setAcceptTargetId(null);
       setApproverName("");
       setAcceptanceRef("");
+      setTermsConfirmed(false);
       setStatusMessage("Client approval saved and approved PDF locked. You can now start the project.");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Could not save client approval.");
@@ -598,7 +704,7 @@ export default function SovereignPipeline({
           ? `Project ${result.project_code} is already active.`
           : `Project ${result?.project_code ?? workOrderCode} started and sent to Jobs.`,
       );
-      setSection("jobs");
+      navigateSection("jobs");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Could not start project.");
     } finally {
@@ -642,13 +748,24 @@ export default function SovereignPipeline({
   function openQuickUploadProposal() {
     setEntryMode("pdf_upload");
     setShowProposalForm(true);
-    setSection("proposals");
+    navigateSection("proposals");
+  }
+
+  if (signedOut) {
+    return <main className="team-shell"><p className="team-loading">Closing your secure session…</p></main>;
   }
 
   return (
     <main className="team-shell">
       <header className="team-header">
-        <a className="team-brand" href="/workspace/pipeline">
+        <a
+          className="team-brand"
+          href="/workspace/pipeline"
+          onClick={(e) => {
+            e.preventDefault();
+            navigateSection("home");
+          }}
+        >
           <img src="/brand/gts-field-wordmark.png" alt="GTS" width="493" height="105" />
         </a>
         <nav className="hub-nav" aria-label="Business Hub navigation">
@@ -658,10 +775,7 @@ export default function SovereignPipeline({
               type="button"
               className={`hub-nav-btn${section === item.id ? " is-active" : ""}`}
               aria-current={section === item.id ? "page" : undefined}
-              onClick={() => {
-                setSection(item.id);
-                setErrorMessage("");
-              }}
+              onClick={() => navigateSection(item.id)}
             >
               <span>{item.label}</span>
               {typeof item.count === "number" && item.count > 0 && <em>{item.count}</em>}
@@ -675,6 +789,7 @@ export default function SovereignPipeline({
             <strong>{displayName}</strong>
             <small>{role.replaceAll("_", " ")}</small>
           </span>
+          <button className="team-signout" type="button" onClick={() => void handleSignOut()}>Sign out</button>
         </div>
       </header>
 
@@ -702,7 +817,7 @@ export default function SovereignPipeline({
                 </button>
               )}
               {canManageProjects && (
-                <button type="button" className="hub-action-card" onClick={() => setSection("customers")}>
+                <button type="button" className="hub-action-card" onClick={() => navigateSection("customers")}>
                   <strong>Add a Customer</strong>
                   <span>Save contact and billing details for a new client.</span>
                 </button>
@@ -712,7 +827,7 @@ export default function SovereignPipeline({
                 <span>Assign technicians, check progress, and approve finished work.</span>
               </a>
               {canManageBilling && (
-                <button type="button" className="hub-action-card" onClick={() => setSection("billing")}>
+                <button type="button" className="hub-action-card" onClick={() => navigateSection("billing")}>
                   <strong>Prepare Invoices</strong>
                   <span>See approved projects ready for deposit or final billing.</span>
                 </button>
@@ -735,7 +850,7 @@ export default function SovereignPipeline({
                   </a>
                 )}
                 {proposalsReadyToStart.length > 0 && canManageProjects && (
-                  <button type="button" className="hub-attention-row" onClick={() => setSection("proposals")}>
+                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("proposals")}>
                     <div>
                       <strong>{proposalsReadyToStart.length} approved proposal{proposalsReadyToStart.length === 1 ? "" : "s"} ready to start</strong>
                       <small>Assign a technician and create the active project.</small>
@@ -744,7 +859,7 @@ export default function SovereignPipeline({
                   </button>
                 )}
                 {projectsReadyToBill.length > 0 && canManageBilling && (
-                  <button type="button" className="hub-attention-row" onClick={() => setSection("billing")}>
+                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("billing")}>
                     <div>
                       <strong>{projectsReadyToBill.length} project{projectsReadyToBill.length === 1 ? "" : "s"} ready to bill</strong>
                       <small>Prepare deposit or final completion invoices.</small>
@@ -753,18 +868,28 @@ export default function SovereignPipeline({
                   </button>
                 )}
                 {proposalsAwaitingClient.length > 0 && canManageProjects && (
-                  <button type="button" className="hub-attention-row" onClick={() => setSection("proposals")}>
+                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("proposals")}>
                     <div>
-                      <strong>{proposalsAwaitingClient.length} open proposal{proposalsAwaitingClient.length === 1 ? "" : "s"} awaiting client approval</strong>
+                      <strong>{proposalsAwaitingClient.length} sent proposal{proposalsAwaitingClient.length === 1 ? "" : "s"} awaiting client approval</strong>
                       <small>Record approval as soon as the client signs off.</small>
                     </div>
                     <span>View proposals →</span>
                   </button>
                 )}
+                {draftProposals.length > 0 && canManageProjects && (
+                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("proposals")}>
+                    <div>
+                      <strong>{draftProposals.length} unfinished draft proposal{draftProposals.length === 1 ? "" : "s"}</strong>
+                      <small>Review totals and mark as sent when ready for the client.</small>
+                    </div>
+                    <span>Review drafts →</span>
+                  </button>
+                )}
                 {jobsAwaitingReview.length === 0 &&
                   proposalsReadyToStart.length === 0 &&
                   projectsReadyToBill.length === 0 &&
-                  proposalsAwaitingClient.length === 0 && (
+                  proposalsAwaitingClient.length === 0 &&
+                  draftProposals.length === 0 && (
                     <div className="team-empty">
                       <strong>You’re all caught up.</strong>
                       <p>Upload a client proposal PDF or add a customer whenever you’re ready to start the next project.</p>
@@ -891,7 +1016,16 @@ export default function SovereignPipeline({
                     {pricingMode === "lump_sum" && (
                       <label className="onboarding-field">
                         <span>PROPOSAL AMOUNT (USD)</span>
-                        <input name="subtotal_dollars" type="number" step="0.01" min="1" required placeholder="4500.00" />
+                        <input
+                          name="subtotal_dollars"
+                          type="number"
+                          step="0.01"
+                          min="1"
+                          required
+                          value={subtotalDollarsInput}
+                          onChange={(e) => setSubtotalDollarsInput(e.target.value)}
+                          placeholder="4500.00"
+                        />
                       </label>
                     )}
                     <label className="onboarding-field">
@@ -902,6 +1036,14 @@ export default function SovereignPipeline({
                       </select>
                     </label>
                   </div>
+
+                  {previewSubtotalCents > 0 && (
+                    <p className="workflow-activation-hint" role="status">
+                      <strong>Proposal Total Preview:</strong> Subtotal {formatMoney(previewSubtotalCents)} + Tax{" "}
+                      {formatMoney(previewTaxCents)} ({taxTreatment === "tax_exempt" ? "Tax-Exempt" : taxTreatment === "custom" ? "Custom Tax" : `${taxRatePercent || "0"}%`}) ={" "}
+                      <strong>{formatMoney(previewTotalCents)}</strong>. Open options below to adjust tax or payment schedule.
+                    </p>
+                  )}
 
                   {/* Progressive disclosure: keeps the form effortless for everyday uploads while preserving full enterprise power! */}
                   <details className="pipeline-advanced">
@@ -1050,8 +1192,29 @@ export default function SovereignPipeline({
                     </div>
                   </details>
 
+                  {pendingUploadProposal && (
+                    <div className="team-conflict-backup" role="status">
+                      <span>
+                        Proposal <strong>{pendingUploadProposal.estimateNumber}</strong> is already saved — retrying will only attach your PDF (no duplicate proposal will be created).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingUploadProposal(null);
+                          setErrorMessage("");
+                        }}
+                      >
+                        Start a different proposal
+                      </button>
+                    </div>
+                  )}
+
                   <button className="inline-primary" type="submit" disabled={busy || !selectedCustomerId}>
-                    {entryMode === "pdf_upload" ? "Save proposal & upload PDF →" : "Save proposal →"}
+                    {pendingUploadProposal
+                      ? "Retry PDF Upload →"
+                      : entryMode === "pdf_upload"
+                        ? "Save proposal & upload PDF →"
+                        : "Save proposal →"}
                   </button>
                 </form>
               </section>
@@ -1095,6 +1258,12 @@ export default function SovereignPipeline({
                       </div>
                     )}
 
+                    {prop.entry_mode === "pdf_upload" && propDocs.length === 0 && (
+                      <div className="team-conflict-backup" role="status">
+                        <span>PDF attachment is missing (upload may have been interrupted). Attach the PDF below before sending or approving.</span>
+                      </div>
+                    )}
+
                     {prop.status !== "declined" && prop.status !== "withdrawn" && prop.status !== "superseded" && (
                       <div className="pipeline-row-actions">
                         {canAccept && (
@@ -1105,6 +1274,7 @@ export default function SovereignPipeline({
                             onClick={() => {
                               setAcceptTargetId(acceptTargetId === prop.id ? null : prop.id);
                               setApproverName(cust?.contact_name ?? "");
+                              setTermsConfirmed(false);
                             }}
                           >
                             {acceptTargetId === prop.id ? "Cancel" : "Mark as Approved by Client →"}
@@ -1127,8 +1297,8 @@ export default function SovereignPipeline({
                           </>
                         )}
 
-                        <label className="secondary-inline-btn">
-                          Upload Newer PDF
+                        <label className={prop.entry_mode === "pdf_upload" && propDocs.length === 0 ? "inline-primary" : "secondary-inline-btn"}>
+                          {propDocs.length === 0 ? "Attach Missing PDF" : "Upload Newer PDF"}
                           <input
                             type="file"
                             accept="application/pdf,.pdf"
@@ -1157,7 +1327,14 @@ export default function SovereignPipeline({
 
                     {acceptTargetId === prop.id && (
                       <div className="pipeline-subcard">
-                        <span className="team-kicker">CONFIRM CLIENT APPROVAL</span>
+                        <span className="team-kicker">CONFIRM CLIENT APPROVAL &amp; FINANCIAL TERMS</span>
+                        <div className="proposal-doc-pill">
+                          <span>
+                            Subtotal <strong>{formatMoney(prop.subtotal_cents)}</strong> · Tax{" "}
+                            <strong>{formatMoney(prop.tax_cents)}</strong> ({prop.tax_treatment === "tax_exempt" ? "Tax-Exempt" : prop.tax_treatment === "custom" ? "Custom Tax" : `${(prop.tax_rate_bps / 100).toFixed(2)}%`}) · Total{" "}
+                            <strong>{formatMoney(prop.total_cents || prop.subtotal_cents)}</strong> · {prop.billing_terms}
+                          </span>
+                        </div>
                         <div className="form-grid">
                           <label className="onboarding-field">
                             <span>WHO APPROVED IT?</span>
@@ -1174,7 +1351,17 @@ export default function SovereignPipeline({
                             <input value={acceptanceRef} onChange={(e) => setAcceptanceRef(e.target.value)} placeholder="PO-9921" />
                           </label>
                         </div>
-                        <button type="button" className="inline-primary" disabled={busy || !approverName.trim()} onClick={() => void handleRecordAcceptance(prop.id)}>
+                        <label className="site-plan-required-toggle">
+                          <input
+                            type="checkbox"
+                            checked={termsConfirmed}
+                            onChange={(e) => setTermsConfirmed(e.target.checked)}
+                          />
+                          <span>
+                            I confirm the subtotal ({formatMoney(prop.subtotal_cents)}), tax ({formatMoney(prop.tax_cents)}), total ({formatMoney(prop.total_cents || prop.subtotal_cents)}), and payment schedule match the client’s accepted proposal.
+                          </span>
+                        </label>
+                        <button type="button" className="inline-primary" disabled={busy || !approverName.trim() || !termsConfirmed} onClick={() => void handleRecordAcceptance(prop.id)}>
                           Save client approval →
                         </button>
                       </div>

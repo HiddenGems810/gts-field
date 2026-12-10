@@ -79,3 +79,19 @@ test("presentation work orders group approval and correction states for the revi
   assert.equal(demoJobFilter("complete"), "completed");
   assert.equal(demoJobFilter("cancelled"), "cancelled");
 });
+
+test("general-service projects submit with completion note only (zero surveillance checks or camera photos)", () => {
+  const noteOnly = { ...createDefaultRecord(), note: "Office Wi-Fi access points configured and tested." };
+  assert.deepEqual(
+    validateForSubmission(noteOnly, true, { requiresDevices: false, requiresCoveragePhotos: false }),
+    [],
+  );
+  assert.deepEqual(
+    validateForSubmission(createDefaultRecord(), true, { requiresDevices: false, requiresCoveragePhotos: false }),
+    ["write a field note"],
+  );
+  assert.deepEqual(
+    validateForSubmission(noteOnly, true, { requiresDevices: true, requiresCoveragePhotos: false }),
+    ["add an installed-device photo"],
+  );
+});

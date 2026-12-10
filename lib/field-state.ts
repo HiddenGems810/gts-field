@@ -198,17 +198,28 @@ export function clearRecord(key = RECORD_KEY): Promise<void> {
   return deleteValue(key);
 }
 
-export function validateForSubmission(record: FieldRecord, planApproved = true): string[] {
+export type SubmissionRequirements = {
+  requiresDevices?: boolean;
+  requiresCoveragePhotos?: boolean;
+};
+
+export function validateForSubmission(
+  record: FieldRecord,
+  planApproved = true,
+  requirements?: SubmissionRequirements,
+): string[] {
   const missing: string[] = [];
   const checked = new Set(record.checked);
+  const needsCoverage = requirements?.requiresCoveragePhotos ?? true;
+  const needsDevices = requirements?.requiresDevices ?? true;
 
-  if (CHECKLIST.some((item) => !checked.has(item.id))) {
+  if (needsCoverage && CHECKLIST.some((item) => !checked.has(item.id))) {
     missing.push("complete every installation check");
   }
-  if (!record.evidence.some((item) => item.kind === "coverage")) {
+  if (needsCoverage && !record.evidence.some((item) => item.kind === "coverage")) {
     missing.push("add a coverage photo");
   }
-  if (!record.evidence.some((item) => item.kind === "device")) {
+  if (needsDevices && !record.evidence.some((item) => item.kind === "device")) {
     missing.push("add an installed-device photo");
   }
   if (!record.note.trim()) {

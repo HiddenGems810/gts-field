@@ -61,15 +61,18 @@ async function createAuthedApiClient(email) {
   return client;
 }
 
-async function signInBrowser(browser, user, viewport = { width: 1440, height: 900 }) {
+async function signInBrowser(browser, user, viewport = { width: 1440, height: 900 }, expectedPath = "/workspace") {
   const context = await browser.newContext({ baseURL, viewport });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   await page.goto("/login");
+  // Finding 5: Verify login screen is service-neutral and does not expose surveillance backdrop or competing /os demo link
+  assert.equal(await page.locator(".auth-backdrop-art").count(), 0, "Login must not display surveillance hero art");
+  assert.equal(await page.getByRole("link", { name: /Open GTS OS/i }).count(), 0, "Login must not display competing GTS OS demo link");
   await page.getByLabel("WORK EMAIL").fill(user.email);
   await page.getByLabel("PASSWORD", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in to GTS Workspace" }).click();
-  await page.waitForURL("**/workspace");
+  await page.waitForURL((url) => url.pathname === expectedPath);
   return { context, page };
 }
 
@@ -106,10 +109,10 @@ async function main() {
 
   const browser = await chromium.launch();
   try {
-    // === SCENARIO A + F (UI PDF validation) + J (Human-First Navigation, Desktop/Mobile & Dual Themes) ===
+    // === FINDING 1 (Role-specific landing) + SCENARIO A + F (Interrupted upload recovery!) + J ===
     const shotDir = process.env.E2E_SCREENSHOT_DIR || "";
-    const adminSession = await signInBrowser(browser, adminUser, { width: 1440, height: 900 });
-    await adminSession.page.goto("/workspace/pipeline");
+    // Admin signs in and lands DIRECTLY on /workspace/pipeline (Business Hub) without manual navigation!
+    const adminSession = await signInBrowser(browser, adminUser, { width: 1440, height: 900 }, "/workspace/pipeline");
 
     // Verify Human-First Action-First Home view loads cleanly within 1 step
     await adminSession.page.getByRole("heading", { name: /Welcome back,/ }).waitFor();
@@ -117,8 +120,21 @@ async function main() {
       await adminSession.page.screenshot({ path: join(shotDir, "hub-home-1440-dark.png"), fullPage: true });
     }
 
-    // Open Upload Proposal PDF directly from Home (1 click -> PDF-first form)
+    // Open Upload Proposal PDF directly from Home (1 click -> URL updates to ?section=proposals)
     await adminSession.page.getByRole("button", { name: /Upload Proposal PDF/ }).first().click();
+    assert.equal(new URL(adminSession.page.url()).searchParams.get("section"), "proposals", "Proposals tab must sync URL ?section=proposals");
+
+    // Finding 6: Verify reload preserves Proposals section & browser Back/Forward works!
+    await adminSession.page.reload();
+    await adminSession.page.getByRole("heading", { name: "Client Proposals" }).waitFor();
+    await adminSession.page.goBack();
+    await adminSession.page.getByRole("heading", { name: /Welcome back,/ }).waitFor();
+    await adminSession.page.goForward();
+    await adminSession.page.getByRole("heading", { name: "Client Proposals" }).waitFor();
+    // Re-open proposal form if closed after reload
+    if (await adminSession.page.getByRole("button", { name: /\+ Upload Proposal PDF/ }).count()) {
+      await adminSession.page.getByRole("button", { name: /\+ Upload Proposal PDF/ }).click();
+    }
 
     // Verify PDF-first default tab is active
     const uploadTab = adminSession.page.getByRole("tab", { name: "Upload Existing Proposal (PDF)" });
@@ -139,7 +155,7 @@ async function main() {
     await adminSession.page.getByLabel("Upload existing proposal PDF").setInputFiles(fakePdfPath);
     await adminSession.page.getByText(/Invalid PDF signature/).waitFor();
 
-    // Scenario A: Upload genuine PDF for General / Custom Services (zero cameras, 4 essential fields + optional disclosure)
+    // Scenario A + Finding 3 (Interrupted upload recovery!) + Finding 4 (Live total & tax preview!)
     await adminSession.page.getByLabel("Upload existing proposal PDF").setInputFiles(pdfV1Path);
     await adminSession.page.getByText(/PDF verified/).waitFor();
     const propGenCode = `PROP-GEN-${suffix.toUpperCase()}`;
@@ -147,6 +163,7 @@ async function main() {
     await adminSession.page.getByPlaceholder("Office Wi-Fi & Network Upgrade").fill("Office Wi-Fi & Advisory Refresh");
     await adminSession.page.getByPlaceholder("Suite 400, Atlanta, GA").fill("Suite 400, Atlanta, GA");
     await adminSession.page.getByPlaceholder("4500.00").fill("3000.00");
+    await adminSession.page.getByText(/Proposal Total Preview:/).waitFor();
 
     if (shotDir) {
       await adminSession.page.screenshot({ path: join(shotDir, "hub-proposal-pdf-1440.png"), fullPage: true });
@@ -155,13 +172,36 @@ async function main() {
     // Open progressive disclosure only when specifying custom reference number
     await adminSession.page.locator("details.pipeline-advanced summary").click();
     await adminSession.page.getByPlaceholder("PROP-2026-1050").fill(propGenCode);
-    await adminSession.page.getByRole("button", { name: /Save proposal & upload PDF/ }).click();
-    await adminSession.page.getByText(new RegExp(`\\(${propGenCode}\\) saved as Draft`)).waitFor();
 
-    // Record customer acceptance -> locks Version 1 PDF as approved revision!
+    // Finding 3: Simulate interrupted PDF upload on first attempt -> verify recovery & ZERO duplicate proposals!
+    let abortedOnce = false;
+    await adminSession.page.route("**/storage/v1/object/gts-proposals/**", async (route) => {
+      if (!abortedOnce) {
+        abortedOnce = true;
+        await route.abort("failed");
+        return;
+      }
+      await route.continue();
+    });
+    await adminSession.page.getByRole("button", { name: /Save proposal & upload PDF/ }).click();
+    await adminSession.page.getByText(/uploading the PDF was interrupted/).waitFor();
+    await adminSession.page.getByRole("button", { name: /Retry PDF Upload/ }).click();
+    await adminSession.page.getByText(new RegExp(`PDF attached to .*\\(${propGenCode}\\)`)).waitFor();
+    await adminSession.page.unroute("**/storage/v1/object/gts-proposals/**");
+
+    // Finding 8: Verify Draft proposal appears as "unfinished draft proposal" on Home (NOT "awaiting client approval"!)
+    await adminSession.page.getByRole("button", { name: /^Home/ }).click();
+    await adminSession.page.getByText(/1 unfinished draft proposal/).waitFor();
+    assert.equal(await adminSession.page.getByText(/awaiting client approval/).count(), 0, "Draft proposals must not be counted as awaiting client approval");
+    await adminSession.page.getByRole("button", { name: /^Proposals/ }).click();
+
+    // Finding 4: Record customer acceptance requires explicit financial/tax terms confirmation checkbox!
     await adminSession.page.getByRole("button", { name: /Mark as Approved by Client/ }).first().click();
     await adminSession.page.getByPlaceholder("Client contact name").fill("Jordan Hayes");
-    await adminSession.page.getByRole("button", { name: /Save client approval/ }).click();
+    const confirmBtn = adminSession.page.getByRole("button", { name: /Save client approval/ });
+    assert.equal(await confirmBtn.isDisabled(), true, "Save client approval must stay disabled until financial/tax terms are confirmed");
+    await adminSession.page.getByLabel(/I confirm the subtotal/).check();
+    await confirmBtn.click();
     await adminSession.page.getByText(/APPROVED VERSION \(LOCKED\)/).waitFor();
 
     // Scenario D: Upload Revised PDF (Version 2) -> original accepted Version 1 MUST remain preserved & locked!
@@ -176,7 +216,7 @@ async function main() {
     await adminSession.page.getByRole("button", { name: /Start project/ }).click();
     await adminSession.page.getByText(`Project ${woGenCode}`).waitFor();
     await adminSession.page.getByText(/Standard Service Deliverables/).waitFor();
-    console.log("PASS [Scenario A + D + F-UI]: Human-First PDF-first proposal registered in draft, accepted, Version 1 locked across Version 2 upload, converted with ZERO devices required.");
+    console.log("PASS [Findings 1,3,4,5,6,8 + Scenario A/D/F]: Role landing, URL reload/back/forward, interrupted upload retry (0 duplicates), draft separation, tax confirmation, and zero-device general project all verified.");
 
     // Scenario J: Check desktop (1440px) & mobile (390px + 320px) & light/dark theme zero overflow on Business Hub
     await adminSession.page.getByRole("button", { name: /^Home/ }).click();
@@ -197,7 +237,10 @@ async function main() {
     if (shotDir) {
       await adminSession.page.screenshot({ path: join(shotDir, "hub-home-1440-light.png"), fullPage: true });
     }
-    console.log("PASS [Scenario J]: Human-First Business Hub verified on 1440px, 390px & 320px across both themes with zero overflow.");
+    // Finding 7: Verify Sign out directly from Business Hub header works cleanly!
+    await adminSession.page.getByRole("button", { name: "Sign out" }).click();
+    await adminSession.page.waitForURL((url) => url.pathname === "/login");
+    console.log("PASS [Finding 7 + Scenario J]: Business Hub Sign out + 1440px/390px/320px dual-theme contrast verified.");
 
     // === SCENARIO E + F (DB/Storage Isolation & Orphan Guard) ===
     const adminApiAuthed = await createAuthedApiClient(adminUser.email);
@@ -236,17 +279,14 @@ async function main() {
     });
     assert.ok(orphanMeta.error, "Registering proposal metadata without an uploaded Storage object MUST fail");
 
-    // Scenario A (Field execution without cameras!): Technician submits general project with completion note ONLY (zero photos!)
-    const { data: genOrder } = await adminApiAuthed.from("gts_field_work_orders").select("id").eq("code", woGenCode).single();
-    const { error: genRecErr } = await techApi.from("gts_field_records").insert({ organization_id: orgA.id, work_order_id: genOrder.id });
-    assert.ok(!genRecErr, `General field record start failed: ${genRecErr?.message}`);
-    const { data: genRec } = await techApi.from("gts_field_records").select("id").eq("work_order_id", genOrder.id).single();
-    const { error: genSubErr } = await techApi
-      .from("gts_field_records")
-      .update({ phase: "submitted", field_note: "Wi-Fi refresh and advisory deliverables completed." })
-      .eq("id", genRec.id);
-    assert.ok(!genSubErr, `General non-surveillance submission MUST succeed with zero cameras/photos: ${genSubErr?.message}`);
-    console.log("PASS [Scenario E + F-DB + A-Field]: Cross-org PDF denied, orphan metadata blocked, and general project submitted with ZERO cameras/photos.");
+    // Finding 3 DB verification: Interrupted upload + retry MUST produce exactly 1 proposal (zero duplicates!)
+    const { data: genProposals } = await adminApiAuthed
+      .from("gts_os_estimates")
+      .select("id")
+      .eq("organization_id", orgA.id)
+      .eq("estimate_number", propGenCode);
+    assert.equal((genProposals ?? []).length, 1, "Interrupted PDF upload retry must NOT create duplicate proposals");
+    console.log("PASS [Scenario E + F-DB + Finding 3-DB]: Cross-org PDF denied, orphan metadata blocked, and interrupted upload retry verified 0 duplicate proposals.");
 
     // === SCENARIO C + G + H: Multi-Service + Custom Billing Schedule + Adversarial Misleading Milestone Names ===
     const { data: custRow } = await adminApiAuthed.from("gts_os_customers").select("id").eq("organization_id", orgA.id).single();
@@ -384,14 +424,32 @@ async function main() {
     assert.equal(survProj.workflow_snapshot.requires_devices, true);
     assert.equal(survProj.workflow_snapshot.requires_coverage_photos, true);
 
-    // Technician executes full Surveillance workflow in browser (5/5 checks + coverage + device photos + submit)
-    const techSession = await signInBrowser(browser, techUser, { width: 390, height: 844 });
+    // Technician signs in and lands DIRECTLY on /workspace (Finding 1), then executes BOTH:
+    // (a) General-service project in real browser UI with ZERO cameras/checks/photos (Finding 2!)
+    // (b) Surveillance project with full 5/5 checks + coverage + device photos (Scenario B)
+    const techSession = await signInBrowser(browser, techUser, { width: 390, height: 844 }, "/workspace");
     await techSession.page.goto("/workspace/pipeline");
     await techSession.page.getByRole("heading", { name: "Commercial pipeline is restricted." }).waitFor();
     await techSession.page.goto("/workspace");
     // Role-scoped navigation check: Technicians must NOT see Business Hub or synthetic GTS OS demo link in header
     assert.equal(await techSession.page.getByRole("link", { name: /Business Hub/i }).count(), 0, "Technician header must not expose Business Hub");
     assert.equal(await techSession.page.getByRole("link", { name: /^GTS OS/i }).count(), 0, "Technician header must not expose synthetic GTS OS demo link");
+
+    // Finding 2 (Real Browser UI): General-service job submits cleanly with completion note ONLY (zero cameras/checks/photos!)
+    await techSession.page.getByRole("button", { name: new RegExp(woGenCode) }).click();
+    await techSession.page.getByRole("button", { name: /Begin installation record/ }).click();
+    await techSession.page.getByText("OPTIONAL FOR THIS JOB", { exact: true }).waitFor();
+    await techSession.page.getByRole("button", { name: /Continue to evidence/ }).click();
+    await techSession.page.getByText("Completion note only", { exact: true }).waitFor();
+    await techSession.page.getByPlaceholder("Describe the completed installation", { exact: false }).fill("Office Wi-Fi refresh and advisory handoff completed.");
+    await techSession.page.getByText("Synced with team", { exact: true }).waitFor();
+    await techSession.page.getByRole("button", { name: /Review submission/ }).click();
+    await techSession.page.getByRole("button", { name: /Submit installation record/ }).click();
+    await techSession.page.getByText(/Submitted for project manager review/).waitFor();
+    console.log("PASS [Finding 2-Browser]: Technician completed & submitted General-Service job in mobile browser UI with ZERO camera checks or photos!");
+
+    // Return to Assignment list and complete Surveillance workflow
+    await techSession.page.goto("/workspace");
     await techSession.page.getByRole("button", { name: new RegExp(woSurvCode) }).click();
     await techSession.page.getByRole("button", { name: /Begin installation record/ }).click();
     await techSession.page.getByRole("heading", { name: "Confirm every installation detail." }).waitFor();
@@ -409,8 +467,10 @@ async function main() {
     await techSession.page.getByRole("button", { name: /Submit installation record/ }).click();
     await techSession.page.getByText(/Submitted for project manager review/).waitFor();
 
-    // PM correction -> Tech resubmission -> PM approve & atomic closeout
-    const pmSession = await signInBrowser(browser, pmUser);
+    // PM signs in -> lands directly on Business Hub (/workspace/pipeline), navigates to Field Jobs -> correction loop -> approve & atomic closeout
+    const pmSession = await signInBrowser(browser, pmUser, { width: 1440, height: 900 }, "/workspace/pipeline");
+    await pmSession.page.getByRole("link", { name: /Field Jobs/i }).first().click();
+    await pmSession.page.waitForURL((url) => url.pathname === "/workspace");
     assert.equal(await pmSession.page.getByRole("link", { name: /Business Hub/i }).count(), 1, "Manager header must expose Business Hub");
     await pmSession.page.getByRole("button", { name: /02\s*Review/i }).click();
     await pmSession.page.getByRole("button", { name: new RegExp(woSurvCode) }).click();
