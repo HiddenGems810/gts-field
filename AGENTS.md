@@ -22,3 +22,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Maintain objective verification evidence, rubric scores, executed commands, and next tasks in `docs/GTS_SOVEREIGN_READINESS.md`.
 - Do not claim production readiness, security enforcement, or migration compatibility without executed verification evidence.
 - Never merge to `main`, alter remote production Supabase (`soyispnlyjaudagosvcv`), modify production auth settings, or activate live accounting/payroll integrations without explicit owner authorization.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

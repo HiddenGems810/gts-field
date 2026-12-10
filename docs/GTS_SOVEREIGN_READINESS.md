@@ -84,9 +84,15 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 | 13 | Production-Order Migration Replay (`153628 -> 152753 -> 153548 -> 180000` on PG17) | `0` | **PASS** (zero ordering conflicts) |
 | 14 | Native Local Supabase 8-Migration Reset (`supabase db reset --local`, Docker 29.6.1) | `0` | **PASS** (all 8 migrations applied cleanly) |
 | 15 | Native Supabase 5-Role + Cross-Org Intruder E2E (`node tests/sovereign-e2e-auth.mjs`) | `0` | **PASS** (**8 / 8 phases**: Admin, PM, Tech, Billing, Customer, Org B Intruder + PM correction loop + Private Storage RLS) |
+| 16 | Isolated Backup & Restoration Rehearsal (`node scripts/rehearse-restore.mjs`) | `0` | **PASS** (298,877 bytes, SHA-256 `41DDF573...1AF71`, 100% row-count parity across all 8 verified tables/ledgers) |
 
 **Executable Production Promotion Plan:** [PRODUCTION_PROMOTION_PLAN.md](./PRODUCTION_PROMOTION_PLAN.md)  
-**5-Role Authenticated E2E Suite (Verified Native):** [tests/sovereign-e2e-auth.mjs](../tests/sovereign-e2e-auth.mjs)
+**5-Role Authenticated E2E Suite (Verified Native):** [tests/sovereign-e2e-auth.mjs](../tests/sovereign-e2e-auth.mjs)  
+**Backup & Restore Rehearsal Script:** [scripts/rehearse-restore.mjs](../scripts/rehearse-restore.mjs)
+
+### Condition 3 Production Promotion Gate (Why Remote DB & PR Merge Are Held)
+- **Verified Blocker:** The local `supabase` CLI is authenticated to Supabase organization `txceyapweotjiksyplvr` (`GA-Portfolio 2026`, `TheIssue`), which does **not** own production project `soyispnlyjaudagosvcv`. Therefore, this session cannot take a CLI `supabase db dump` backup or execute `supabase db push --include-all` against `soyispnlyjaudagosvcv`.
+- **Per Condition 3:** Production DB promotion and PR merge to `main` are **safely held** until the owner authenticates `supabase login` to the org owning `soyispnlyjaudagosvcv` (or takes a Dashboard backup + runs the 3 additive migrations from [PRODUCTION_PROMOTION_PLAN.md](./PRODUCTION_PROMOTION_PLAN.md)), then merges the green protected PR.
 
 ---
 
