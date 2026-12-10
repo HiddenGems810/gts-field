@@ -3085,6 +3085,196 @@ a {color: inherit; }
   }
 }
 
+/* ============================================================================
+   MASTER SCHEDULE MATRIX, LIVE ATTENDANCE & WEEKLY TIMESHEETS (Client Video UX)
+   ============================================================================ */
+.sched-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sched-week-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sched-week-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--light-ink, #f2f5f0);
+  padding: 0 6px;
+}
+.sched-search-input {
+  min-height: 40px;
+  min-width: 220px;
+  padding: 0 12px;
+  border: 1px solid var(--light-line, #222922);
+  border-radius: 8px;
+  background: var(--light-panel, #0a0f0a);
+  color: var(--light-ink, #f2f5f0);
+  font-size: 13px;
+}
+.sched-matrix-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--light-line, #222922);
+  border-radius: 10px;
+  background: var(--light-panel, #090d09);
+}
+.sched-matrix {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.sched-matrix th,
+.sched-matrix td {
+  border-bottom: 1px solid var(--light-line, #1c231d);
+  border-right: 1px solid var(--light-line, #1c231d);
+  padding: 8px;
+  vertical-align: top;
+  text-align: left;
+}
+.sched-matrix thead th {
+  background: var(--light-raised, #0f1510);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--light-muted, #9aa69b);
+}
+.sched-matrix th.is-today,
+.sched-matrix td.is-today {
+  background: rgba(87, 168, 78, 0.06);
+}
+.sched-col-person {
+  width: 196px;
+}
+.sched-day-head {
+  display: grid;
+  gap: 2px;
+}
+.sched-day-head strong {
+  color: var(--light-ink, #f2f5f0);
+  font-size: 12px;
+}
+.sched-day-head small {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--light-muted, #8e9a8f);
+}
+.sched-person-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sched-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--light-green-wash, #16301a);
+  color: var(--light-green, #9cf58f);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.sched-person-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.sched-person-meta strong {
+  font-size: 12.5px;
+  color: var(--light-ink, #f2f5f0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sched-person-meta small {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--light-muted, #8e9a8f);
+}
+.sched-cell-stack {
+  display: grid;
+  gap: 6px;
+  min-height: 54px;
+}
+.sched-pill {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border-left: 3px solid var(--light-green, #67c45a);
+  background: rgba(87, 168, 78, 0.14);
+  font-size: 11px;
+  line-height: 1.25;
+}
+.sched-pill strong {
+  color: var(--light-ink, #ffffff);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.sched-pill span {
+  color: var(--light-body, #d3dfd3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sched-pill.is-amber { border-left-color: #d9a036; background: rgba(217, 160, 54, 0.14); }
+.sched-pill.is-plum { border-left-color: #b45ba2; background: rgba(180, 91, 162, 0.15); }
+.sched-pill.is-blue { border-left-color: #4d8ce0; background: rgba(77, 140, 224, 0.15); }
+.sched-pill.is-coral { border-left-color: #d96452; background: rgba(217, 100, 82, 0.15); }
+.sched-pill.is-pto { border-left-color: #8b978c; background: var(--light-raised, #151b15); }
+.sched-pill.is-tentative { border-style: dashed; opacity: 0.85; }
+.sched-live-dot {
+  font-style: normal;
+  font-size: 9.5px;
+  color: var(--light-green, #7ae568);
+  font-weight: 600;
+}
+.sched-cell-add {
+  justify-self: end;
+  width: 24px;
+  height: 24px;
+  border: 1px dashed var(--light-line, #2a332b);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--light-muted, #8e9a8f);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.sched-cell-add:hover {
+  opacity: 1;
+  border-color: var(--light-green-line, #57a84e);
+  color: var(--light-green, #7ae568);
+}
+.sched-status-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--light-raised, #141c15);
+  color: var(--light-muted, #9aa69b);
+}
+.sched-status-tag.is-clocked_in { background: rgba(87, 168, 78, 0.18); color: var(--light-green, #7ae568); }
+.sched-status-tag.is-running_late,
+.sched-status-tag.is-needs_clock_out { background: rgba(217, 100, 82, 0.18); color: #e57373; }
+[data-theme="light"] .sched-status-tag.is-running_late,
+[data-theme="light"] .sched-status-tag.is-needs_clock_out { color: #b42318; }
+.sched-shift-drawer {
+  width: min(460px, 94vw);
+}
+
 @media (max-width: 720px) {
   .walkthrough-header {grid-template-columns: auto minmax(0,1fr) auto; }
   .walkthrough-header > .theme-toggle {grid-column: 3;grid-row: 1; }

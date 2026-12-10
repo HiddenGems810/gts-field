@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import type { NavDestination } from "@/lib/navigation";
-import ScheduleManpowerPanel from "@/components/omega/ScheduleManpowerPanel";
+import ScheduleManpowerPanel, { type TimeEntrySummaryRow } from "@/components/omega/ScheduleManpowerPanel";
 import ServiceCallsPanel, { type ServiceCallRow } from "@/components/omega/ServiceCallsPanel";
 import SalesOpsPanel, {
   type ChangeOrderRow,
@@ -223,6 +223,7 @@ export default function SovereignPipeline({
   initialExpenses = [],
   initialAgreements = [],
   initialInventory = [],
+  initialTimeEntries = [],
   fieldRecords,
   team,
 }: {
@@ -252,6 +253,7 @@ export default function SovereignPipeline({
   initialExpenses?: ExpenseRow[];
   initialAgreements?: ServiceAgreementRow[];
   initialInventory?: InventoryItemRow[];
+  initialTimeEntries?: TimeEntrySummaryRow[];
   fieldRecords: FieldRecordSummary[];
   team: TeamMember[];
 }) {
@@ -999,6 +1001,7 @@ export default function SovereignPipeline({
             initialShifts={initialShifts}
             initialLeaveRequests={initialLeaveRequests}
             initialAvailability={initialAvailability}
+            initialTimeEntries={initialTimeEntries}
           />
         )}
 

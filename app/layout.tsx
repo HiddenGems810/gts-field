@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import { Archivo, IBM_Plex_Mono } from "next/font/google";
 import AuthRecoveryListener from "@/components/auth-recovery-listener";
-import { restoreColorTheme } from "@/lib/color-theme";
+import ThemeSync from "@/components/theme-sync";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -41,9 +40,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       data-scroll-behavior="smooth"
     >
       <body>
-        <Script id="gts-color-theme" strategy="beforeInteractive">
-          {restoreColorTheme}
-        </Script>
+        <ThemeSync />
         <AuthRecoveryListener />
         {children}
       </body>

@@ -125,6 +125,7 @@ export default async function WorkspacePipelinePage({
     expensesQ,
     agreementsQ,
     inventoryQ,
+    timeEntriesQ,
   ] = await Promise.all([
     supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
@@ -148,6 +149,7 @@ export default async function WorkspacePipelinePage({
     supabase.from("gts_os_expenses").select("id,project_id,category,vendor,description,amount_cents,incurred_on").eq("organization_id", orgId).order("incurred_on", { ascending: false }),
     supabase.from("gts_os_service_agreements").select("id,customer_id,title,cadence,next_service_date,annual_value_cents,status").eq("organization_id", orgId).order("next_service_date", { ascending: true }),
     supabase.from("gts_os_inventory_items").select("id,sku,name,category,qty_on_hand,reorder_point,unit_cost_cents,warehouse_location").eq("organization_id", orgId).order("sku", { ascending: true }),
+    supabase.from("gts_os_time_entries").select("id,employee_id,user_id,project_id,work_order_id,service_request_id,entry_type,job_reference,work_date,clock_in_at,clock_out_at,computed_minutes,status,location_consent_recorded").eq("organization_id", orgId).order("clock_in_at", { ascending: false }).limit(250),
   ]);
 
   if (customersQ.error || estimatesQ.error || projectsQ.error || invoicesQ.error) {
@@ -214,6 +216,7 @@ export default async function WorkspacePipelinePage({
       initialExpenses={(expensesQ.data ?? []) as never[]}
       initialAgreements={(agreementsQ.data ?? []) as never[]}
       initialInventory={(inventoryQ.data ?? []) as never[]}
+      initialTimeEntries={((timeEntriesQ.data ?? []) as Array<Record<string, unknown>>).map((t) => ({ ...t, user_id: t.user_id ?? userByEmp.get(String(t.employee_id)) ?? null })) as never[]}
       fieldRecords={(recordsQ.data ?? []) as never[]}
       team={((teamQ.data ?? []) as Array<{ user_id: string; role: string; display_name: string }>).map((m) => ({ ...m, employee_id: empByUser.get(m.user_id) ?? null })) as never[]}
     />
