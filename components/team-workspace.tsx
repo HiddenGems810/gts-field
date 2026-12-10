@@ -7,6 +7,7 @@ import ArrowIcon from "./arrow-icon";
 
 import { Fragment, type ReactNode, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CHECKLIST, clearRecord, createDefaultRecord, EvidenceItem, FieldRecord, loadTeamDraft, saveTeamDraft, TeamDraft, validateEvidenceFile, validateForSubmission } from "@/lib/field-state";
+import { openCloseoutReport } from "@/lib/closeout-report";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { localDateKey, workOrderGroup } from "@/lib/workspace-state";
 import type { WorkOrderGroup, WorkOrderStatus } from "@/lib/workspace-state";
@@ -17,13 +18,13 @@ import type { SitePlan } from "@/lib/site-plan";
 type Role = "technician" | "project_manager" | "admin";
 type WorkOrder = { id: string; code: string; site_name: string; site_location: string; scope: string; assigned_to: string | null; scheduled_for: string | null; site_plan_required: boolean; status: WorkOrderStatus };
 type TeamMember = { user_id: string; role: Role; display_name: string };
-type RemoteRecord = { id: string; work_order_id: string; site_plan_id: string | null; phase: FieldRecord["phase"]; checked: string[]; field_note: string; manager_note: string; submitted_at: string | null; reviewed_at: string | null; closed_at: string | null; closeout_snapshot: Record<string, unknown> | null; version: number };
+type RemoteRecord = { id: string; work_order_id: string; site_plan_id: string | null; phase: FieldRecord["phase"]; checked: string[]; field_note: string; manager_note: string; submitted_at: string | null; reviewed_by: string | null; reviewed_at: string | null; closed_at: string | null; closeout_snapshot: Record<string, unknown> | null; version: number };
 type AuditEvent = { id: string; actor_user_id: string | null; action: string; details: Record<string, unknown>; created_at: string };
 type RemoteEvidence = { id: string; kind: EvidenceItem["kind"]; file_name: string; caption: string; byte_size: number; object_path: string; created_at: string; media_type?: string };
 
 const TECH_STEPS = ["Assignment", "Installation", "Evidence", "Submission"];
 const MANAGER_STEPS = ["Assignments", "Review", "Corrections", "Closeout"];
-const RECORD_FIELDS = "id,work_order_id,site_plan_id,phase,checked,field_note,manager_note,submitted_at,reviewed_at,closed_at,closeout_snapshot,version";
+const RECORD_FIELDS = "id,work_order_id,site_plan_id,phase,checked,field_note,manager_note,submitted_at,reviewed_by,reviewed_at,closed_at,closeout_snapshot,version";
 const ORDER_FIELDS = "id,code,site_name,site_location,scope,assigned_to,scheduled_for,site_plan_required,status";
 const EMPTY_META: TeamDraft = { record: createDefaultRecord(), recordId: null, baseVersion: 0, pending: false };
 
@@ -604,6 +605,38 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${currentOrder?.code ?? "gts-field"}-closeout.json`; anchor.click(); URL.revokeObjectURL(url);
   }
 
+  function exportCloseoutPdf() {
+    if (!selectedRow || !currentOrder) return;
+    const technician = team.find((member) => member.user_id === currentOrder.assigned_to);
+    const reviewer = team.find((member) => member.user_id === selectedRow.reviewed_by);
+    const sitePlanLabel = submittedSitePlan
+      ? `${submittedSitePlan.revision} · ${submittedSitePlan.file_name}`
+      : selectedRow.site_plan_id
+        ? "Approved site plan on file"
+        : currentOrder.site_plan_required
+          ? "Site plan required"
+          : "No site plan required";
+
+    openCloseoutReport({
+      workOrderCode: currentOrder.code,
+      siteName: currentOrder.site_name,
+      siteLocation: currentOrder.site_location,
+      scope: currentOrder.scope,
+      recordId: selectedRow.id,
+      technicianName: technician?.display_name ?? "Assigned Technician",
+      reviewerName: reviewer?.display_name ?? displayName,
+      submittedAt: selectedRow.submitted_at,
+      reviewedAt: selectedRow.reviewed_at,
+      closedAt: selectedRow.closed_at,
+      checked: selectedRow.checked,
+      fieldNote: record.note || selectedRow.field_note,
+      managerNote: selectedRow.manager_note,
+      sitePlanLabel,
+      evidence: record.evidence,
+      origin: window.location.origin,
+    });
+  }
+
   async function signOut() {
     setSignedOut(true);
     const { error } = await (browser.current ?? createSupabaseBrowserClient()).auth.signOut();
@@ -613,23 +646,29 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   if (signedOut) return <main className="team-shell"><p className="team-loading">Closing your secure session…</p></main>;
 
   const sitePlanPanel = currentOrder && step === 0 ? (<SitePlanPanel manager={manager} organizationId={organizationId} order={currentOrder} plans={selectedSitePlans} loading={selectedPlansLoading} error={sitePlansError} team={team} onRefresh={() => setSitePlanRefresh((value) => value + 1)} />) : null;
+  const reviewQueueCount = records.filter((row) => row.phase === "submitted").length;
+  const openCorrectionsCount = records.filter((row) => row.phase === "changes-requested").length;
+  const closeoutReadyCount = records.filter((row) => row.phase === "approved" || row.phase === "closed").length;
 
   return <main className="team-shell">
     <header className="team-header"><a className="team-brand" href="/workspace"><img src="/brand/gts-field-wordmark.png" alt="GTS Field" width="493" height="105" /></a><div className="team-header-center"><span>GEORGIA TECHNOLOGY SYSTEMS</span><strong>FIELD OPERATIONS</strong></div><div className="team-user"><ThemeToggle /><a className="team-os-link" href="/os">GTS OS <ArrowIcon /></a><a className="team-os-link is-subtle" href="/demo/walkthrough">Workflow Guide</a><button className="team-messages-toggle" type="button" aria-pressed={workspaceView === "messages"} onClick={() => setWorkspaceView((current) => current === "messages" ? "workflow" : "messages")}>{workspaceView === "messages" ? "Back to work" : "Messages"}<ArrowIcon back={workspaceView === "messages"} /></button><span className="team-avatar" aria-hidden="true">{initials(displayName)}</span><span className="team-user-copy"><strong>{displayName}</strong><small>{role.replaceAll("_", " ")}</small></span><button className="team-signout" type="button" onClick={signOut}>Sign out</button></div></header>
     <div className={`team-layout${workspaceView === "messages" ? " is-messages" : ""}`}>
       {workspaceView === "messages" ? <TeamMessages userId={userId} organizationId={organizationId} team={team} onClose={() => setWorkspaceView("workflow")} /> : <>
-      <aside className="onboarding-rail"><span className="team-kicker">YOUR WORKFLOW</span><div className="onboarding-progress" role="group" aria-label={`Workflow steps. ${steps[step]}, step ${step + 1} of ${steps.length}.`}>{steps.map((label, index) => <button type="button" key={label} className={`onboarding-step${step === index ? " is-current" : step > index ? " is-complete" : ""}`} onClick={() => index < step && setStep(index)} aria-current={step === index ? "step" : undefined} disabled={index > step}><span className="onboarding-step-index">{step > index ? "✓" : `0${index + 1}`}</span><span><strong>{label}</strong><small>{index === 0 ? manager ? "Prepare the team" : "Confirm your assignment" : index === 1 ? manager ? "Review technician work" : "Complete install checks" : index === 2 ? manager ? "Track requested changes" : "Add photos and notes" : manager ? "Generate final closeout" : "Send for review"}</small></span><i aria-hidden="true">{step > index ? "Complete" : step === index ? "Current" : ""}</i></button>)}</div><div className="team-rail-note"><span className="team-secure-icon" aria-hidden="true">✓</span><p><strong>Private team workspace</strong><span>Every change is tied to your account and recorded for review.</span></p></div><p className="team-rail-footer">{currentOrder ? `${currentOrder.code} · ${currentOrder.site_name}` : "Assignments are visible to your role"}</p></aside>
+      <aside className="onboarding-rail"><span className="team-kicker">YOUR WORKFLOW</span><div className="onboarding-progress" role="group" aria-label={`Workflow steps. ${steps[step]}, step ${step + 1} of ${steps.length}.`}>{steps.map((label, index) => {
+        const managerBadge = index === 1 && reviewQueueCount > 0 ? `${reviewQueueCount} ready` : index === 2 && openCorrectionsCount > 0 ? `${openCorrectionsCount} open` : index === 3 && closeoutReadyCount > 0 ? `${closeoutReadyCount} total` : "";
+        return <button type="button" key={label} className={`onboarding-step${step === index ? " is-current" : step > index ? " is-complete" : ""}`} onClick={() => (manager || index < step) && setStep(index)} aria-current={step === index ? "step" : undefined} disabled={!manager && index > step}><span className="onboarding-step-index">{!manager && step > index ? "✓" : `0${index + 1}`}</span><span><strong>{label}</strong><small>{index === 0 ? manager ? "Prepare the team" : "Confirm your assignment" : index === 1 ? manager ? "Review technician work" : "Complete install checks" : index === 2 ? manager ? "Track requested changes" : "Add photos and notes" : manager ? "Generate final closeout" : "Send for review"}</small></span><i aria-hidden="true">{step === index ? "Current" : manager ? managerBadge : step > index ? "Complete" : ""}</i></button>;
+      })}</div><div className="team-rail-note"><span className="team-secure-icon" aria-hidden="true">✓</span><p><strong>Private team workspace</strong><span>Every change is tied to your account and recorded for review.</span></p></div><p className="team-rail-footer">{currentOrder ? `${currentOrder.code} · ${currentOrder.site_name}` : "Assignments are visible to your role"}</p></aside>
       <section className="onboarding-main">
         <div className="onboarding-topline"><span>{manager ? "PROJECT DELIVERY" : "FIELD INSTALLATION"}<i> / </i>{steps[step].toUpperCase()}</span><span className={`team-sync${online ? "" : " is-offline"}`}><i aria-hidden="true" />{syncState}</span></div>
         <div className="onboarding-mobile-progress"><span>STEP {String(step + 1).padStart(2, "0")} OF {String(steps.length).padStart(2, "0")}</span><div><i style={{ width: `${((step + 1) / steps.length) * 100}%` }} /></div></div>
         <div className="onboarding-content">
-          <header className="onboarding-title" aria-live="polite" aria-atomic="true"><span className="team-kicker">{manager ? "TEAM WORKFLOW" : "TECHNICIAN WORKFLOW"} <i>·</i> STEP {String(step + 1).padStart(2, "0")}</span><h1>{manager ? ["Set the team up to deliver.", "Review the field record.", "Close the correction loop.", "Finish with a clear record."][step] : ["Know the work before you arrive.", "Confirm every installation detail.", "Document what the site will rely on.", "Review your record before handoff."][step]}</h1><p>{manager ? ["Assign the right technician and prepare secure team access.", "Review the submitted checks, evidence and field notes together.", "See every correction request and technician resubmission in sequence.", "Approve the final record and generate the closeout snapshot."][step] : ["Start with the site, scope and expectations for this visit.", "Work through each required surveillance installation check.", "Add the site evidence and notes that make the handoff useful.", "A final review keeps the submission complete and traceable."][step]}</p></header>
+          <header className="onboarding-title" aria-live="polite" aria-atomic="true"><span className="team-kicker">{manager ? "TEAM WORKFLOW" : "TECHNICIAN WORKFLOW"} <i>·</i> STEP {String(step + 1).padStart(2, "0")}</span><h1>{manager ? ["Set the team up to deliver.", "Review the field record.", "Close the correction loop.", "Finish with a clear record."][step] : ["Know the work before you arrive.", "Confirm every installation detail.", "Document what the site will rely on.", "Review your record before handoff."][step]}</h1><p>{manager ? ["Assign the right technician and prepare secure team access.", "Review the submitted checks, evidence and field notes together.", "See every correction request and technician resubmission in sequence.", "Approve the final record and export a client-ready closeout report."][step] : ["Start with the site, scope and expectations for this visit.", "Work through each required surveillance installation check.", "Add the site evidence and notes that make the handoff useful.", "A final review keeps the submission complete and traceable."][step]}</p></header>
           {syncError && <div className="team-error" role="alert"><span>{syncError}</span>{syncState.startsWith("Version conflict") && <button type="button" onClick={reloadTeamCopy} disabled={busy}>Load team copy</button>}</div>}
           {conflictDraft && !meta.pending && <div className="team-conflict-backup" role="status"><span>Your earlier device draft is preserved on this device.</span><button type="button" onClick={restoreDeviceDraft}>Restore earlier draft</button></div>}
           {step === 0 && (!manager || selectedTab === "work") && <WorkOrderFilters orders={workOrders} selected={orderFilter} onSelect={changeOrderFilter} />}
-          {!manager && step === 0 && sitePlanPanel}{manager ? <ManagerStep sitePlanPanel={sitePlanPanel} step={step} role={role} workOrders={workOrders} team={team} records={records} selectedOrderId={selectedOrderId} currentOrder={currentOrder} selectedRow={selectedRow} record={record} audit={audit} managerNote={managerNote} setManagerNote={setManagerNote} selectedTab={selectedTab} setSelectedTab={setSelectedTab} orderFilter={orderFilter} orderMessage={orderMessage} inviteMessage={inviteMessage} inviteLink={inviteLink} busy={busy} onSelectOrder={chooseOrder} onCreateOrder={createWorkOrder} onCreateInvite={createInvite} onTransition={transition} onDownloadCloseout={downloadCloseout} onNextOrder={() => { setSelectedTab("work"); setStep(0); setOrderFilter("active"); void chooseOrder(""); }} /> : <TechnicianStep step={step} workOrders={visibleOrders} orderFilter={orderFilter} currentOrder={currentOrder} selectedRow={selectedRow} record={record} audit={audit} missing={missing} fileKind={fileKind} setFileKind={setFileKind} onSelectOrder={chooseOrder} onChange={updateRecord} onFiles={handlePhotos} onSubmit={async () => { const synced = await syncDraft(record, meta, selectedOrderId); if (synced) await transition("submitted"); }} busy={busy} ready={draftReady} online={online} />}
+          {!manager && step === 0 && sitePlanPanel}{manager ? <ManagerStep sitePlanPanel={sitePlanPanel} submittedSitePlanLabel={submittedSitePlan ? `${submittedSitePlan.revision} · ${submittedSitePlan.file_name}` : selectedRow?.site_plan_id ? "Approved revision on file" : currentOrder?.site_plan_required ? "Required plan reference missing" : "No site plan required"} step={step} role={role} workOrders={workOrders} team={team} records={records} selectedOrderId={selectedOrderId} currentOrder={currentOrder} selectedRow={selectedRow} record={record} audit={audit} managerNote={managerNote} setManagerNote={setManagerNote} selectedTab={selectedTab} setSelectedTab={setSelectedTab} orderFilter={orderFilter} orderMessage={orderMessage} inviteMessage={inviteMessage} inviteLink={inviteLink} busy={busy} onSelectOrder={chooseOrder} onJumpToStep={(nextStep, orderId) => { if (orderId && orderId !== selectedOrderId) void chooseOrder(orderId); setStep(nextStep); }} onCreateOrder={createWorkOrder} onCreateInvite={createInvite} onTransition={transition} onExportCloseoutPdf={exportCloseoutPdf} onDownloadCloseout={downloadCloseout} onNextOrder={() => { setSelectedTab("work"); setStep(0); setOrderFilter("active"); void chooseOrder(""); }} /> : <TechnicianStep step={step} workOrders={visibleOrders} orderFilter={orderFilter} currentOrder={currentOrder} selectedRow={selectedRow} record={record} team={team} audit={audit} missing={missing} fileKind={fileKind} setFileKind={setFileKind} onSelectOrder={chooseOrder} onChange={updateRecord} onFiles={handlePhotos} onSubmit={async () => { const synced = await syncDraft(record, meta, selectedOrderId); if (synced) await transition("submitted"); }} busy={busy} ready={draftReady} online={online} />}
           {manager && step === 1 && selectedRow && <div className="site-plan-review-summary"><span className="team-kicker">SITE PLAN USED</span><strong>{selectedPlansLoading ? "Loading plan reference…" : submittedSitePlan ? `${submittedSitePlan.revision} · ${submittedSitePlan.file_name}` : selectedRow.site_plan_id ? "Recorded revision retained in plan history" : currentOrder?.site_plan_required ? "Required plan reference missing" : "No plan required for this job"}</strong><small>The submitted revision is retained in the record and closeout snapshot.</small></div>}
-          <div className="onboarding-actions"><button className="step-back" type="button" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={step === 0}>← <span>Back</span></button><span className="onboarding-action-note">{online ? "Changes sync securely as you work" : "Your draft stays on this device until connection returns"}</span>{manager ? <button className="step-next" type="button" onClick={() => setStep((current) => Math.min(3, current + 1))} disabled={step === 3 || (step === 0 && workOrders.length === 0) || (step === 1 && !selectedOrderId)}>{step === 0 ? "Continue to review" : step === 1 ? "View corrections" : "Continue to closeout"}<span aria-hidden="true">→</span></button> : <button className="step-next" type="button" onClick={() => { if (step === 0) { void startRecord(); return; } setStep((current) => Math.min(3, current + 1)); }} disabled={step === 3 || (step === 0 && (!currentOrder || workOrderGroup(currentOrder.status, currentOrder.scheduled_for) !== "active" || !draftReady || !online || busy || selectedRow?.phase === "closed"))}>{step === 0 ? currentOrder?.status === "complete" ? "Job completed" : currentOrder?.status === "cancelled" ? "Job cancelled" : selectedRow?.phase === "closed" ? "Record closed" : currentOrder && workOrderGroup(currentOrder.status, currentOrder.scheduled_for) === "upcoming" ? `Available ${scheduleLabel(currentOrder.scheduled_for)}` : busy ? "Starting secure record…" : selectedRow ? "Open field record" : "Begin installation record" : step === 1 ? "Continue to evidence" : "Review submission"}<span aria-hidden="true">→</span></button>}</div>
+          <div className="onboarding-actions"><button className="step-back" type="button" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={step === 0}>← <span>Back</span></button><span className="onboarding-action-note">{online ? "Changes sync securely as you work" : "Your draft stays on this device until connection returns"}</span>{manager ? <button className="step-next" type="button" onClick={() => { if (step === 3) { setSelectedTab("work"); setStep(0); return; } setStep((current) => Math.min(3, current + 1)); }} disabled={(step === 0 && workOrders.length === 0) || (step === 1 && !selectedOrderId)}>{step === 0 ? "Continue to review" : step === 1 ? "View corrections" : step === 2 ? "Continue to closeout" : "Back to assignments"}<span aria-hidden="true">→</span></button> : <button className="step-next" type="button" onClick={() => { if (step === 0) { void startRecord(); return; } setStep((current) => Math.min(3, current + 1)); }} disabled={step === 3 || (step === 0 && (!currentOrder || workOrderGroup(currentOrder.status, currentOrder.scheduled_for) !== "active" || !draftReady || !online || busy || selectedRow?.phase === "closed"))}>{step === 0 ? currentOrder?.status === "complete" ? "Job completed" : currentOrder?.status === "cancelled" ? "Job cancelled" : selectedRow?.phase === "closed" ? "Record closed" : currentOrder && workOrderGroup(currentOrder.status, currentOrder.scheduled_for) === "upcoming" ? `Available ${scheduleLabel(currentOrder.scheduled_for)}` : busy ? "Starting secure record…" : selectedRow ? "Open field record" : "Begin installation record" : step === 1 ? "Continue to evidence" : "Review submission"}<span aria-hidden="true">→</span></button>}</div>
           <div className="team-page-footer"><span>GTS FIELD <i>·</i> SECURE OPERATIONS</span><span>{email}</span></div>
         </div>
       </section>
@@ -638,7 +677,7 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   </main>;
 }
 
-function TechnicianStep({ step, workOrders, orderFilter, currentOrder, selectedRow, record, audit, missing, fileKind, setFileKind, onSelectOrder, onChange, onFiles, onSubmit, busy, ready, online }: { step: number; workOrders: WorkOrder[]; orderFilter: WorkOrderGroup; currentOrder: WorkOrder | null; selectedRow: RemoteRecord | null; record: FieldRecord; audit: AuditEvent[]; missing: string[]; fileKind: EvidenceItem["kind"]; setFileKind: (kind: EvidenceItem["kind"]) => void; onSelectOrder: (id: string) => void; onChange: (change: Partial<FieldRecord>) => void; onFiles: (files: FileList | null) => void; onSubmit: () => void; busy: boolean; ready: boolean; online: boolean }) {
+function TechnicianStep({ step, workOrders, orderFilter, currentOrder, selectedRow, record, team, audit, missing, fileKind, setFileKind, onSelectOrder, onChange, onFiles, onSubmit, busy, ready, online }: { step: number; workOrders: WorkOrder[]; orderFilter: WorkOrderGroup; currentOrder: WorkOrder | null; selectedRow: RemoteRecord | null; record: FieldRecord; team: TeamMember[]; audit: AuditEvent[]; missing: string[]; fileKind: EvidenceItem["kind"]; setFileKind: (kind: EvidenceItem["kind"]) => void; onSelectOrder: (id: string) => void; onChange: (change: Partial<FieldRecord>) => void; onFiles: (files: FileList | null) => void; onSubmit: () => void; busy: boolean; ready: boolean; online: boolean }) {
   if (step === 0) return <div className="step-panel">
     <div className="assignment-picker"><span className="team-kicker">YOUR WORK ORDERS</span>{workOrders.length ? workOrders.map((order, index) => {
       const group = workOrderGroup(order.status, order.scheduled_for);
@@ -650,10 +689,10 @@ function TechnicianStep({ step, workOrders, orderFilter, currentOrder, selectedR
   if (!currentOrder) return <div className="team-empty"><strong>Select an assignment first.</strong><p>Go back to the assignment step to choose the site visit you are working on.</p></div>;
   if (step === 1) return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">INSTALLATION CHECKLIST</span><span className="step-count">{record.checked.length} / {CHECKLIST.length} COMPLETE</span></div><p className="step-guidance">Complete each check at the site. Your progress saves automatically, so you can return to this record at any time.</p><div className="onboarding-checklist">{CHECKLIST.map((item, index) => <label className={`onboarding-check${record.checked.includes(item.id) ? " is-checked" : ""}`} key={item.id}><input type="checkbox" checked={record.checked.includes(item.id)} disabled={record.phase === "submitted" || record.phase === "approved" || record.phase === "closed"} onChange={(event) => onChange({ checked: event.target.checked ? [...record.checked, item.id] : record.checked.filter((id) => id !== item.id) })} /><span className="onboarding-check-number">{record.checked.includes(item.id) ? "✓" : String(index + 1).padStart(2, "0")}</span><span className="onboarding-check-copy"><small>{item.group}</small><strong>{item.title}</strong><span>{item.detail}</span></span><i aria-hidden="true">{record.checked.includes(item.id) ? "DONE" : ""}</i></label>)}</div><div className="step-note">Checks are verified again when you submit. A project manager cannot edit your field responses.</div></div>;
   if (step === 2) return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">SITE EVIDENCE</span><span className="step-count">{record.evidence.length} FILE{record.evidence.length === 1 ? "" : "S"} · {Math.round(record.evidence.reduce((sum, item) => sum + (item.sizeBytes ?? item.blob?.size ?? 0), 0) / 1024 / 1024)} MB</span></div><p className="step-guidance">Show the installed camera view and one installed device. Photos stay private to your organization and this work order.</p><div className="evidence-category-row"><div><span>REQUIRED</span><strong>Coverage + device</strong></div><div><span>OPTIONAL</span><strong>Verification photo</strong></div></div><div className="onboarding-evidence-grid">{record.evidence.map((item) => <figure className="onboarding-evidence" key={item.id}>{item.imageUrl ? <img src={item.imageUrl} alt={item.caption || item.name} /> : item.blob ? <LocalPhoto blob={item.blob} alt={item.caption || item.name} /> : <span className="evidence-placeholder">PHOTO</span>}<figcaption><strong>{prettyAction(item.kind)}</strong><span>{item.name}</span>{!item.remotePath && <small>Waiting to sync</small>}</figcaption></figure>)}</div><div className="onboarding-upload-row"><label className="onboarding-field"><span>PHOTO TYPE</span><select value={fileKind} onChange={(event) => setFileKind(event.target.value as EvidenceItem["kind"])}><option value="coverage">Coverage</option><option value="device">Installed device</option><option value="verification">Verification</option></select></label><label className="onboarding-upload"><input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={(event) => { onFiles(event.currentTarget.files); event.currentTarget.value = ""; }} disabled={record.phase === "submitted" || record.phase === "approved" || record.phase === "closed"} /><span aria-hidden="true">＋</span><strong>Add site photos</strong><small>JPEG, PNG or WebP · 12 MB each · 40 MB per record</small></label></div><label className="onboarding-field field-notes"><span>FIELD NOTE <i>·</i> REQUIRED</span><textarea value={record.note} maxLength={4000} placeholder="Describe the completed installation, any site conditions, and the handoff with the site contact." onChange={(event) => onChange({ note: event.target.value })} disabled={record.phase === "submitted" || record.phase === "approved" || record.phase === "closed"} /><small>{record.note.length} / 4,000</small></label><div className="step-note">{online ? "Photos and notes sync to the team workspace as your connection allows." : "The current draft is stored in this browser and uploads after the connection returns."}</div></div>;
-  return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">FINAL REVIEW</span><span className={`record-phase phase-${record.phase}`}>{prettyAction(record.phase)}</span></div><p className="step-guidance">Confirm that the record tells the full story. Submission locks the technician response for project manager review.</p><div className="submission-summary"><div><span>WORK ORDER</span><strong>{currentOrder.code} · {currentOrder.site_name}</strong><small>{currentOrder.site_location}</small></div><div><span>INSTALLATION CHECKS</span><strong>{record.checked.length} of {CHECKLIST.length} complete</strong></div><div><span>EVIDENCE</span><strong>{record.evidence.filter((item) => item.kind === "coverage").length ? "Coverage photo added" : "Coverage photo missing"}</strong><small>{record.evidence.filter((item) => item.kind === "device").length ? "Device photo added" : "Device photo missing"}</small></div><div><span>FIELD NOTE</span><strong>{record.note.trim() ? "Ready for review" : "Required before submission"}</strong><small>{record.note.trim() ? record.note : "Add a short site handoff note in the previous step."}</small></div></div>{missing.length > 0 && <div className="submission-issues"><strong>Still needed before submission</strong><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul></div>}{record.managerNote && <div className="correction-instructions"><span>PROJECT MANAGER REQUEST</span><p>{record.managerNote}</p></div>}{selectedRow?.phase === "submitted" ? <div className="team-success-note">Submitted for project manager review on {dateLabel(selectedRow.submitted_at)}. Changes are locked until a correction is requested.</div> : selectedRow?.phase === "approved" || selectedRow?.phase === "closed" ? <div className="team-success-note">This record has been approved by the project manager.</div> : <button className="inline-primary" type="button" disabled={busy || missing.length > 0 || !online || record.evidence.some((item) => !item.remotePath)} onClick={onSubmit}>{busy ? "Sending for review…" : "Submit installation record"}<span>→</span></button>}<AuditList audit={audit} /></div>;
+  return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">FINAL REVIEW</span><span className={`record-phase phase-${record.phase}`}>{prettyAction(record.phase)}</span></div><p className="step-guidance">Confirm that the record tells the full story. Submission locks the technician response for project manager review.</p><div className="submission-summary"><div><span>WORK ORDER</span><strong>{currentOrder.code} · {currentOrder.site_name}</strong><small>{currentOrder.site_location}</small></div><div><span>INSTALLATION CHECKS</span><strong>{record.checked.length} of {CHECKLIST.length} complete</strong></div><div><span>EVIDENCE</span><strong>{record.evidence.filter((item) => item.kind === "coverage").length ? "Coverage photo added" : "Coverage photo missing"}</strong><small>{record.evidence.filter((item) => item.kind === "device").length ? "Device photo added" : "Device photo missing"}</small></div><div><span>FIELD NOTE</span><strong>{record.note.trim() ? "Ready for review" : "Required before submission"}</strong><small>{record.note.trim() ? record.note : "Add a short site handoff note in the previous step."}</small></div></div>{missing.length > 0 && <div className="submission-issues"><strong>Still needed before submission</strong><ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul></div>}{record.managerNote && <div className="correction-instructions"><span>PROJECT MANAGER REQUEST</span><p>{record.managerNote}</p></div>}{selectedRow?.phase === "submitted" ? <div className="team-success-note">Submitted for project manager review on {dateLabel(selectedRow.submitted_at)}. Changes are locked until a correction is requested.</div> : selectedRow?.phase === "approved" || selectedRow?.phase === "closed" ? <div className="team-success-note">This record has been approved by the project manager.</div> : <button className="inline-primary" type="button" disabled={busy || missing.length > 0 || !online || record.evidence.some((item) => !item.remotePath)} onClick={onSubmit}>{busy ? "Sending for review…" : "Submit installation record"}<span>→</span></button>}<AuditList audit={audit} team={team} /></div>;
 }
 
-function ManagerStep({ sitePlanPanel, step, role, orderFilter, workOrders, team, records, selectedOrderId, currentOrder, selectedRow, record, audit, managerNote, setManagerNote, selectedTab, setSelectedTab, orderMessage, inviteMessage, inviteLink, busy, onSelectOrder, onCreateOrder, onCreateInvite, onTransition, onDownloadCloseout, onNextOrder }: { sitePlanPanel: ReactNode; step: number; role: Role; orderFilter: WorkOrderGroup; workOrders: WorkOrder[]; team: TeamMember[]; records: RemoteRecord[]; selectedOrderId: string; currentOrder: WorkOrder | null; selectedRow: RemoteRecord | null; record: FieldRecord; audit: AuditEvent[]; managerNote: string; setManagerNote: (value: string) => void; selectedTab: "work" | "team"; setSelectedTab: (value: "work" | "team") => void; orderMessage: string; inviteMessage: string; inviteLink: string; busy: boolean; onSelectOrder: (id: string) => void; onCreateOrder: (event: FormEvent<HTMLFormElement>) => void; onCreateInvite: (event: FormEvent<HTMLFormElement>) => void; onTransition: (phase: RemoteRecord["phase"], note?: string) => void; onDownloadCloseout: () => void; onNextOrder: () => void }) {
+function ManagerStep({ sitePlanPanel, submittedSitePlanLabel, step, role, orderFilter, workOrders, team, records, selectedOrderId, currentOrder, selectedRow, record, audit, managerNote, setManagerNote, selectedTab, setSelectedTab, orderMessage, inviteMessage, inviteLink, busy, onSelectOrder, onJumpToStep, onCreateOrder, onCreateInvite, onTransition, onExportCloseoutPdf, onDownloadCloseout, onNextOrder }: { sitePlanPanel: ReactNode; submittedSitePlanLabel: string; step: number; role: Role; orderFilter: WorkOrderGroup; workOrders: WorkOrder[]; team: TeamMember[]; records: RemoteRecord[]; selectedOrderId: string; currentOrder: WorkOrder | null; selectedRow: RemoteRecord | null; record: FieldRecord; audit: AuditEvent[]; managerNote: string; setManagerNote: (value: string) => void; selectedTab: "work" | "team"; setSelectedTab: (value: "work" | "team") => void; orderMessage: string; inviteMessage: string; inviteLink: string; busy: boolean; onSelectOrder: (id: string) => void; onJumpToStep: (step: number, orderId?: string) => void; onCreateOrder: (event: FormEvent<HTMLFormElement>) => void; onCreateInvite: (event: FormEvent<HTMLFormElement>) => void; onTransition: (phase: RemoteRecord["phase"], note?: string) => void; onExportCloseoutPdf: () => void; onDownloadCloseout: () => void; onNextOrder: () => void }) {
   const [expandedOrderId, setExpandedOrderId] = useState("");
   const orderList = workOrders.filter((order) => workOrderGroup(order.status, order.scheduled_for) === orderFilter);
   const technicians = team.filter((member) => member.role === "technician");
@@ -661,6 +700,7 @@ function ManagerStep({ sitePlanPanel, step, role, orderFilter, workOrders, team,
       const expanded = expandedOrderId === order.id && selectedOrderId === order.id;
       const detailsId = `manager-work-order-${order.id}`;
       const technician = team.find((member) => member.user_id === order.assigned_to);
+      const orderRecord = records.find((row) => row.work_order_id === order.id);
       return (
         <Fragment key={order.id}>
           <button
@@ -674,7 +714,7 @@ function ManagerStep({ sitePlanPanel, step, role, orderFilter, workOrders, team,
             }}
           >
             <span><strong>{order.site_name}</strong><small>{order.code} · {order.site_location} · {order.scheduled_for ? scheduleLabel(order.scheduled_for) : "No date set"}</small></span>
-            <i>{prettyAction(records.find((row) => row.work_order_id === order.id)?.phase ?? workOrderGroup(order.status, order.scheduled_for))} · {expanded ? "Hide details" : "View details"}</i>
+            <i>{prettyAction(orderRecord?.phase ?? workOrderGroup(order.status, order.scheduled_for))} · {expanded ? "Hide details" : "View details"}</i>
           </button>
           {expanded && (
             <section id={detailsId} aria-label={`${order.code} · ${order.site_name}`} className="manager-order-details">
@@ -683,6 +723,39 @@ function ManagerStep({ sitePlanPanel, step, role, orderFilter, workOrders, team,
                 <div><span>INSTALLATION SCOPE</span><strong>{order.scope}</strong></div>
                 <div><span>ASSIGNED TECHNICIAN</span><strong>{technician?.display_name ?? (order.assigned_to ? "Assigned technician unavailable" : "Unassigned")}</strong></div>
               </div>
+              {orderRecord?.phase === "submitted" && (
+                <div className="manager-quick-action">
+                  <div>
+                    <span>READY FOR REVIEW</span>
+                    <strong>Technician submitted installation checks and site photos.</strong>
+                  </div>
+                  <button type="button" className="inline-primary" onClick={() => onJumpToStep(1, order.id)}>
+                    Review submission <span>→</span>
+                  </button>
+                </div>
+              )}
+              {orderRecord?.phase === "changes-requested" && (
+                <div className="manager-quick-action">
+                  <div>
+                    <span>CORRECTION OPEN</span>
+                    <strong>Waiting on technician resubmission.</strong>
+                  </div>
+                  <button type="button" className="secondary-inline-btn" onClick={() => onJumpToStep(2, order.id)}>
+                    View correction →
+                  </button>
+                </div>
+              )}
+              {(orderRecord?.phase === "approved" || orderRecord?.phase === "closed") && (
+                <div className="manager-quick-action">
+                  <div>
+                    <span>{orderRecord.phase === "closed" ? "CLOSEOUT FINALIZED" : "READY TO CLOSE"}</span>
+                    <strong>{orderRecord.phase === "closed" ? "Client closeout report is ready to view or export." : "Approved and ready for final closeout."}</strong>
+                  </div>
+                  <button type="button" className="inline-primary" onClick={() => onJumpToStep(3, order.id)}>
+                    Open closeout <span>→</span>
+                  </button>
+                </div>
+              )}
               {sitePlanPanel}
             </section>
           )}
@@ -691,14 +764,76 @@ function ManagerStep({ sitePlanPanel, step, role, orderFilter, workOrders, team,
     })}{!orderList.length && <div className="team-empty"><strong>No {orderFilter} work orders yet.</strong><p>Use the schedule below and create a work order for the next site visit.</p></div>}</div><form className="onboarding-form" onSubmit={onCreateOrder}><span className="team-kicker">NEW WORK ORDER</span><div className="form-grid"><label className="onboarding-field"><span>WORK ORDER CODE</span><input name="code" required maxLength={40} placeholder="GTS-2026-1048" /></label><label className="onboarding-field"><span>ASSIGNED TECHNICIAN <i>·</i> OPTIONAL</span><select name="assigned_to" defaultValue=""><option value="">Unassigned — assign upon technician onboarding</option>{technicians.map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name}</option>)}</select></label><label className="onboarding-field"><span>SITE NAME</span><input name="site_name" required maxLength={160} placeholder="North campus" /></label><label className="onboarding-field"><span>SITE ADDRESS</span><input name="site_location" required maxLength={240} placeholder="Street, city, state" /></label><label className="onboarding-field"><span>SCHEDULE DATE <i>·</i> OPTIONAL</span><input name="scheduled_for" type="date" min={localDateKey()} /></label><label className="onboarding-field field-wide"><span>INSTALLATION SCOPE</span><textarea name="scope" required maxLength={500} placeholder="Camera installation and commissioning scope" /></label></div><label className="site-plan-required-toggle"><input type="checkbox" name="site_plan_required" defaultChecked /><span>Require an approved site plan before work begins</span></label><button className="inline-primary" type="submit" disabled={busy}>{technicians.length > 0 ? "Create work order" : "Create unassigned work order"} <span>→</span></button>{orderMessage && <p className="form-message" role="status">{orderMessage}</p>}</form></> : <><div className="team-roster">{team.map((member) => <div key={member.user_id}><span className="team-avatar" aria-hidden="true">{initials(member.display_name)}</span><span><strong>{member.display_name}</strong><small>{member.role.replaceAll("_", " ")}</small></span><i>ACTIVE</i></div>)}</div><form className="onboarding-form" onSubmit={onCreateInvite}><span className="team-kicker">INVITE A TEAM MEMBER</span><div className="form-grid"><label className="onboarding-field"><span>WORK EMAIL</span><input name="email" type="email" autoComplete="email" required maxLength={254} placeholder="technician@company.com" /></label><label className="onboarding-field"><span>DISPLAY NAME</span><input name="display_name" required maxLength={120} placeholder="Team member name" /></label><label className="onboarding-field"><span>TEAM ROLE</span><select name="role" defaultValue="technician"><option value="technician">Technician</option>{role === "admin" && <><option value="project_manager">Project manager</option><option value="admin">Administrator</option></>}</select></label></div><button className="inline-primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create invite link"} <span>→</span></button>{inviteMessage && <p className="form-message" role="status">{inviteMessage}</p>}{inviteLink && <InviteLink key={inviteLink} link={inviteLink} />}<p className="step-note">Share the one-time link privately with the recipient.</p></form></>}</div>;
   if (step === 1) {
     const queue = records.filter((row) => row.phase === "submitted" || row.phase === "changes-requested");
-    return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">REVIEW QUEUE</span><span className="step-count">{queue.length} RECORD{queue.length === 1 ? "" : "S"}</span></div><div className="manager-order-list">{queue.map((row) => { const order = workOrders.find((item) => item.id === row.work_order_id); return <button type="button" className={`manager-order${selectedRow?.id === row.id ? " is-selected" : ""}`} key={row.id} onClick={() => onSelectOrder(row.work_order_id)}><span><strong>{order?.site_name ?? "Work order"}</strong><small>{order?.code} · submitted {dateLabel(row.submitted_at)}</small></span><i>{prettyAction(row.phase)}</i></button>; })}{queue.length === 0 && <div className="team-empty"><strong>The review queue is clear.</strong><p>New technician submissions will appear here with their checks and site evidence.</p></div>}</div>{selectedRow && <div className="manager-record-view"><div className="review-facts"><div><span>WORK ORDER</span><strong>{currentOrder?.code} · {currentOrder?.site_name}</strong></div><div><span>TECHNICIAN SUBMISSION</span><strong>{dateLabel(selectedRow.submitted_at)}</strong></div><div><span>INSTALLATION CHECKS</span><strong>{selectedRow.checked.length} / {CHECKLIST.length} complete</strong></div></div><div className="manager-checks">{CHECKLIST.map((item) => <div key={item.id}><span className={selectedRow.checked.includes(item.id) ? "pass" : "miss"}>{selectedRow.checked.includes(item.id) ? "✓" : "!"}</span><p>{item.title}</p></div>)}</div><div className="manager-note-block"><span>FIELD NOTE</span><p>{selectedRow ? record.note || "Loading submitted field note…" : ""}</p></div><EvidenceGallery evidence={record.evidence} /><label className="onboarding-field field-notes"><span>REVIEW NOTE</span><textarea value={managerNote} maxLength={2000} placeholder="Required only when requesting a correction." onChange={(event) => setManagerNote(event.target.value)} /></label><div className="review-actions"><button type="button" className="review-return" disabled={busy || !managerNote.trim()} onClick={() => void onTransition("changes-requested", managerNote)}>Request correction</button><button type="button" className="inline-primary" disabled={busy || selectedRow.phase !== "submitted"} onClick={() => void onTransition("approved")}>Approve record <span>→</span></button></div><AuditList audit={audit} /></div>}</div>;
+    return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">REVIEW QUEUE</span><span className="step-count">{queue.length} RECORD{queue.length === 1 ? "" : "S"}</span></div><div className="manager-order-list">{queue.map((row) => { const order = workOrders.find((item) => item.id === row.work_order_id); return <button type="button" className={`manager-order${selectedRow?.id === row.id ? " is-selected" : ""}`} key={row.id} onClick={() => onSelectOrder(row.work_order_id)}><span><strong>{order?.site_name ?? "Work order"}</strong><small>{order?.code} · submitted {dateLabel(row.submitted_at)}</small></span><i>{prettyAction(row.phase)}</i></button>; })}{queue.length === 0 && <div className="team-empty"><strong>The review queue is clear.</strong><p>New technician submissions will appear here with their checks and site evidence.</p></div>}</div>{selectedRow && <div className="manager-record-view"><div className="review-facts"><div><span>WORK ORDER</span><strong>{currentOrder?.code} · {currentOrder?.site_name}</strong></div><div><span>TECHNICIAN SUBMISSION</span><strong>{dateLabel(selectedRow.submitted_at)}</strong></div><div><span>INSTALLATION CHECKS</span><strong>{selectedRow.checked.length} / {CHECKLIST.length} complete</strong></div></div><div className="manager-checks">{CHECKLIST.map((item) => <div key={item.id}><span className={selectedRow.checked.includes(item.id) ? "pass" : "miss"}>{selectedRow.checked.includes(item.id) ? "✓" : "!"}</span><p>{item.title}</p></div>)}</div><div className="manager-note-block"><span>FIELD NOTE</span><p>{selectedRow ? record.note || "Loading submitted field note…" : ""}</p></div><EvidenceGallery evidence={record.evidence} /><label className="onboarding-field field-notes"><span>REVIEW NOTE</span><textarea value={managerNote} maxLength={2000} placeholder="Required only when requesting a correction." onChange={(event) => setManagerNote(event.target.value)} /></label><div className="review-actions"><button type="button" className="review-return" disabled={busy || !managerNote.trim()} onClick={() => void onTransition("changes-requested", managerNote)}>Request correction</button><button type="button" className="inline-primary" disabled={busy || selectedRow.phase !== "submitted"} onClick={() => void onTransition("approved")}>Approve record <span>→</span></button></div><AuditList audit={audit} team={team} /></div>}</div>;
   }
   if (step === 2) {
     const corrections = audit.filter((event) => event.action === "correction_requested" || event.action === "submitted");
     const returned = records.filter((row) => row.phase === "changes-requested");
-    return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">CORRECTION TRACKING</span><span className="step-count">{returned.length} OPEN</span></div><p className="step-guidance">Every request and resubmission is time-stamped. Select an open correction to see the latest team record.</p><div className="manager-order-list">{returned.map((row) => { const order = workOrders.find((item) => item.id === row.work_order_id); return <button type="button" className={`manager-order${selectedRow?.id === row.id ? " is-selected" : ""}`} key={row.id} onClick={() => onSelectOrder(row.work_order_id)}><span><strong>{order?.site_name}</strong><small>{order?.code} · waiting on technician</small></span><i>Correction open</i></button>; })}{returned.length === 0 && <div className="team-empty"><strong>No corrections are waiting.</strong><p>Correction requests and technician resubmissions remain in each record’s audit history.</p></div>}</div>{selectedRow && <><div className="correction-instructions"><span>REQUESTED CORRECTION</span><p>{selectedRow.manager_note}</p></div><AuditList audit={corrections} /></>}</div>;
+    return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">CORRECTION TRACKING</span><span className="step-count">{returned.length} OPEN</span></div><p className="step-guidance">Every request and resubmission is time-stamped. Select an open correction to see the latest team record.</p><div className="manager-order-list">{returned.map((row) => { const order = workOrders.find((item) => item.id === row.work_order_id); return <button type="button" className={`manager-order${selectedRow?.id === row.id ? " is-selected" : ""}`} key={row.id} onClick={() => onSelectOrder(row.work_order_id)}><span><strong>{order?.site_name}</strong><small>{order?.code} · waiting on technician</small></span><i>Correction open</i></button>; })}{returned.length === 0 && <div className="team-empty"><strong>No corrections are waiting.</strong><p>Correction requests and technician resubmissions remain in each record’s audit history.</p></div>}</div>{selectedRow && <><div className="correction-instructions"><span>REQUESTED CORRECTION</span><p>{selectedRow.manager_note}</p></div><AuditList audit={corrections} team={team} /></>}</div>;
   }
-  return <div className="step-panel"><div className="step-panel-heading"><span className="team-kicker">CLOSEOUT REGISTER</span><span className="step-count">{records.filter((row) => row.phase === "approved" || row.phase === "closed").length} READY OR CLOSED</span></div><div className="manager-order-list">{records.filter((row) => row.phase === "approved" || row.phase === "closed").map((row) => { const order = workOrders.find((item) => item.id === row.work_order_id); return <button type="button" className={`manager-order${selectedRow?.id === row.id ? " is-selected" : ""}`} key={row.id} onClick={() => onSelectOrder(row.work_order_id)}><span><strong>{order?.site_name ?? "Work order"}</strong><small>{order?.code} · {row.phase === "closed" ? `closed ${dateLabel(row.closed_at)}` : "approval complete"}</small></span><i>{prettyAction(row.phase)}</i></button>; })}{records.filter((row) => row.phase === "approved" || row.phase === "closed").length === 0 && <div className="team-empty"><strong>No approved records are ready to close.</strong><p>Review and approve a complete installation record first.</p></div>}</div>{selectedRow?.phase === "approved" && <div className="closeout-generate"><div><span>READY TO CLOSE</span><strong>{currentOrder?.code} · {currentOrder?.site_name}</strong><p>The system creates a versioned closeout snapshot and an audit event when you confirm.</p></div><button type="button" className="inline-primary" disabled={busy} onClick={() => void onTransition("closed")}>Generate closeout <span>→</span></button></div>}{selectedRow?.phase === "closed" && <><div className="closeout-generate"><div><span>CLOSED RECORD</span><strong>{currentOrder?.code} · {currentOrder?.site_name}</strong><p>Snapshot created {dateLabel(selectedRow.closed_at)}. This record is immutable.</p></div><button type="button" className="inline-primary" onClick={onDownloadCloseout}>Download closeout JSON <span>↓</span></button></div><button type="button" className="closeout-next-order" onClick={onNextOrder}>Create next work order <span aria-hidden="true">→</span></button></>}<AuditList audit={audit} /></div>;
+  const closeoutTech = team.find((member) => member.user_id === currentOrder?.assigned_to);
+  const closeoutReviewer = team.find((member) => member.user_id === selectedRow?.reviewed_by);
+  const closeoutList = records.filter((row) => row.phase === "approved" || row.phase === "closed");
+  return <div className="step-panel">
+    <div className="step-panel-heading"><span className="team-kicker">CLOSEOUT REGISTER</span><span className="step-count">{closeoutList.length} READY OR CLOSED</span></div>
+    <div className="manager-order-list">
+      {closeoutList.map((row) => {
+        const order = workOrders.find((item) => item.id === row.work_order_id);
+        return <button type="button" className={`manager-order${selectedRow?.id === row.id ? " is-selected" : ""}`} key={row.id} onClick={() => onSelectOrder(row.work_order_id)}><span><strong>{order?.site_name ?? "Work order"}</strong><small>{order?.code} · {row.phase === "closed" ? `closed ${dateLabel(row.closed_at)}` : "approval complete"}</small></span><i>{prettyAction(row.phase)}</i></button>;
+      })}
+      {closeoutList.length === 0 && <div className="team-empty"><strong>No approved records are ready to close.</strong><p>Review and approve a complete installation record first.</p></div>}
+    </div>
+    {selectedRow?.phase === "approved" && (
+      <div className="closeout-generate">
+        <div>
+          <span>READY TO CLOSE</span>
+          <strong>{currentOrder?.code} · {currentOrder?.site_name}</strong>
+          <p>Finalizing creates an immutable client closeout report with all verified checks, field notes, and site photos.</p>
+        </div>
+        <button type="button" className="inline-primary" disabled={busy} onClick={() => void onTransition("closed")}>Generate closeout <span>→</span></button>
+      </div>
+    )}
+    {selectedRow?.phase === "closed" && (
+      <>
+        <div className="closeout-generate">
+          <div>
+            <span>CLIENT HANDOFF PACKAGE</span>
+            <strong>{currentOrder?.code} · {currentOrder?.site_name}</strong>
+            <p>Finalized {dateLabel(selectedRow.closed_at)}. Ready to share as a formatted PDF report or export raw data.</p>
+          </div>
+          <div className="closeout-export-actions">
+            <button type="button" className="inline-primary" onClick={onExportCloseoutPdf}>Export Closeout Report (PDF) <span>↓</span></button>
+            <button type="button" className="secondary-inline-btn" onClick={onDownloadCloseout}>Export raw JSON</button>
+          </div>
+        </div>
+        <button type="button" className="closeout-next-order" onClick={onNextOrder}>Create next work order <span aria-hidden="true">→</span></button>
+      </>
+    )}
+    {selectedRow && (selectedRow.phase === "approved" || selectedRow.phase === "closed") && (
+      <div className="manager-record-view closeout-preview-card">
+        <div className="step-panel-heading">
+          <span className="team-kicker">CLOSEOUT SUMMARY</span>
+          <span className="step-count">{selectedRow.checked.length} / {CHECKLIST.length} VERIFIED</span>
+        </div>
+        <div className="review-facts">
+          <div><span>SITE &amp; ADDRESS</span><strong>{currentOrder?.site_name}</strong><small>{currentOrder?.site_location}</small></div>
+          <div><span>TECHNICIAN</span><strong>{closeoutTech?.display_name ?? "Assigned Technician"}</strong><small>Submitted {dateLabel(selectedRow.submitted_at)}</small></div>
+          <div><span>APPROVED BY</span><strong>{closeoutReviewer?.display_name ?? "Project Manager"}</strong><small>{selectedRow.closed_at ? `Closed ${dateLabel(selectedRow.closed_at)}` : "Awaiting closeout"}</small></div>
+        </div>
+        <div className="manager-checks">{CHECKLIST.map((item) => <div key={item.id}><span className={selectedRow.checked.includes(item.id) ? "pass" : "miss"}>{selectedRow.checked.includes(item.id) ? "✓" : "!"}</span><p>{item.title}</p></div>)}</div>
+        <div className="manager-note-block">
+          <span>TECHNICIAN HANDOFF NOTE</span>
+          <p>{record.note || selectedRow.field_note || "No field note recorded."}</p>
+        </div>
+        <div className="site-plan-review-summary">
+          <span className="team-kicker">SITE PLAN REFERENCE</span>
+          <strong>{submittedSitePlanLabel}</strong>
+        </div>
+        <EvidenceGallery evidence={record.evidence} />
+      </div>
+    )}
+    <AuditList audit={audit} team={team} />
+  </div>;
 }
 
 function WorkOrderFilters({ orders, selected, onSelect }: { orders: WorkOrder[]; selected: WorkOrderGroup; onSelect: (group: WorkOrderGroup) => void }) {
@@ -712,4 +847,46 @@ function LocalPhoto({ blob, alt }: { blob: Blob; alt: string }) {
   useEffect(() => { const objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); return () => URL.revokeObjectURL(objectUrl); }, [blob]);
   return url ? <img src={url} alt={alt} /> : <span className="evidence-placeholder">PHOTO</span>;
 }
-function AuditList({ audit }: { audit: AuditEvent[] }) { if (!audit.length) return null; return <section className="audit-list"><span className="team-kicker">AUDIT TRAIL</span>{audit.slice(-8).reverse().map((event) => <div key={event.id}><i aria-hidden="true" /><span><strong>{prettyAction(event.action)}</strong><small>{dateLabel(event.created_at)}{event.actor_user_id ? " · Team member" : " · System"}</small></span>{typeof event.details.phase === "string" && <em>{prettyAction(event.details.phase)}</em>}</div>)}</section>; }
+
+const AUDIT_LABELS: Record<string, string> = {
+  record_created: "Installation started",
+  field_draft_updated: "Field progress saved",
+  evidence_added: "Site photo uploaded",
+  evidence_removed: "Site photo removed",
+  evidence_caption_updated: "Photo caption updated",
+  submitted: "Submitted for review",
+  correction_requested: "Correction requested",
+  approved: "Approved for closeout",
+  closed: "Closeout finalized",
+  work_order_created: "Work order created",
+  work_order_updated: "Work order updated",
+  site_plan_uploaded: "Site plan uploaded",
+  site_plan_approved: "Site plan approved",
+};
+
+function AuditList({ audit, team }: { audit: AuditEvent[]; team: TeamMember[] }) {
+  if (!audit.length) return null;
+  return (
+    <section className="audit-list">
+      <span className="team-kicker">ACTIVITY HISTORY</span>
+      {audit.slice(-8).reverse().map((event) => {
+        const actor = event.actor_user_id ? team.find((member) => member.user_id === event.actor_user_id) : null;
+        const actorLabel = actor
+          ? `${actor.display_name} (${prettyAction(actor.role)})`
+          : event.actor_user_id
+            ? "Team member"
+            : "System";
+        return (
+          <div key={event.id}>
+            <i aria-hidden="true" />
+            <span>
+              <strong>{AUDIT_LABELS[event.action] ?? prettyAction(event.action)}</strong>
+              <small>{dateLabel(event.created_at)} · {actorLabel}</small>
+            </span>
+            {typeof event.details.phase === "string" && <em>{prettyAction(event.details.phase)}</em>}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
