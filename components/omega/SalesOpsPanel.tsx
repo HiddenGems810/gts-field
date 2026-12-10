@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { PROJECT_JOB_FOLDERS } from "@/lib/omega-scheduling";
 
 export type OpportunityRow = {
   id: string;
@@ -72,6 +73,17 @@ export type CommunicationRow = {
 
 type CustomerOption = { id: string; name: string; contact_email?: string };
 type ProjectOption = { id: string; project_code: string; proposal_title: string; customer_id: string };
+type TeamMemberOption = { user_id: string; role: string; display_name: string };
+type ProjectDocRow = {
+  id: string;
+  project_id: string;
+  folder_code: string;
+  field_accessible: boolean;
+  file_name: string;
+  byte_size: number;
+  object_path: string;
+  created_at: string;
+};
 
 const OPP_STAGES = [
   { id: "new_opportunity", label: "New Opportunity" },
@@ -91,6 +103,8 @@ function money(cents: number): string {
 export default function SalesOpsPanel({
   organizationId,
   displayName,
+  isAdmin = false,
+  team = [],
   customers,
   projects,
   initialOpportunities,
@@ -102,6 +116,8 @@ export default function SalesOpsPanel({
 }: {
   organizationId: string;
   displayName: string;
+  isAdmin?: boolean;
+  team?: TeamMemberOption[];
   customers: CustomerOption[];
   projects: ProjectOption[];
   initialOpportunities: OpportunityRow[];
@@ -111,7 +127,7 @@ export default function SalesOpsPanel({
   initialChangeOrders: ChangeOrderRow[];
   initialCommunications: CommunicationRow[];
 }) {
-  const [subTab, setSubTab] = useState<"opportunities" | "milestones" | "purchasing" | "change_orders" | "comms">("opportunities");
+  const [subTab, setSubTab] = useState<"opportunities" | "milestones" | "purchasing" | "change_orders" | "docs" | "comms" | "team">("opportunities");
   const [opportunities, setOpportunities] = useState<OpportunityRow[]>(initialOpportunities);
   const [milestones, setMilestones] = useState<ProjectMilestoneRow[]>(initialMilestones);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRow[]>(initialPurchaseOrders);
@@ -152,6 +168,110 @@ export default function SalesOpsPanel({
   const [commChannel, setCommChannel] = useState<"email_log" | "phone" | "site_visit" | "portal_note">("email_log");
   const [commSubject, setCommSubject] = useState("");
   const [commBody, setCommBody] = useState("");
+
+  // 12-Folder Project Documents state
+  const [projectDocs, setProjectDocs] = useState<ProjectDocRow[]>([]);
+  const [docFolderCode, setDocFolderCode] = useState<string>(PROJECT_JOB_FOLDERS[1].code);
+  const [docFile, setDocFile] = useState<File | null>(null);
+
+  // Admin Team Role state
+  const [teamList, setTeamList] = useState<TeamMemberOption[]>(team);
+
+  useEffect(() => {
+    if (subTab !== "docs" || !selectedProjectId) return;
+    let active = true;
+    createSupabaseBrowserClient()
+      .from("gts_os_project_documents")
+      .select("id,project_id,folder_code,field_accessible,file_name,byte_size,object_path,created_at")
+      .eq("project_id", selectedProjectId)
+      .order("created_at", { ascending: false })
+      .then((res: { data: unknown }) => {
+        if (active && Array.isArray(res.data)) setProjectDocs(res.data as ProjectDocRow[]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [subTab, selectedProjectId]);
+
+  async function handleUploadProjectDoc(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedProjectId || !docFile) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const folderMeta = PROJECT_JOB_FOLDERS.find((f) => f.code === docFolderCode);
+      const safeName = docFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
+      const objectPath = `${organizationId}/${selectedProjectId}/${docFolderCode}/${Date.now()}-${safeName}`;
+      const supabase = createSupabaseBrowserClient();
+      const { error: upErr } = await supabase.storage
+        .from("gts-project-docs")
+        .upload(objectPath, docFile, { contentType: docFile.type || "application/pdf", upsert: false });
+      if (upErr) throw new Error(upErr.message);
+
+      const { data, error: insErr } = await supabase
+        .from("gts_os_project_documents")
+        .insert({
+          organization_id: organizationId,
+          project_id: selectedProjectId,
+          folder_code: docFolderCode,
+          field_accessible: Boolean(folderMeta?.fieldAccessible),
+          file_name: docFile.name,
+          media_type: docFile.type || "application/pdf",
+          byte_size: docFile.size,
+          object_path: objectPath,
+        })
+        .select("id,project_id,folder_code,field_accessible,file_name,byte_size,object_path,created_at")
+        .single();
+      if (insErr || !data) throw new Error(insErr?.message || "Could not record project document.");
+      setProjectDocs((prev) => [data as ProjectDocRow, ...prev]);
+      setDocFile(null);
+      setStatusMsg(`Uploaded ${docFile.name} to ${folderMeta?.label ?? docFolderCode}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOpenProjectDoc(doc: ProjectDocRow) {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase.storage.from("gts-project-docs").createSignedUrl(doc.object_path, 300);
+    if (error || !data?.signedUrl) {
+      setErrorMsg(error?.message || "Could not generate private download link.");
+      return;
+    }
+    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleUpdateMemberRole(member: TeamMemberOption, nextRole: string, active: boolean) {
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const baseRole = nextRole === "admin" ? "admin" : nextRole === "technician" ? "technician" : "project_manager";
+      const osRoles = [nextRole];
+      const { error } = await createSupabaseBrowserClient().rpc("gts_os_update_member_access", {
+        target_organization_id: organizationId,
+        target_user_id: member.user_id,
+        target_role: baseRole,
+        target_active: active,
+        target_os_roles: osRoles,
+        target_custom_permissions: {},
+      });
+      if (error) throw new Error(error.message);
+      setTeamList((prev) =>
+        active
+          ? prev.map((m) => (m.user_id === member.user_id ? { ...m, role: nextRole } : m))
+          : prev.filter((m) => m.user_id !== member.user_id),
+      );
+      setStatusMsg(active ? `Updated ${member.display_name} to ${nextRole.replaceAll("_", " ")}.` : `Deactivated ${member.display_name}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not update member access.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleCreateOpportunity(e: FormEvent) {
     e.preventDefault();
@@ -472,9 +592,17 @@ export default function SalesOpsPanel({
         <button type="button" role="tab" aria-selected={subTab === "change_orders"} className={`hub-nav-btn${subTab === "change_orders" ? " is-active" : ""}`} onClick={() => setSubTab("change_orders")}>
           Change Orders <em>{changeOrders.length}</em>
         </button>
+        <button type="button" role="tab" aria-selected={subTab === "docs"} className={`hub-nav-btn${subTab === "docs" ? " is-active" : ""}`} onClick={() => setSubTab("docs")}>
+          12-Folder Docs
+        </button>
         <button type="button" role="tab" aria-selected={subTab === "comms"} className={`hub-nav-btn${subTab === "comms" ? " is-active" : ""}`} onClick={() => setSubTab("comms")}>
           Client Log <em>{communications.length}</em>
         </button>
+        {isAdmin && (
+          <button type="button" role="tab" aria-selected={subTab === "team"} className={`hub-nav-btn${subTab === "team" ? " is-active" : ""}`} onClick={() => setSubTab("team")}>
+            Team &amp; Roles <em>{teamList.length}</em>
+          </button>
+        )}
       </div>
 
       {subTab === "opportunities" && (
@@ -716,6 +844,111 @@ export default function SalesOpsPanel({
             </div>
           </section>
         </div>
+      )}
+
+      {subTab === "docs" && (
+        <div className="hub-stack">
+          <form className="pipeline-form" onSubmit={handleUploadProjectDoc}>
+            <div className="step-panel-heading"><span className="team-kicker">UPLOAD TO 12-FOLDER PROJECT REPOSITORY</span></div>
+            <div className="onboarding-grid">
+              <label className="onboarding-field">
+                <span>PROJECT</span>
+                <select value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)} required>
+                  <option value="">Select project…</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.proposal_title}</option>)}
+                </select>
+              </label>
+              <label className="onboarding-field">
+                <span>FOLDER (FIELD vs RESTRICTED)</span>
+                <select value={docFolderCode} onChange={(e) => setDocFolderCode(e.target.value)}>
+                  {PROJECT_JOB_FOLDERS.map((f) => (
+                    <option key={f.code} value={f.code}>
+                      {f.label} ({f.fieldAccessible ? "Field visible" : "Office / Restricted"})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="onboarding-field">
+                <span>FILE (PDF / IMAGE)</span>
+                <input type="file" accept=".pdf,image/*" onChange={(e) => setDocFile(e.target.files?.[0] ?? null)} required />
+              </label>
+            </div>
+            <button type="submit" className="inline-primary" disabled={busy || !selectedProjectId || !docFile}>
+              Upload to Project Folder
+            </button>
+          </form>
+
+          <section className="pipeline-section">
+            <div className="manager-order-list">
+              {projectDocs.map((doc) => {
+                const folderMeta = PROJECT_JOB_FOLDERS.find((f) => f.code === doc.folder_code);
+                return (
+                  <div className="pipeline-row" key={doc.id}>
+                    <div>
+                      <strong>{doc.file_name}</strong>
+                      <small>
+                        {folderMeta?.label ?? doc.folder_code} · {doc.field_accessible ? "Field Accessible" : "Restricted (Office Only)"} ·{" "}
+                        {Math.max(1, Math.round(doc.byte_size / 1024))} KB
+                      </small>
+                    </div>
+                    <button type="button" className="secondary-inline-btn" onClick={() => void handleOpenProjectDoc(doc)}>
+                      Open File
+                    </button>
+                  </div>
+                );
+              })}
+              {projectDocs.length === 0 && (
+                <div className="team-empty"><strong>No project documents uploaded for this job yet.</strong></div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {subTab === "team" && isAdmin && (
+        <section className="pipeline-section">
+          <div className="step-panel-heading">
+            <span className="team-kicker">EMPLOYEE ROLES &amp; ACCESS CONTROL (6-ROLE RBAC)</span>
+            <span className="step-count">{teamList.length} ACTIVE</span>
+          </div>
+          <div className="manager-order-list">
+            {teamList.map((member) => (
+              <div className="pipeline-row" key={member.user_id}>
+                <div>
+                  <strong>{member.display_name}</strong>
+                  <small>Current role: {member.role.replaceAll("_", " ")}</small>
+                </div>
+                <div className="pipeline-row-actions">
+                  <select
+                    aria-label={`Role for ${member.display_name}`}
+                    value={member.role}
+                    disabled={busy}
+                    onChange={(e) => void handleUpdateMemberRole(member, e.target.value, true)}
+                  >
+                    <option value="admin">Admin / Executive</option>
+                    <option value="account_manager">Account Manager</option>
+                    <option value="project_manager">Project Manager</option>
+                    <option value="service_manager">Service Manager</option>
+                    <option value="billing_manager">Billing / Accounting</option>
+                    <option value="technician">Field Technician</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="secondary-inline-btn"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm(`Deactivate ${member.display_name}'s access?`)) {
+                        void handleUpdateMemberRole(member, member.role, false);
+                      }
+                    }}
+                  >
+                    Deactivate
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {subTab === "comms" && (

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ThemeToggle from "@/components/theme-toggle";
+import NotificationBell from "@/components/chrome/NotificationBell";
 import ArrowIcon from "@/components/arrow-icon";
 import {
   computeVisibleNavCount,
@@ -361,6 +362,7 @@ export default function AuthenticatedHeader({
             </a>
           )}
 
+          <NotificationBell />
           <ThemeToggle />
 
           <div className="gts-menu-anchor">
