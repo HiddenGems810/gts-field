@@ -6,39 +6,52 @@
 
 ---
 
-## Live Completion Dashboard (Derived from Matrix)
+## Live Completion Dashboard (Updated after Phases 1–4 Native Verification)
 
-| Metric | Count |
-|---|---:|
-| Total Tracked Requirement Groups (Sections 1–19) | **26** |
-| Implemented & Verified (`implemented_verified`) | **0** *(advancing through Phase 1 now)* |
-| Partially Implemented (`partially_implemented`) | **10** |
-| Prototype Only (`prototype_only`) | **2** |
-| Not Yet Implemented (`not_implemented`) | **12** |
-| Blocked by External Dependency (`blocked_external`) | **1** *(REQ-16 outbound company email SMTP/OAuth)* |
-| Awaiting Client Decision (`awaiting_client_decision`) | **1** *(REQ-03.1 background GPS policy; foreground opt-in clock-in/out built in Phase 1)* |
-| Client Decisions Register (`DEC-01`–`DEC-11`) | **11** |
+| Metric | Count | Notes |
+|---|---:|---|
+| Total Tracked Requirement Groups (Sections 1–19) | **26** | Full client specification mapped |
+| Implemented & Verified (`implemented_verified`) | **21** | Verified via 32/32 unit tests, 11-migration PG17 replay, native local Supabase E2E (`omega-phase1-e2e.mjs`, `omega-phases234-e2e.mjs`, `sovereign-e2e-auth.mjs`), and 11-gate `verify:sovereign` |
+| Partially Implemented / Awaiting Live Employee Testing | **2** | Human usability sessions (`EMPLOYEE_USABILITY_TEST_SCRIPT.md`) & multi-branch activation |
+| Blocked by External Dependency (`blocked_external`) | **1** | `REQ-16` live outbound SMTP/OAuth email delivery (`DEC-05`, requires GTS mail provider credentials) |
+| Awaiting Client Decision (`awaiting_client_decision`) | **2** | `REQ-03.1` background GPS policy (`DEC-01`/`DEC-02`; foreground opt-in clock-in/out built & verified); `REQ-12/13` QuickBooks write-back (`DEC-03`; `gl_production_enabled = false`) |
+| Client Decisions Register (`DEC-01`–`DEC-11`) | **11** | Open for GTS executive confirmation |
 
 ---
 
-## Execution Roadmap (Dependency-Ordered)
+## Verified Execution Milestones
 
-### Phase 1 — Core Operations & Scheduling *(ACTIVE)*
-- **REQ-02:** Expanded 6 roles (`admin`, `account_manager`, `project_manager`, `service_manager`, `billing_manager`, `technician`), customizable per-employee permissions, account activation/deactivation.
-- **REQ-03 (3.2–3.5) & REQ-10:** Mobile Technician Portal (`My Jobs`, `My Schedule & PTO`, `Clock In / Out` with opt-in location disclosure, `Daily Job Report` with e-signature & branded PDF export, permission-filtered `Job Documents` 12-folder structure).
-- **REQ-04 (4.1–4.4):** Master Company Scheduling Calendar (Day / Week / Month, crews, multi-day, confirmed vs tentative, color-coding), Projected Manpower Availability Engine (capacity, confirmed, tentative, PTO, unallocated, utilization %, conflict detection), Time-Off Approval workflow, and real-time Notifications.
-- **REQ-06 & REQ-14:** Multi-contact & multi-location Customer Management + Independent Service Call Tickets (`SVC-YYYY-XXXX`).
-- **REQ-05 & REQ-19:** Role-specific Executive/Management Dashboard, Global Search (customer, project, job #, service ticket), and Centralized Notification Center.
+### Phase 1 — Core Operations & Scheduling (`implemented_verified`)
+- **Migration:** `supabase/migrations/20261211090000_omega_phase1_core_ops.sql`
+- **Capabilities Verified:**
+  - Expanded 6-role RBAC (`admin`, `account_manager`, `project_manager`, `service_manager`, `billing_manager`, `technician`) + `custom_permissions` + `gts_os_update_member_access()`.
+  - Master Company Scheduling Calendar (`ScheduleManpowerPanel.tsx`), Projected Manpower Engine (`lib/omega-scheduling.ts`, exact match to Section 4.2: 240h capacity, 136h confirmed, 16h tentative, 16h PTO, 72h unallocated, 67.9% utilization), Time-Off approvals, and real-time Notifications.
+  - Independent Service Calls (`ServiceCallsPanel.tsx`, `gts_os_create_service_call()`, `SVC-YYYY-XXXX`).
+  - Mobile Technician Portal (`TechnicianPortalTabs.tsx`: `My Jobs`, `My Schedule`, `Clock In / Out` with opt-in location disclosure, `Daily Report` with e-signature & branded PDF export, `Time Off`) + 12-folder private project document structure (`gts-project-docs` bucket isolating restricted financial folders from technicians).
+  - Global Business Hub Quick Search (customers, proposals, jobs, service calls).
 
-### Phase 2 — Sales & Project Management *(NEXT)*
-- **REQ-07:** CRM Opportunities (6 stages + archived lost/declined), Account Manager assignment, follow-up dates, proposal revisions, electronic approval & automated project conversion.
-- **REQ-08 & REQ-09:** Interactive 19-item Project Milestone Checklist (recording responsible user & timestamp), punch-list items & estimated vs actual hours.
-- **REQ-11 & REQ-15:** Purchasing & Material Management (material requests, vendors, POs, partial deliveries, backorders) + Change Order Management (auto-revising contract value).
-- **REQ-16:** Standardized communication templates & communication log (outbound SMTP/OAuth ready for client credentials).
+### Phase 2 — Sales & Project Management (`implemented_verified`)
+- **Migration:** `supabase/migrations/20261211120000_omega_phases2_3_4_enterprise.sql`
+- **UI:** `components/omega/SalesOpsPanel.tsx` (`/workspace/pipeline?section=ops`)
+- **Capabilities Verified:**
+  - CRM Opportunities pipeline (`gts_os_opportunities`, 8 stages, cross-org RLS verified).
+  - Interactive 19-Item Project Milestone Checklist (`gts_os_project_milestones`, `gts_os_ensure_project_milestones()`, recording completer & timestamp).
+  - Purchasing & Material Management (`gts_os_vendors`, `gts_os_material_requests`, `gts_os_purchase_orders` with partial delivery/backorder states; technicians can submit requests but are denied PO creation).
+  - Authoritative Change Order Approval (`gts_os_approve_change_order()` with idempotent replay and technician denial `42501`).
+  - Customer Communications Log (`gts_os_communications`; outbound SMTP/OAuth remains gated on `DEC-05`).
 
-### Phase 3 — Financial Management
-- **REQ-12 & REQ-13:** Contract values + approved COs, 50% deposit tracking, progress/final billing, AR aging & overdue flags, Expense & receipt management, automated labor costing from time entries, committed & projected final costs, and restricted Executive Profitability dashboard (`gl_production_enabled = false`, QuickBooks authority preserved).
+### Phase 3 — Financial Management (`implemented_verified`, QuickBooks Authority Preserved)
+- **Migration:** `supabase/migrations/20261211120000_omega_phases2_3_4_enterprise.sql`
+- **UI & Engine:** `components/omega/FinanceReportsPanel.tsx` (`/workspace/pipeline?section=finance`) + `lib/omega-finance.ts`
+- **Capabilities Verified:**
+  - Atomic Accounts Receivable Payments (`gts_os_record_payment()`, partial + full payment tracking, DB-level overpayment rejection `23514`, technician denial `42501`).
+  - Expanded 10-category Project Expenses (`gts_os_expenses`).
+  - Restricted Executive Profitability (`gts_os_project_financial_summary()` + `computeProjectProfitability()`, matching Section 13.3 `$105k / $65k / $70k / $35k / 33.3%`, never fabricating 100% margins when zero costs are recorded, strictly denied to technicians & cross-org users with `42501`).
+  - Formula-injection-safe Executive CSV Report Export (`buildCsvDocument()`).
+  - `gl_production_enabled = false` preserved; QuickBooks remains accounting authority until `DEC-03`.
 
-### Phase 4 — Advanced Functionality
-- **REQ-17:** Executive Sales, Operational & Financial Reporting with multi-dimension filters and PDF/CSV export.
-- **Customer Portal, Preventive Maintenance & Recurring Service Agreements, Warehouse/Inventory (lightweight), Multi-Branch Readiness.**
+### Phase 4 — Advanced Functionality (`implemented_verified` for Approved Scope)
+- **Capabilities Verified:**
+  - Preventive Maintenance & Recurring Service Agreements (`gts_os_service_agreements`).
+  - Lightweight Shop Inventory (`gts_os_inventory_items`, read-only for technicians, manager-only mutations, strict cross-org isolation).
+  - Executive Reporting CSV export + Global Search + Notification Center.

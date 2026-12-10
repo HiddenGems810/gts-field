@@ -82,7 +82,13 @@ export default async function WorkspacePipelinePage({
     ...((roleGrantQuery.data ?? []) as Array<{ os_role: string }>).map((row) => row.os_role),
   ]);
 
-  const canAccessPipeline = osRoles.has("admin") || osRoles.has("project_manager") || osRoles.has("billing_manager");
+  const canAccessPipeline =
+    osRoles.has("admin") ||
+    osRoles.has("executive") ||
+    osRoles.has("project_manager") ||
+    osRoles.has("service_manager") ||
+    osRoles.has("account_manager") ||
+    osRoles.has("billing_manager");
   if (!canAccessPipeline) {
     return (
       <PipelineNotice
@@ -96,7 +102,30 @@ export default async function WorkspacePipelinePage({
   // Seed configurable default templates for this organization if none exist yet (safe no-op if already seeded)
   await supabase.rpc("gts_os_ensure_default_service_templates", { target_organization_id: orgId });
 
-  const [customersQ, estimatesQ, docsQ, projectsQ, invoicesQ, recordsQ, teamQ, templatesQ, shiftsQ, leavesQ, availQ, serviceQ, empsQ] = await Promise.all([
+  const [
+    customersQ,
+    estimatesQ,
+    docsQ,
+    projectsQ,
+    invoicesQ,
+    recordsQ,
+    teamQ,
+    templatesQ,
+    shiftsQ,
+    leavesQ,
+    availQ,
+    serviceQ,
+    empsQ,
+    oppsQ,
+    milestonesQ,
+    posQ,
+    matReqsQ,
+    cosQ,
+    commsQ,
+    expensesQ,
+    agreementsQ,
+    inventoryQ,
+  ] = await Promise.all([
     supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_proposal_documents").select("id,estimate_id,revision_number,file_name,byte_size,sha256_hex,object_path,scan_status,is_accepted_revision,created_at").eq("organization_id", orgId).order("revision_number", { ascending: false }),
@@ -110,6 +139,15 @@ export default async function WorkspacePipelinePage({
     supabase.from("gts_os_employee_availability").select("id,user_id,unavailable_date,all_day,reason").eq("organization_id", orgId),
     supabase.from("gts_os_service_requests").select("id,customer_id,ticket_number,title,description,severity,site_address,assigned_to,scheduled_for,is_warranty,billable,return_visit_required,status,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_employees").select("id,user_id").eq("organization_id", orgId),
+    supabase.from("gts_os_opportunities").select("id,customer_id,title,description,estimated_value_cents,anticipated_award_date,follow_up_date,status,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_project_milestones").select("id,project_id,sort_order,code,label,completed,completed_by_name,completed_at").eq("organization_id", orgId).order("sort_order", { ascending: true }),
+    supabase.from("gts_os_purchase_orders").select("id,project_id,vendor_name,po_number,description,total_cents,order_date,expected_delivery_date,status").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_material_requests").select("id,project_id,requested_by_name,item_description,quantity,needed_by,status").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_change_orders").select("id,project_id,co_number,title,reason,amount_cents,status,approved_by").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_communications").select("id,customer_id,project_id,channel,recipient_email,subject,body,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_expenses").select("id,project_id,category,vendor,description,amount_cents,incurred_on").eq("organization_id", orgId).order("incurred_on", { ascending: false }),
+    supabase.from("gts_os_service_agreements").select("id,customer_id,title,cadence,next_service_date,annual_value_cents,status").eq("organization_id", orgId).order("next_service_date", { ascending: true }),
+    supabase.from("gts_os_inventory_items").select("id,sku,name,category,qty_on_hand,reorder_point,unit_cost_cents,warehouse_location").eq("organization_id", orgId).order("sku", { ascending: true }),
   ]);
 
   if (customersQ.error || estimatesQ.error || projectsQ.error || invoicesQ.error) {
@@ -136,15 +174,17 @@ export default async function WorkspacePipelinePage({
 
   const params = await searchParams;
   const rawSection = params?.section ?? "";
-  const validSections = new Set(["home", "schedule", "proposals", "jobs", "service", "customers", "billing"]);
+  const validSections = new Set(["home", "schedule", "proposals", "jobs", "ops", "service", "customers", "billing", "finance"]);
   const initialSection = (validSections.has(rawSection) ? rawSection : "home") as
     | "home"
     | "schedule"
     | "proposals"
     | "jobs"
+    | "ops"
     | "service"
     | "customers"
-    | "billing";
+    | "billing"
+    | "finance";
 
   return (
     <SovereignPipeline
@@ -153,8 +193,8 @@ export default async function WorkspacePipelinePage({
       displayName={membership.display_name}
       role={membership.role}
       initialSection={initialSection}
-      canManageBilling={osRoles.has("admin") || osRoles.has("billing_manager")}
-      canManageProjects={osRoles.has("admin") || osRoles.has("project_manager") || osRoles.has("service_manager")}
+      canManageBilling={osRoles.has("admin") || osRoles.has("executive") || osRoles.has("billing_manager")}
+      canManageProjects={osRoles.has("admin") || osRoles.has("executive") || osRoles.has("project_manager") || osRoles.has("service_manager") || osRoles.has("account_manager")}
       serviceTemplates={serviceTemplates}
       initialCustomers={(customersQ.data ?? []) as never[]}
       initialProposals={(estimatesQ.data ?? []) as never[]}
@@ -165,6 +205,15 @@ export default async function WorkspacePipelinePage({
       initialLeaveRequests={((leavesQ.data ?? []) as Array<Record<string, unknown>>).map((l) => ({ ...l, user_id: userByEmp.get(String(l.employee_id)) ?? null })) as never[]}
       initialAvailability={(availQ.data ?? []) as never[]}
       initialServiceCalls={(serviceQ.data ?? []) as never[]}
+      initialOpportunities={(oppsQ.data ?? []) as never[]}
+      initialMilestones={(milestonesQ.data ?? []) as never[]}
+      initialPurchaseOrders={(posQ.data ?? []) as never[]}
+      initialMaterialRequests={(matReqsQ.data ?? []) as never[]}
+      initialChangeOrders={(cosQ.data ?? []) as never[]}
+      initialCommunications={(commsQ.data ?? []) as never[]}
+      initialExpenses={(expensesQ.data ?? []) as never[]}
+      initialAgreements={(agreementsQ.data ?? []) as never[]}
+      initialInventory={(inventoryQ.data ?? []) as never[]}
       fieldRecords={(recordsQ.data ?? []) as never[]}
       team={((teamQ.data ?? []) as Array<{ user_id: string; role: string; display_name: string }>).map((m) => ({ ...m, employee_id: empByUser.get(m.user_id) ?? null })) as never[]}
     />

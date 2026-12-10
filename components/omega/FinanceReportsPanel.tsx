@@ -1,0 +1,560 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { buildCsvDocument } from "@/lib/omega-finance";
+
+export type ExpenseRow = {
+  id: string;
+  project_id: string;
+  category: string;
+  vendor: string;
+  description: string;
+  amount_cents: number;
+  incurred_on: string;
+};
+
+export type ServiceAgreementRow = {
+  id: string;
+  customer_id: string;
+  title: string;
+  cadence: string;
+  next_service_date: string;
+  annual_value_cents: number;
+  status: string;
+};
+
+export type InventoryItemRow = {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  qty_on_hand: number;
+  reorder_point: number;
+  unit_cost_cents: number;
+  warehouse_location: string;
+};
+
+type InvoiceOption = {
+  id: string;
+  project_id: string;
+  invoice_number: string;
+  status: string;
+  total_cents: number;
+  paid_cents: number;
+  balance_cents: number;
+  due_on: string;
+};
+
+type ProjectOption = { id: string; project_code: string; proposal_title: string; contract_base_cents: number };
+type CustomerOption = { id: string; name: string };
+
+type FinancialSummaryResult = {
+  project_id: string;
+  project_code: string;
+  original_contract_cents: number;
+  approved_change_orders_cents: number;
+  revised_contract_cents: number;
+  invoiced_cents: number;
+  collected_cents: number;
+  ar_balance_cents: number;
+  unbilled_contract_cents: number;
+  labor_cost_cents: number;
+  expense_cost_cents: number;
+  committed_po_cents: number;
+  est_remaining_cents: number;
+  actual_cost_cents: number;
+  projected_final_cost_cents: number;
+  projected_profit_cents: number;
+  projected_margin_pct: number;
+  cost_data_recorded: boolean;
+};
+
+function money(cents: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
+}
+
+export default function FinanceReportsPanel({
+  organizationId,
+  projects,
+  customers,
+  invoices,
+  onInvoiceUpdated,
+  initialExpenses,
+  initialAgreements,
+  initialInventory,
+}: {
+  organizationId: string;
+  projects: ProjectOption[];
+  customers: CustomerOption[];
+  invoices: InvoiceOption[];
+  onInvoiceUpdated: (invoiceId: string, paidCents: number, balanceCents: number, status: string) => void;
+  initialExpenses: ExpenseRow[];
+  initialAgreements: ServiceAgreementRow[];
+  initialInventory: InventoryItemRow[];
+}) {
+  const [subTab, setSubTab] = useState<"payments" | "expenses" | "profitability" | "agreements">("payments");
+  const [expenses, setExpenses] = useState<ExpenseRow[]>(initialExpenses);
+  const [agreements, setAgreements] = useState<ServiceAgreementRow[]>(initialAgreements);
+  const [inventory, setInventory] = useState<InventoryItemRow[]>(initialInventory);
+  const [summary, setSummary] = useState<FinancialSummaryResult | null>(null);
+  const [summaryProjectId, setSummaryProjectId] = useState(projects[0]?.id ?? "");
+
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Payment form
+  const openInvoices = invoices.filter((inv) => inv.status !== "paid" && inv.status !== "void" && inv.balance_cents > 0);
+  const [payInvoiceId, setPayInvoiceId] = useState(openInvoices[0]?.id ?? "");
+  const [payAmountDollars, setPayAmountDollars] = useState("");
+  const [payMethod, setPayMethod] = useState<"ach" | "check" | "wire">("ach");
+  const [payRef, setPayRef] = useState("");
+
+  // Expense form
+  const [expProjectId, setExpProjectId] = useState(projects[0]?.id ?? "");
+  const [expCategory, setExpCategory] = useState("materials");
+  const [expVendor, setExpVendor] = useState("");
+  const [expDesc, setExpDesc] = useState("");
+  const [expAmountDollars, setExpAmountDollars] = useState("");
+
+  // PM Agreement form
+  const [agrCustomerId, setAgrCustomerId] = useState(customers[0]?.id ?? "");
+  const [agrTitle, setAgrTitle] = useState("");
+  const [agrCadence, setAgrCadence] = useState<"monthly" | "quarterly" | "semiannual" | "annual">("quarterly");
+  const [agrNextDate, setAgrNextDate] = useState(new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+  const [agrAnnualDollars, setAgrAnnualDollars] = useState("");
+
+  // Inventory form
+  const [invSku, setInvSku] = useState("");
+  const [invName, setInvName] = useState("");
+  const [invQty, setInvQty] = useState("0");
+
+  async function handleRecordPayment(e: FormEvent) {
+    e.preventDefault();
+    if (!payInvoiceId) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const cents = Math.round((Number.parseFloat(payAmountDollars) || 0) * 100);
+      if (cents <= 0) throw new Error("Enter a payment amount greater than $0.");
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase.rpc("gts_os_record_payment", {
+        target_organization_id: organizationId,
+        target_invoice_id: payInvoiceId,
+        target_amount_cents: cents,
+        target_method: payMethod,
+        target_reference: payRef.trim() || `${payMethod.toUpperCase()}-PMT`,
+      });
+      if (error || !data) throw new Error(error?.message || "Payment could not be recorded.");
+      const res = data as { invoice_id: string; paid_cents: number; balance_cents: number; status: string };
+      onInvoiceUpdated(res.invoice_id, res.paid_cents, res.balance_cents, res.status);
+      setPayAmountDollars("");
+      setPayRef("");
+      setStatusMsg(`Payment recorded (${money(cents)}). Invoice status is now ${res.status.toUpperCase()}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Payment failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddExpense(e: FormEvent) {
+    e.preventDefault();
+    if (!expProjectId || !expVendor.trim() || !expDesc.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const cents = Math.round((Number.parseFloat(expAmountDollars) || 0) * 100);
+      if (cents <= 0) throw new Error("Enter an expense amount greater than $0.");
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase
+        .from("gts_os_expenses")
+        .insert({
+          organization_id: organizationId,
+          project_id: expProjectId,
+          category: expCategory,
+          vendor: expVendor.trim(),
+          description: expDesc.trim(),
+          amount_cents: cents,
+          incurred_on: new Date().toISOString().slice(0, 10),
+        })
+        .select("id,project_id,category,vendor,description,amount_cents,incurred_on")
+        .single();
+      if (error || !data) throw new Error(error?.message || "Could not record expense.");
+      setExpenses((prev) => [data as ExpenseRow, ...prev]);
+      setExpVendor("");
+      setExpDesc("");
+      setExpAmountDollars("");
+      setStatusMsg(`Expense (${money(cents)}) added to project job costing.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not record expense.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLoadProfitability(projectId: string) {
+    if (!projectId) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase.rpc("gts_os_project_financial_summary", {
+        target_organization_id: organizationId,
+        target_project_id: projectId,
+      });
+      if (error || !data) throw new Error(error?.message || "Could not load executive profitability.");
+      setSummary(data as FinancialSummaryResult);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not load profitability.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleExportCsv() {
+    const csv = buildCsvDocument(
+      ["Project Code", "Title", "Contract ($)", "Invoiced ($)", "Collected ($)", "AR Balance ($)"],
+      projects.map((p) => {
+        const pInvs = invoices.filter((i) => i.project_id === p.id && i.status !== "void");
+        const inv = pInvs.reduce((s, i) => s + i.total_cents, 0);
+        const paid = pInvs.reduce((s, i) => s + i.paid_cents, 0);
+        return [
+          p.project_code,
+          p.proposal_title,
+          (p.contract_base_cents / 100).toFixed(2),
+          (inv / 100).toFixed(2),
+          (paid / 100).toFixed(2),
+          ((inv - paid) / 100).toFixed(2),
+        ];
+      })
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `GTS-Executive-Financial-Summary-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatusMsg("Executive financial CSV downloaded (formula-injection protected).");
+  }
+
+  async function handleAddAgreement(e: FormEvent) {
+    e.preventDefault();
+    if (!agrCustomerId || !agrTitle.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const cents = Math.max(0, Math.round((Number.parseFloat(agrAnnualDollars) || 0) * 100));
+      const { data, error } = await supabase
+        .from("gts_os_service_agreements")
+        .insert({
+          organization_id: organizationId,
+          customer_id: agrCustomerId,
+          title: agrTitle.trim(),
+          cadence: agrCadence,
+          next_service_date: agrNextDate,
+          annual_value_cents: cents,
+        })
+        .select("id,customer_id,title,cadence,next_service_date,annual_value_cents,status")
+        .single();
+      if (error || !data) throw new Error(error?.message || "Could not create service agreement.");
+      setAgreements((prev) => [data as ServiceAgreementRow, ...prev]);
+      setAgrTitle("");
+      setAgrAnnualDollars("");
+      setStatusMsg("Preventive maintenance agreement saved.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not create service agreement.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddInventory(e: FormEvent) {
+    e.preventDefault();
+    if (!invSku.trim() || !invName.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase
+        .from("gts_os_inventory_items")
+        .insert({
+          organization_id: organizationId,
+          sku: invSku.trim(),
+          name: invName.trim(),
+          qty_on_hand: Math.max(0, Number.parseInt(invQty, 10) || 0),
+        })
+        .select("id,sku,name,category,qty_on_hand,reorder_point,unit_cost_cents,warehouse_location")
+        .single();
+      if (error || !data) throw new Error(error?.message || "Could not add inventory item.");
+      setInventory((prev) => [data as InventoryItemRow, ...prev]);
+      setInvSku("");
+      setInvName("");
+      setInvQty("0");
+      setStatusMsg("Inventory item recorded.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not add inventory item.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="hub-stack">
+      <header className="hub-section-head">
+        <div>
+          <span className="team-kicker">EXECUTIVE FINANCE, JOB COSTING & MAINTENANCE</span>
+          <h1>Payments, Job Costing & Reports</h1>
+          <p>Record customer payments, track project expenses, inspect verified job profitability, and export executive CSVs. QuickBooks remains your accounting authority.</p>
+        </div>
+        <button type="button" className="secondary-inline-btn" onClick={handleExportCsv}>
+          Export Executive CSV
+        </button>
+      </header>
+
+      {errorMsg && <div className="team-error" role="alert"><span>{errorMsg}</span></div>}
+      {statusMsg && <div className="team-success-note" role="status">{statusMsg}</div>}
+
+      <div className="omega-subtabs" role="tablist" aria-label="Finance and Reports views">
+        <button type="button" role="tab" aria-selected={subTab === "payments"} className={`hub-nav-btn${subTab === "payments" ? " is-active" : ""}`} onClick={() => setSubTab("payments")}>
+          Record Payment <em>{openInvoices.length}</em>
+        </button>
+        <button type="button" role="tab" aria-selected={subTab === "expenses"} className={`hub-nav-btn${subTab === "expenses" ? " is-active" : ""}`} onClick={() => setSubTab("expenses")}>
+          Job Expenses <em>{expenses.length}</em>
+        </button>
+        <button type="button" role="tab" aria-selected={subTab === "profitability"} className={`hub-nav-btn${subTab === "profitability" ? " is-active" : ""}`} onClick={() => setSubTab("profitability")}>
+          Profitability
+        </button>
+        <button type="button" role="tab" aria-selected={subTab === "agreements"} className={`hub-nav-btn${subTab === "agreements" ? " is-active" : ""}`} onClick={() => setSubTab("agreements")}>
+          PM & Inventory
+        </button>
+      </div>
+
+      {subTab === "payments" && (
+        <form className="pipeline-form" onSubmit={handleRecordPayment}>
+          <div className="step-panel-heading"><span className="team-kicker">RECORD CUSTOMER PAYMENT (AR)</span></div>
+          <div className="onboarding-grid">
+            <label className="onboarding-field">
+              <span>OPEN INVOICE</span>
+              <select value={payInvoiceId} onChange={(e) => setPayInvoiceId(e.target.value)} required>
+                <option value="">Select open invoice…</option>
+                {openInvoices.map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    {inv.invoice_number} — Balance {money(inv.balance_cents)} (Due {inv.due_on})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="onboarding-field">
+              <span>AMOUNT RECEIVED ($)</span>
+              <input type="number" step="0.01" min="0.01" value={payAmountDollars} onChange={(e) => setPayAmountDollars(e.target.value)} placeholder="5000.00" required />
+            </label>
+            <label className="onboarding-field">
+              <span>METHOD</span>
+              <select value={payMethod} onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}>
+                <option value="ach">ACH Bank Transfer</option>
+                <option value="check">Check</option>
+                <option value="wire">Wire</option>
+              </select>
+            </label>
+            <label className="onboarding-field">
+              <span>REFERENCE / CHECK #</span>
+              <input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="CHK-4910" />
+            </label>
+          </div>
+          <button type="submit" className="inline-primary" disabled={busy || !payInvoiceId}>Record Payment</button>
+        </form>
+      )}
+
+      {subTab === "expenses" && (
+        <div className="hub-stack">
+          <form className="pipeline-form" onSubmit={handleAddExpense}>
+            <div className="step-panel-heading"><span className="team-kicker">LOG PROJECT EXPENSE</span></div>
+            <div className="onboarding-grid">
+              <label className="onboarding-field">
+                <span>PROJECT</span>
+                <select value={expProjectId} onChange={(e) => setExpProjectId(e.target.value)} required>
+                  <option value="">Select project…</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.proposal_title}</option>)}
+                </select>
+              </label>
+              <label className="onboarding-field">
+                <span>CATEGORY</span>
+                <select value={expCategory} onChange={(e) => setExpCategory(e.target.value)}>
+                  <option value="materials">Materials</option>
+                  <option value="hardware">Hardware</option>
+                  <option value="cabling">Cabling</option>
+                  <option value="subcontract">Subcontractor</option>
+                  <option value="rental">Lift / Equipment Rental</option>
+                  <option value="shipping">Shipping</option>
+                  <option value="travel">Travel</option>
+                  <option value="permit">Permits</option>
+                  <option value="misc">Miscellaneous</option>
+                </select>
+              </label>
+              <label className="onboarding-field">
+                <span>VENDOR</span>
+                <input value={expVendor} onChange={(e) => setExpVendor(e.target.value)} placeholder="Sunbelt Rentals" required />
+              </label>
+              <label className="onboarding-field">
+                <span>AMOUNT ($)</span>
+                <input type="number" step="0.01" min="0.01" value={expAmountDollars} onChange={(e) => setExpAmountDollars(e.target.value)} placeholder="640.00" required />
+              </label>
+            </div>
+            <label className="onboarding-field">
+              <span>DESCRIPTION</span>
+              <input value={expDesc} onChange={(e) => setExpDesc(e.target.value)} placeholder="Scissor lift rental — 2 days" required />
+            </label>
+            <button type="submit" className="inline-primary" disabled={busy || !expProjectId}>Save Project Expense</button>
+          </form>
+
+          <section className="pipeline-section">
+            <div className="manager-order-list">
+              {expenses.map((ex) => (
+                <div className="pipeline-row" key={ex.id}>
+                  <div>
+                    <strong>{ex.vendor} · {ex.description}</strong>
+                    <small>{ex.category.toUpperCase()} · {ex.incurred_on}</small>
+                  </div>
+                  <span className="step-count">{money(ex.amount_cents)}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {subTab === "profitability" && (
+        <div className="hub-stack">
+          <div className="onboarding-grid">
+            <label className="onboarding-field">
+              <span>SELECT PROJECT</span>
+              <select value={summaryProjectId} onChange={(e) => setSummaryProjectId(e.target.value)}>
+                <option value="">Choose a project…</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.project_code} — {p.proposal_title}</option>)}
+              </select>
+            </label>
+            <div className="onboarding-field" style={{ justifyContent: "flex-end" }}>
+              <button type="button" className="inline-primary" disabled={busy || !summaryProjectId} onClick={() => void handleLoadProfitability(summaryProjectId)}>
+                Calculate Live Profitability
+              </button>
+            </div>
+          </div>
+
+          {summary && (
+            <section className="pipeline-section">
+              <div className="step-panel-heading">
+                <span className="team-kicker">VERIFIED JOB PROFITABILITY · {summary.project_code}</span>
+                <span className="step-count">
+                  {summary.cost_data_recorded ? `${summary.projected_margin_pct}% PROVISIONAL MARGIN` : "COSTS NOT YET RECORDED"}
+                </span>
+              </div>
+              {!summary.cost_data_recorded && (
+                <div className="team-conflict-backup">
+                  <span>No labor, expense, or committed PO costs are logged for this job yet. GTS OS will never display an artificial 100% profit margin.</span>
+                </div>
+              )}
+              <div className="omega-kpi-strip">
+                <div className="omega-kpi"><span>REVISED CONTRACT</span><strong>{money(summary.revised_contract_cents)}</strong></div>
+                <div className="omega-kpi"><span>INVOICED / AR</span><strong>{money(summary.invoiced_cents)}</strong></div>
+                <div className="omega-kpi"><span>COLLECTED</span><strong>{money(summary.collected_cents)}</strong></div>
+                <div className="omega-kpi"><span>ACTUAL COST</span><strong>{money(summary.actual_cost_cents)}</strong></div>
+                <div className="omega-kpi"><span>COMMITTED POs</span><strong>{money(summary.committed_po_cents)}</strong></div>
+                <div className="omega-kpi">
+                  <span>PROJECTED PROFIT</span>
+                  <strong>{summary.cost_data_recorded ? money(summary.projected_profit_cents) : "Pending costs"}</strong>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {subTab === "agreements" && (
+        <div className="hub-stack">
+          <form className="pipeline-form" onSubmit={handleAddAgreement}>
+            <div className="step-panel-heading"><span className="team-kicker">PREVENTIVE MAINTENANCE AGREEMENT</span></div>
+            <div className="onboarding-grid">
+              <label className="onboarding-field">
+                <span>CUSTOMER</span>
+                <select value={agrCustomerId} onChange={(e) => setAgrCustomerId(e.target.value)} required>
+                  <option value="">Select customer…</option>
+                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="onboarding-field">
+                <span>AGREEMENT TITLE</span>
+                <input value={agrTitle} onChange={(e) => setAgrTitle(e.target.value)} placeholder="Quarterly Campus Health Check" required />
+              </label>
+              <label className="onboarding-field">
+                <span>CADENCE</span>
+                <select value={agrCadence} onChange={(e) => setAgrCadence(e.target.value as typeof agrCadence)}>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                  <option value="semiannual">Semiannual</option>
+                  <option value="annual">Annual</option>
+                </select>
+              </label>
+              <label className="onboarding-field">
+                <span>NEXT VISIT</span>
+                <input type="date" value={agrNextDate} onChange={(e) => setAgrNextDate(e.target.value)} required />
+              </label>
+              <label className="onboarding-field">
+                <span>ANNUAL VALUE ($)</span>
+                <input type="number" step="0.01" min="0" value={agrAnnualDollars} onChange={(e) => setAgrAnnualDollars(e.target.value)} placeholder="4800" />
+              </label>
+            </div>
+            <button type="submit" className="inline-primary" disabled={busy || !agrCustomerId}>Save PM Agreement</button>
+          </form>
+
+          <form className="pipeline-form" onSubmit={handleAddInventory}>
+            <div className="step-panel-heading"><span className="team-kicker">SHOP INVENTORY ITEM</span></div>
+            <div className="onboarding-grid">
+              <label className="onboarding-field">
+                <span>SKU</span>
+                <input value={invSku} onChange={(e) => setInvSku(e.target.value)} placeholder="CAT6A-PLN-1000" required />
+              </label>
+              <label className="onboarding-field">
+                <span>ITEM NAME</span>
+                <input value={invName} onChange={(e) => setInvName(e.target.value)} placeholder="Cat6A Plenum 1000ft Box" required />
+              </label>
+              <label className="onboarding-field">
+                <span>QTY ON HAND</span>
+                <input type="number" min="0" value={invQty} onChange={(e) => setInvQty(e.target.value)} />
+              </label>
+            </div>
+            <button type="submit" className="secondary-inline-btn" disabled={busy}>Add Inventory Item</button>
+          </form>
+
+          <section className="pipeline-section">
+            <div className="manager-order-list">
+              {agreements.map((a) => (
+                <div className="pipeline-row" key={a.id}>
+                  <div>
+                    <strong>PM: {a.title}</strong>
+                    <small>{a.cadence} · Next visit {a.next_service_date} · {money(a.annual_value_cents)}/yr</small>
+                  </div>
+                  <span className="step-count">{a.status.toUpperCase()}</span>
+                </div>
+              ))}
+              {inventory.map((i) => (
+                <div className="pipeline-row" key={i.id}>
+                  <div>
+                    <strong>{i.sku} · {i.name}</strong>
+                    <small>{i.warehouse_location}</small>
+                  </div>
+                  <span className="step-count">{i.qty_on_hand} ON HAND</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
