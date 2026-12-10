@@ -273,12 +273,17 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
       let baseVersion = sourceMeta.baseVersion;
       let row = recordId ? savedRows.current.get(recordId) : undefined;
       if (!recordId) {
-        const { data, error } = await client.from("gts_field_records").insert({ organization_id: organizationId, work_order_id: orderId, checked: source.checked, field_note: source.note }).select(RECORD_FIELDS).single();
-        if (error) {
-          const { data: existing } = await client.from("gts_field_records").select(RECORD_FIELDS).eq("work_order_id", orderId).maybeSingle();
-          if (!existing) throw error;
-          row = existing as unknown as RemoteRecord;
-        } else row = data as unknown as RemoteRecord;
+        // The read policy can see the field record only after the insert commits.
+        const { error: insertError } = await client
+          .from("gts_field_records")
+          .insert({ organization_id: organizationId, work_order_id: orderId, checked: source.checked, field_note: source.note });
+        const { data: fetched, error: fetchError } = await client
+          .from("gts_field_records")
+          .select(RECORD_FIELDS)
+          .eq("work_order_id", orderId)
+          .maybeSingle();
+        if (!fetched) throw insertError ?? fetchError ?? new Error("The team record could not be created.");
+        row = fetched as unknown as RemoteRecord;
         recordId = row.id;
         baseVersion = row.version;
         savedRows.current.set(recordId, row);
@@ -415,13 +420,17 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
     try {
       const client = browser.current ?? createSupabaseBrowserClient();
       browser.current = client;
-      const { data, error } = await client.from("gts_field_records").insert({ organization_id: organizationId, work_order_id: currentOrder.id }).select(RECORD_FIELDS).single();
-      let row = data as unknown as RemoteRecord | null;
-      if (error) {
-        const { data: existing } = await client.from("gts_field_records").select(RECORD_FIELDS).eq("work_order_id", currentOrder.id).maybeSingle();
-        if (!existing) throw error;
-        row = existing as unknown as RemoteRecord;
-      }
+      // The read policy can see the field record only after the insert commits.
+      const { error: insertError } = await client
+        .from("gts_field_records")
+        .insert({ organization_id: organizationId, work_order_id: currentOrder.id });
+      const { data: fetched, error: fetchError } = await client
+        .from("gts_field_records")
+        .select(RECORD_FIELDS)
+        .eq("work_order_id", currentOrder.id)
+        .maybeSingle();
+      if (!fetched) throw insertError ?? fetchError ?? new Error("The team record could not be created.");
+      const row = fetched as unknown as RemoteRecord;
       if (row) {
         savedRows.current.set(row.id, row);
         setRecords((current) => [...current.filter((item) => item.id !== row!.id), row!]);
