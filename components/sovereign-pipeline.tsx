@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import type { NavDestination } from "@/lib/navigation";
 import ScheduleManpowerPanel, { type TimeEntrySummaryRow } from "@/components/omega/ScheduleManpowerPanel";
+import CustomerProfilePanel, { type CustomerLocationRow } from "@/components/omega/CustomerProfilePanel";
 import ServiceCallsPanel, { type ServiceCallRow } from "@/components/omega/ServiceCallsPanel";
 import SalesOpsPanel, {
   type ChangeOrderRow,
@@ -224,6 +225,7 @@ export default function SovereignPipeline({
   initialAgreements = [],
   initialInventory = [],
   initialTimeEntries = [],
+  initialLocations = [],
   fieldRecords,
   team,
 }: {
@@ -254,6 +256,7 @@ export default function SovereignPipeline({
   initialAgreements?: ServiceAgreementRow[];
   initialInventory?: InventoryItemRow[];
   initialTimeEntries?: TimeEntrySummaryRow[];
+  initialLocations?: CustomerLocationRow[];
   fieldRecords: FieldRecordSummary[];
   team: TeamMember[];
 }) {
@@ -265,6 +268,7 @@ export default function SovereignPipeline({
   const [searchQuery, setSearchQuery] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [customers, setCustomers] = useState(initialCustomers);
+  const [locations, setLocations] = useState<CustomerLocationRow[]>(initialLocations);
   const [proposals, setProposals] = useState(initialProposals);
   const [documents, setDocuments] = useState(initialDocuments);
   const [projects, setProjects] = useState(initialProjects);
@@ -998,6 +1002,7 @@ export default function SovereignPipeline({
             employees={team}
             projects={projects.map((p) => ({ id: p.id, project_code: p.project_code, proposal_title: p.proposal_title }))}
             serviceCalls={initialServiceCalls.map((s) => ({ id: s.id, ticket_number: s.ticket_number, title: s.title }))}
+            locations={locations}
             initialShifts={initialShifts}
             initialLeaveRequests={initialLeaveRequests}
             initialAvailability={initialAvailability}
@@ -1537,48 +1542,19 @@ export default function SovereignPipeline({
           </div>
         )}
 
-        {/* === CUSTOMERS === */}
+        {/* === CUSTOMERS (MASTER ACCOUNTS & 60+ LOCATIONS) === */}
         {section === "customers" && canManageProjects && (
-          <div className="hub-stack">
-            <header className="hub-hero">
-              <div>
-                <span className="team-kicker">CUSTOMERS</span>
-                <h1>Customer Directory</h1>
-                <p>Add a new client once and reuse their contact and billing details across all proposals and jobs.</p>
-              </div>
-            </header>
-
-            <form className="onboarding-form pipeline-card" onSubmit={handleCreateCustomer}>
-              <span className="team-kicker">ADD A CUSTOMER</span>
-              <div className="form-grid">
-                <label className="onboarding-field"><span>COMPANY NAME</span><input name="name" required minLength={2} maxLength={200} placeholder="Acme Commercial Group" /></label>
-                <label className="onboarding-field"><span>PRIMARY CONTACT</span><input name="contact_name" required maxLength={120} placeholder="Jordan Taylor" /></label>
-                <label className="onboarding-field"><span>EMAIL</span><input name="contact_email" type="email" required maxLength={200} placeholder="contact@company.com" /></label>
-                <label className="onboarding-field"><span>PAYMENT TERMS</span><select name="payment_terms" defaultValue="Net 30"><option value="Due on receipt">Due on receipt</option><option value="Net 15">Net 15</option><option value="Net 30">Net 30</option></select></label>
-                <label className="onboarding-field field-wide"><span>BILLING ADDRESS</span><input name="billing_address" required maxLength={240} placeholder="Street address, city, state" /></label>
-              </div>
-              <label className="site-plan-required-toggle"><input type="checkbox" name="tax_exempt" /><span>Tax-exempt customer</span></label>
-              <button className="inline-primary" type="submit" disabled={busy}>Save customer <span>→</span></button>
-            </form>
-
-            <div className="manager-order-list">
-              {customers.map((c) => (
-                <div className="pipeline-row" key={c.id}>
-                  <div>
-                    <strong>{c.name}</strong>
-                    <small>{c.contact_name} · {c.contact_email} · {c.billing_address}</small>
-                  </div>
-                  <span className="step-count">{c.payment_terms}{c.tax_exempt ? " · Tax Exempt" : ""}</span>
-                </div>
-              ))}
-              {customers.length === 0 && (
-                <div className="team-empty">
-                  <strong>No customers saved yet.</strong>
-                  <p>Add your first customer above to get started.</p>
-                </div>
-              )}
-            </div>
-          </div>
+          <CustomerProfilePanel
+            organizationId={organizationId}
+            customers={customers}
+            initialLocations={locations}
+            proposals={proposals}
+            projects={projects}
+            serviceCalls={initialServiceCalls}
+            invoices={invoices}
+            onCustomerCreated={(newCust) => setCustomers((prev) => [newCust as CustomerRow, ...prev])}
+            onLocationsChanged={(nextLocs) => setLocations(nextLocs)}
+          />
         )}
 
         {/* === BILLING === */}

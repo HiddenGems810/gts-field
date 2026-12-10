@@ -3,16 +3,20 @@
 import { FormEvent, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
+  buildHorizonRange,
   computeProjectedManpower,
+  computeWeeklyForecastBuckets,
   enumerateWeekdays,
   getMondayOfWeek,
   shiftDateByDays,
   type AvailabilityBlockRecord,
   type LeaveRequestRecord,
+  type PlanningHorizon,
   type SchedulableEmployee,
   type ScheduleShiftRecord,
 } from "@/lib/omega-scheduling";
 import { getDisplayInitials } from "@/lib/navigation";
+import type { CustomerLocationRow } from "@/components/omega/CustomerProfilePanel";
 
 export type TimeEntrySummaryRow = {
   id: string;
@@ -77,6 +81,7 @@ export default function ScheduleManpowerPanel({
   employees,
   projects,
   serviceCalls,
+  locations = [],
   initialShifts,
   initialLeaveRequests,
   initialAvailability,
@@ -87,6 +92,7 @@ export default function ScheduleManpowerPanel({
   employees: SchedulableEmployee[];
   projects: ProjectOption[];
   serviceCalls: ServiceOption[];
+  locations?: CustomerLocationRow[];
   initialShifts: ScheduleShiftRecord[];
   initialLeaveRequests: LeaveRequestRecord[];
   initialAvailability: AvailabilityBlockRecord[];
@@ -95,13 +101,16 @@ export default function ScheduleManpowerPanel({
 }) {
   const todayIso = new Date().toISOString().slice(0, 10);
   const [activeTab, setActiveTab] = useState<"matrix" | "attendance" | "timesheets" | "pto">("matrix");
+  const [horizon, setHorizon] = useState<PlanningHorizon>("1w");
   const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(todayIso));
+  const [customEndDate, setCustomEndDate] = useState(() => shiftDateByDays(getMondayOfWeek(todayIso), 27));
   const [shifts, setShifts] = useState<ScheduleShiftRecord[]>(initialShifts);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequestRecord[]>(initialLeaveRequests);
   const [timeEntries, setTimeEntries] = useState<TimeEntrySummaryRow[]>(initialTimeEntries);
   const [employeeFilter, setEmployeeFilter] = useState("");
+  const [locationFilterId, setLocationFilterId] = useState("");
 
-  // Slide-over Shift Drawer (matches client desktop scheduling flow)
+  // Slide-over Shift Drawer (matches client desktop scheduling flow + 10-week location support)
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>(() =>
     employees.length > 0 ? [employees[0].user_id] : [],
@@ -110,6 +119,7 @@ export default function ScheduleManpowerPanel({
   const [confirmationStatus, setConfirmationStatus] = useState<"confirmed" | "tentative">("confirmed");
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [serviceId, setServiceId] = useState(serviceCalls[0]?.id ?? "");
+  const [shiftLocationId, setShiftLocationId] = useState("");
   const [startDate, setStartDate] = useState(weekStart);
   const [endDate, setEndDate] = useState(weekStart);
   const [startTime, setStartTime] = useState("07:00");
@@ -121,12 +131,43 @@ export default function ScheduleManpowerPanel({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
+  const horizonRange = useMemo(
+    () => buildHorizonRange(weekStart, horizon, customEndDate),
+    [weekStart, horizon, customEndDate],
+  );
   const fullWeekDays = useMemo(() => enumerateFullWeek(weekStart), [weekStart]);
   const workWeekDays = useMemo(() => enumerateWeekdays(weekStart, 5), [weekStart]);
 
+  const visibleShifts = useMemo(() => {
+    if (!locationFilterId) return shifts;
+    return shifts.filter((s) => s.location_id === locationFilterId);
+  }, [shifts, locationFilterId]);
+
   const manpower = useMemo(
-    () => computeProjectedManpower(employees, workWeekDays, shifts, leaveRequests, initialAvailability),
-    [employees, workWeekDays, shifts, leaveRequests, initialAvailability],
+    () =>
+      computeProjectedManpower(
+        employees,
+        horizonRange.presentation === "daily" ? horizonRange.dates.filter((d) => {
+          const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+          return dow !== 0 && dow !== 6;
+        }) : workWeekDays,
+        visibleShifts,
+        leaveRequests,
+        initialAvailability,
+      ),
+    [employees, horizonRange, workWeekDays, visibleShifts, leaveRequests, initialAvailability],
+  );
+
+  const weeklyForecast = useMemo(
+    () =>
+      computeWeeklyForecastBuckets(
+        employees,
+        horizonRange.weekStarts,
+        visibleShifts,
+        leaveRequests,
+        initialAvailability,
+      ),
+    [employees, horizonRange.weekStarts, visibleShifts, leaveRequests, initialAvailability],
   );
 
   const filteredEmployees = useMemo(() => {
@@ -283,7 +324,7 @@ export default function ScheduleManpowerPanel({
     setNotice("");
     try {
       const supabase = createSupabaseBrowserClient();
-      const { data, error: rpcErr } = await supabase.rpc("gts_os_schedule_assignment", {
+      const { data, error: rpcErr } = await supabase.rpc("gts_os_schedule_assignment_v2", {
         target_organization_id: organizationId,
         target_user_ids: selectedUserIds,
         target_start_date: startDate,
@@ -294,6 +335,7 @@ export default function ScheduleManpowerPanel({
         target_confirmation_status: confirmationStatus,
         target_project_id: assignmentType === "project" && projectId ? projectId : null,
         target_service_request_id: assignmentType === "service_call" && serviceId ? serviceId : null,
+        target_location_id: shiftLocationId || null,
         target_label: label.trim(),
         target_crew_label: crewLabel.trim(),
         target_notes: notes.trim(),
@@ -385,31 +427,101 @@ export default function ScheduleManpowerPanel({
         <div className="hub-stack">
           <div className="sched-toolbar">
             <div className="sched-week-nav">
-              <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, -7))}>← Prev</button>
+              <button
+                type="button"
+                className="secondary-inline-btn"
+                onClick={() => setWeekStart(shiftDateByDays(weekStart, -horizonRange.dates.length))}
+              >
+                ← Prev
+              </button>
               <strong className="sched-week-label">
-                {new Date(`${weekStart}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })} –{" "}
-                {new Date(`${fullWeekDays[6]}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                {new Date(`${horizonRange.startDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })} –{" "}
+                {new Date(`${horizonRange.endDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
               </strong>
               <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(getMondayOfWeek(todayIso))}>Today</button>
-              <button type="button" className="secondary-inline-btn" onClick={() => setWeekStart(shiftDateByDays(weekStart, 7))}>Next →</button>
+              <button
+                type="button"
+                className="secondary-inline-btn"
+                onClick={() => setWeekStart(shiftDateByDays(weekStart, horizonRange.dates.length))}
+              >
+                Next →
+              </button>
             </div>
+
+            <div className="sched-week-nav" role="group" aria-label="Planning horizon">
+              {(
+                [
+                  ["day", "Day"],
+                  ["1w", "1W"],
+                  ["2w", "2W"],
+                  ["4w", "4W"],
+                  ["10w", "10W"],
+                  ["month", "Month"],
+                  ["custom", "Custom"],
+                ] as Array<[PlanningHorizon, string]>
+              ).map(([hId, hLabel]) => (
+                <button
+                  key={hId}
+                  type="button"
+                  className={horizon === hId ? "inline-primary" : "secondary-inline-btn"}
+                  onClick={() => setHorizon(hId)}
+                >
+                  {hLabel}
+                </button>
+              ))}
+              {horizon === "custom" && (
+                <input
+                  type="date"
+                  className="sched-search-input"
+                  style={{ minWidth: 145 }}
+                  value={customEndDate}
+                  min={weekStart}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  aria-label="Custom range end date"
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="sched-toolbar">
             <input
               type="search"
               className="sched-search-input"
               value={employeeFilter}
               onChange={(e) => setEmployeeFilter(e.target.value)}
-              placeholder="Search team member…"
+              placeholder="Filter team member…"
               aria-label="Search team member"
             />
+            {locations.length > 0 && (
+              <select
+                className="sched-search-input"
+                value={locationFilterId}
+                onChange={(e) => setLocationFilterId(e.target.value)}
+                aria-label="Filter by physical location"
+              >
+                <option value="">All Physical Locations ({locations.length})</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.location_code ? `${l.location_code} — ` : ""}{l.label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
+
+          {weeklyForecast.overallocatedEmployees.length > 0 && (
+            <div className="team-error" role="alert">
+              <span>Overallocated crew in this horizon: {weeklyForecast.overallocatedEmployees.join(", ")}</span>
+            </div>
+          )}
 
           {/* Projected Manpower KPI Strip */}
           <section className="omega-kpi-strip" aria-label="Weekly manpower forecast">
-            <div><span>CAPACITY (MON–FRI)</span><strong>{manpower.totalCapacityHours}h</strong></div>
-            <div><span>CONFIRMED</span><strong>{manpower.confirmedHours}h</strong></div>
-            <div><span>TENTATIVE</span><strong>{manpower.tentativeHours}h</strong></div>
-            <div><span>APPROVED PTO</span><strong>{manpower.approvedTimeOffHours}h</strong></div>
-            <div><span>UNALLOCATED</span><strong>{manpower.unallocatedHours}h</strong></div>
+            <div><span>CAPACITY ({horizon.toUpperCase()})</span><strong>{horizonRange.presentation === "weekly" ? `${weeklyForecast.weekTotals.reduce((s, w) => s + w.capacityHours, 0)}h` : `${manpower.totalCapacityHours}h`}</strong></div>
+            <div><span>CONFIRMED</span><strong>{horizonRange.presentation === "weekly" ? `${weeklyForecast.weekTotals.reduce((s, w) => s + w.confirmedHours, 0)}h` : `${manpower.confirmedHours}h`}</strong></div>
+            <div><span>TENTATIVE</span><strong>{horizonRange.presentation === "weekly" ? `${weeklyForecast.weekTotals.reduce((s, w) => s + w.tentativeHours, 0)}h` : `${manpower.tentativeHours}h`}</strong></div>
+            <div><span>APPROVED PTO</span><strong>{horizonRange.presentation === "weekly" ? `${weeklyForecast.weekTotals.reduce((s, w) => s + w.ptoHours, 0)}h` : `${manpower.approvedTimeOffHours}h`}</strong></div>
+            <div><span>UNALLOCATED</span><strong>{horizonRange.presentation === "weekly" ? `${weeklyForecast.weekTotals.reduce((s, w) => s + w.remainingHours, 0)}h` : `${manpower.unallocatedHours}h`}</strong></div>
             <div><span>UTILIZATION</span><strong>{manpower.projectedUtilizationPct}%</strong></div>
           </section>
 
@@ -419,105 +531,170 @@ export default function ScheduleManpowerPanel({
             </div>
           )}
 
-          {/* People x 7-Day Matrix Grid */}
-          <div className="sched-matrix-wrap">
-            <table className="sched-matrix">
-              <thead>
-                <tr>
-                  <th className="sched-col-person">TEAM ({filteredEmployees.length})</th>
-                  {fullWeekDays.map((day) => {
-                    const dayShifts = shifts.filter((s) => s.shift_date === day && s.status !== "called_out");
-                    const dayHrs = dayShifts.reduce((sum, s) => sum + shiftDurationHours(s.start_time, s.end_time), 0);
-                    const isToday = day === todayIso;
-                    return (
-                      <th key={day} className={isToday ? "is-today" : undefined}>
+          {/* ADAPTIVE PRESENTATION: Detailed Daily Grid (<= 2W) OR Compressed Weekly Capacity Grid (4W / 10W / Month) */}
+          {horizonRange.presentation === "weekly" ? (
+            <div className="sched-matrix-wrap">
+              <table className="sched-matrix">
+                <thead>
+                  <tr>
+                    <th className="sched-col-person">TEAM ({filteredEmployees.length})</th>
+                    {weeklyForecast.weekTotals.map((wt, idx) => (
+                      <th key={wt.weekStart}>
                         <div className="sched-day-head">
-                          <strong>{new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" })}</strong>
-                          <small>{Math.round(dayHrs)}h · {dayShifts.length} shift{dayShifts.length === 1 ? "" : "s"}</small>
+                          <strong>W{idx + 1} · {new Date(`${wt.weekStart}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</strong>
+                          <small>{wt.confirmedHours + wt.tentativeHours}h / {wt.capacityHours}h · {wt.utilizationPct}%</small>
                         </div>
                       </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {weeklyForecast.rows
+                    .filter((r) => filteredEmployees.some((fe) => fe.user_id === r.employee.user_id))
+                    .map((row) => (
+                      <tr key={row.employee.user_id}>
+                        <th className="sched-col-person" scope="row">
+                          <div className="sched-person-cell">
+                            <span className="sched-avatar" aria-hidden="true">{getDisplayInitials(row.employee.display_name)}</span>
+                            <div className="sched-person-meta">
+                              <strong>{row.employee.display_name}</strong>
+                              <small>{row.totalScheduledHours}h / {row.totalCapacityHours}h</small>
+                            </div>
+                          </div>
+                        </th>
+                        {row.weeks.map((wk) => {
+                          const alloc = wk.confirmedHours + wk.tentativeHours;
+                          const tone = wk.overallocated ? "coral" : alloc >= wk.capacityHours * 0.85 ? "amber" : alloc > 0 ? "green" : "pto";
+                          return (
+                            <td key={wk.weekStart}>
+                              <div className="sched-cell-stack">
+                                <button
+                                  type="button"
+                                  className={`sched-pill is-${tone}`}
+                                  style={{ border: 0, textAlign: "left", cursor: "pointer" }}
+                                  onClick={() => {
+                                    setWeekStart(wk.weekStart);
+                                    setHorizon("1w");
+                                  }}
+                                >
+                                  <strong>{alloc}h / {wk.capacityHours}h ({wk.utilizationPct}%)</strong>
+                                  <span>
+                                    {wk.overallocated
+                                      ? "OVERALLOCATED"
+                                      : wk.ptoHours > 0
+                                        ? `${wk.ptoHours}h PTO · ${wk.remainingHours}h free`
+                                        : `${wk.remainingHours}h free · ${wk.shiftCount} shift${wk.shiftCount === 1 ? "" : "s"}`}
+                                  </span>
+                                </button>
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="sched-matrix-wrap">
+              <table className="sched-matrix">
+                <thead>
+                  <tr>
+                    <th className="sched-col-person">TEAM ({filteredEmployees.length})</th>
+                    {horizonRange.dates.map((day) => {
+                      const dayShifts = visibleShifts.filter((s) => s.shift_date === day && s.status !== "called_out");
+                      const dayHrs = dayShifts.reduce((sum, s) => sum + shiftDurationHours(s.start_time, s.end_time), 0);
+                      const isToday = day === todayIso;
+                      return (
+                        <th key={day} className={isToday ? "is-today" : undefined}>
+                          <div className="sched-day-head">
+                            <strong>{new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" })}</strong>
+                            <small>{Math.round(dayHrs)}h · {dayShifts.length} shift{dayShifts.length === 1 ? "" : "s"}</small>
+                          </div>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredEmployees.map((emp) => {
+                    const empHorizonShifts = visibleShifts.filter(
+                      (s) => s.user_id === emp.user_id && horizonRange.dates.includes(s.shift_date) && s.status !== "called_out",
+                    );
+                    const empMins = empHorizonShifts.reduce(
+                      (sum, s) => sum + Math.round(shiftDurationHours(s.start_time, s.end_time) * 60),
+                      0,
+                    );
+                    const activeClock = activeClockInByUser.get(emp.user_id);
+
+                    return (
+                      <tr key={emp.user_id}>
+                        <th className="sched-col-person" scope="row">
+                          <div className="sched-person-cell">
+                            <span className="sched-avatar" aria-hidden="true">{getDisplayInitials(emp.display_name)}</span>
+                            <div className="sched-person-meta">
+                              <strong>{emp.display_name}</strong>
+                              <small>
+                                {formatHHMM(empMins)} · {empHorizonShifts.length} shift{empHorizonShifts.length === 1 ? "" : "s"}
+                                {activeClock ? " · Clocked in" : ""}
+                              </small>
+                            </div>
+                          </div>
+                        </th>
+                        {horizonRange.dates.map((day) => {
+                          const cellShifts = empHorizonShifts.filter((s) => s.shift_date === day);
+                          const onPto = leaveRequests.some(
+                            (l) => l.user_id === emp.user_id && l.status === "approved" && day >= l.start_date && day <= l.end_date,
+                          );
+                          return (
+                            <td key={day} className={day === todayIso ? "is-today" : undefined}>
+                              <div className="sched-cell-stack">
+                                {onPto && (
+                                  <div className="sched-pill is-pto">
+                                    <strong>All Day</strong>
+                                    <span>Approved Time Off</span>
+                                  </div>
+                                )}
+                                {cellShifts.map((s) => {
+                                  const tone = colorForJob(s.work_order_code || s.assignment_type || "shift");
+                                  const clockedNow = day === todayIso && Boolean(activeClock);
+                                  return (
+                                    <div
+                                      key={s.id}
+                                      className={`sched-pill is-${tone}${s.confirmation_status === "tentative" ? " is-tentative" : ""}`}
+                                    >
+                                      <strong>{formatTime12(s.start_time)}–{formatTime12(s.end_time)}</strong>
+                                      <span>{s.work_order_code || s.assignment_type}</span>
+                                      {clockedNow && <em className="sched-live-dot">● Clocked in</em>}
+                                    </div>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  className="sched-cell-add"
+                                  aria-label={`Assign ${emp.display_name} on ${day}`}
+                                  onClick={() => openDrawerForCell(emp.user_id, day)}
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
                     );
                   })}
-                </tr>
-              </thead>
-              <tbody>
-                {filteredEmployees.map((emp) => {
-                  const empWeekShifts = shifts.filter(
-                    (s) => s.user_id === emp.user_id && fullWeekDays.includes(s.shift_date) && s.status !== "called_out",
-                  );
-                  const empWeekMins = empWeekShifts.reduce(
-                    (sum, s) => sum + Math.round(shiftDurationHours(s.start_time, s.end_time) * 60),
-                    0,
-                  );
-                  const activeClock = activeClockInByUser.get(emp.user_id);
-
-                  return (
-                    <tr key={emp.user_id}>
-                      <th className="sched-col-person" scope="row">
-                        <div className="sched-person-cell">
-                          <span className="sched-avatar" aria-hidden="true">{getDisplayInitials(emp.display_name)}</span>
-                          <div className="sched-person-meta">
-                            <strong>{emp.display_name}</strong>
-                            <small>
-                              {formatHHMM(empWeekMins)} · {empWeekShifts.length} shift{empWeekShifts.length === 1 ? "" : "s"}
-                              {activeClock ? " · Clocked in" : ""}
-                            </small>
-                          </div>
-                        </div>
-                      </th>
-                      {fullWeekDays.map((day) => {
-                        const cellShifts = empWeekShifts.filter((s) => s.shift_date === day);
-                        const onPto = leaveRequests.some(
-                          (l) => l.user_id === emp.user_id && l.status === "approved" && day >= l.start_date && day <= l.end_date,
-                        );
-                        return (
-                          <td key={day} className={day === todayIso ? "is-today" : undefined}>
-                            <div className="sched-cell-stack">
-                              {onPto && (
-                                <div className="sched-pill is-pto">
-                                  <strong>All Day</strong>
-                                  <span>Approved Time Off</span>
-                                </div>
-                              )}
-                              {cellShifts.map((s) => {
-                                const tone = colorForJob(s.work_order_code || s.assignment_type || "shift");
-                                const clockedNow = day === todayIso && Boolean(activeClock);
-                                return (
-                                  <div
-                                    key={s.id}
-                                    className={`sched-pill is-${tone}${s.confirmation_status === "tentative" ? " is-tentative" : ""}`}
-                                  >
-                                    <strong>{formatTime12(s.start_time)}–{formatTime12(s.end_time)}</strong>
-                                    <span>{s.work_order_code || s.assignment_type}</span>
-                                    {clockedNow && <em className="sched-live-dot">● Clocked in</em>}
-                                  </div>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                className="sched-cell-add"
-                                aria-label={`Assign ${emp.display_name} on ${day}`}
-                                onClick={() => openDrawerForCell(emp.user_id, day)}
-                              >
-                                +
-                              </button>
-                            </div>
-                          </td>
-                        );
-                      })}
+                  {filteredEmployees.length === 0 && (
+                    <tr>
+                      <td colSpan={horizonRange.dates.length + 1}>
+                        <div className="team-empty"><strong>No matching team members.</strong></div>
+                      </td>
                     </tr>
-                  );
-                })}
-                {filteredEmployees.length === 0 && (
-                  <tr>
-                    <td colSpan={8}>
-                      <div className="team-empty"><strong>No matching team members.</strong></div>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -751,6 +928,20 @@ export default function ScheduleManpowerPanel({
                   })}
                 </div>
               </div>
+
+              {locations.length > 0 && (
+                <label className="onboarding-field">
+                  <span>PHYSICAL SITE / LOCATION (OPTIONAL)</span>
+                  <select value={shiftLocationId} onChange={(e) => setShiftLocationId(e.target.value)}>
+                    <option value="">Default job site…</option>
+                    {locations.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.location_code ? `${l.location_code} — ` : ""}{l.label} ({l.city || l.address})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <label className="onboarding-field">
                 <span>SHIFT TITLE / SITE LABEL (OPTIONAL)</span>

@@ -54,4 +54,11 @@
 - **Capabilities Verified:**
   - Preventive Maintenance & Recurring Service Agreements (`gts_os_service_agreements`).
   - Lightweight Shop Inventory (`gts_os_inventory_items`, read-only for technicians, manager-only mutations, strict cross-org isolation).
-  - Executive Reporting CSV export + Global Search + Notification Center.
+  - Executive Reporting CSV export + Global Search + Notification Center (`NotificationBell.tsx`).
+
+### Addendum — National Multi-Location Accounts (60+ Sites) & Long-Range Scheduling (`implemented_verified` on isolated branch `omega/national-accounts-long-range`)
+- **Migration:** `supabase/migrations/20261212090000_omega_national_accounts_long_range.sql` (12th migration, verified on native local Supabase & PG17 replay; held from production pending owner promotion approval).
+- **Capabilities Verified (`tests/omega-addendum-e2e.mjs` Scenarios A–N + `tests/omega-addendum.test.ts`):**
+  - Master Customer Profile (`CustomerProfilePanel.tsx`) supporting 60+ physical locations under 1 customer account, location search/sort, location-level filter, billing exceptions, linked subsidiaries, and bulk CSV import with preview & duplicate detection (`gts_os_bulk_import_locations`).
+  - Anti-double-counting Account-Level & Location-Level financial aggregation (`gts_os_customer_account_summary`, denied to technicians & cross-org users `42501`).
+  - Adaptive Planning Horizons (`Day`, `1W`, `2W`, `4W`, `10W`, `Month`, `Custom`) with detailed daily matrix (`<= 2W`) and compressed weekly capacity & overallocation matrix (`4W`–`10W+`), plus 120-day scheduling RPC (`gts_os_schedule_assignment_v2`) with authoritative physical `location_id`.
