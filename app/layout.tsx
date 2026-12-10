@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, IBM_Plex_Mono } from "next/font/google";
+import AuthRecoveryListener from "@/components/auth-recovery-listener";
 import { restoreColorTheme } from "@/lib/color-theme";
 import "./globals.css";
 
@@ -41,7 +42,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: restoreColorTheme }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <AuthRecoveryListener />
+        {children}
+      </body>
     </html>
   );
 }

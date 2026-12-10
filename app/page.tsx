@@ -6,7 +6,21 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ code?: string; token_hash?: string; type?: string }>;
+}) {
+  const params = await searchParams;
+  if (params.code) {
+    redirect(`/auth/callback?code=${encodeURIComponent(params.code)}&next=/auth/set-password`);
+  }
+  if (params.token_hash && (params.type === "recovery" || params.type === "invite")) {
+    redirect(
+      `/auth/callback?token_hash=${encodeURIComponent(params.token_hash)}&type=${encodeURIComponent(params.type)}`,
+    );
+  }
+
   let hasActiveSession = false;
 
   if (isSupabaseConfigured()) {

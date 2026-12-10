@@ -2143,40 +2143,29 @@ a {color: inherit; }
   z-index: 0;
 }
 
-.auth-mode-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin-bottom: 18px;
-  padding: 4px;
-  border: 1px solid var(--light-line, #222a22);
-  border-radius: 6px;
-  background: var(--light-glass, rgba(8, 12, 8, 0.88));
-}
-
-.auth-mode-switch button {
-  min-height: 36px;
+.auth-secondary-action {
+  justify-self: start;
+  margin-top: 4px;
   border: 0;
-  border-radius: 4px;
-  padding: 0 10px;
-  color: var(--light-muted, #9ba89c);
+  padding: 6px 0;
   background: transparent;
+  color: var(--light-muted, #9ba89c);
   font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-decoration: underline;
+  text-underline-offset: 4px;
   cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.auth-mode-switch button:hover {
+.auth-secondary-action:hover {
   color: var(--light-ink, #edf4ec);
 }
 
-.auth-mode-switch button.is-active {
-  background: var(--light-recessed, #142817);
-  color: var(--light-green, #9cf58f);
-  box-shadow: inset 0 0 0 1px var(--light-shadow, rgba(104, 245, 95, 0.34));
+.auth-secondary-action:focus-visible {
+  outline: 2px solid var(--light-green-line, #69d75a);
+  outline-offset: 3px;
+  border-radius: 3px;
 }
 
 .auth-footer-links {
@@ -2430,12 +2419,6 @@ a {color: inherit; }
 
   .walk-specimen-pair {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .auth-mode-switch button {
-    transition: none;
   }
 }
 
