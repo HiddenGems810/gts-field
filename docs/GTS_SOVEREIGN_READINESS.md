@@ -3,9 +3,9 @@
 **Date:** December 10, 2026  
 **Governing Standards:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md) · [FINALITY_PROTOCOL.md](./FINALITY_PROTOCOL.md)  
 **Machine-Readable Verification Report:** [verification-report.json](./verification-report.json)  
-**Implementation Branch:** `sovereign/vertical-slice` (branched from `origin/main` @ `693e2e7`)  
-**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main` @ `693e2e7`, verified read-only via browser)  
-**Remote Supabase Project:** `soyispnlyjaudagosvcv` (inspected read-only via dashboard; untouched)  
+**Implementation Branch:** `sovereign/company-acceptance-fixes` (branched from `origin/main` @ `e4edd57`)  
+**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main` @ `e4edd57`)  
+**Remote Supabase Project:** `soyispnlyjaudagosvcv` (all 9 migrations applied & ledger reconciled; untouched during this stabilization pass)  
 **Accounting Authority:** QuickBooks remains the sole accounting authority (`gl_production_enabled = false`).
 
 ---
@@ -86,6 +86,17 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 | 15 | Native Supabase 5-Role + Cross-Org Intruder E2E (`node tests/sovereign-e2e-auth.mjs`) | `0` | **PASS** (**8 / 8 phases**: Admin, PM, Tech, Billing, Customer, Org B Intruder + PM correction loop + Private Storage RLS) |
 | 16 | Isolated Backup & Restoration Rehearsal (`node scripts/rehearse-restore.mjs`) | `0` | **PASS** (298,877 bytes, SHA-256 `41DDF573...1AF71`, 100% row-count parity across all 8 verified tables/ledgers) |
 | 17 | Service-Agnostic PDF-First + Human-First Client Acceptance Suite (`node tests/sovereign-e2e-auth.mjs` — Scenarios A–J on native local Supabase, 9 migrations) | `0` | **PASS (10 / 10 scenarios)**: Human-First Home & 4-field PDF-first zero-device project (A), Surveillance manual workflow + PM correction + Closeout PDF (B), Multi-service workflow snapshot (C), Revised PDF preserving locked accepted Rev 1 (D), Cross-org PDF & DB denial (E), Invalid/orphan PDF rejection (F), Custom contractual milestone ops gate (G), Misleading/unknown/cross-key duplicate billing blocked (H), 5-role + role-scoped headers + customer portal (I), Desktop (`1440px`) + Mobile (`390px`, `320px`) dual-theme zero overflow & instant light-mode contrast verified (J) |
+
+### Independent Company Acceptance Audit Remediation (`sovereign/company-acceptance-fixes`)
+All 8 findings from the independent GTS owner acceptance audit were verified in source, remediated, and validated end-to-end against native local Supabase (zero database migration required; zero production mutations):
+1. **P0 — Role-Specific Landing Pages:** Added `lib/supabase/landing.ts` (`resolveAuthenticatedLanding`) and wired `components/team-login.tsx`, `app/page.tsx`, and `app/login/page.tsx` so admins, PMs, and billing managers land directly on `/workspace/pipeline` (Business Hub) while technicians land directly on `/workspace` (Field Jobs).
+2. **P0 — General-Service Field Validation UI:** Updated `lib/field-state.ts` (`SubmissionRequirements`), `app/workspace/page.tsx`, and `components/team-workspace.tsx` to read `gts_os_projects.workflow_snapshot` per work order; general-service jobs now submit cleanly in the mobile browser UI with a completion note only (zero camera checks or coverage/device photos required), while surveillance jobs retain full 5-check + photo QC.
+3. **P0 — Interrupted PDF Upload Recovery:** Added `pendingUploadProposal` retry recovery in `components/sovereign-pipeline.tsx` (resumes upload onto the exact saved proposal with zero duplicate creation) plus `Attach Missing PDF` recovery on unattached `pdf_upload` proposals. Verified via Playwright route abort + retry (`1` proposal row in DB, `0` duplicates).
+4. **P1 — Tax & Financial Terms Confirmation:** Added a live `Proposal Total Preview` (subtotal + tax + total) directly on the proposal form and a required financial/tax confirmation checkbox inside `Confirm Client Approval` before `Save client approval →` enables.
+5. **P1 — Service-Neutral Login & Page Metadata:** Updated `app/layout.tsx` title/description (`Georgia Technology Systems — Business & Field Operations`) and `components/team-login.tsx` (removed surveillance hero art and competing `/os` / `/demo` links).
+6. **P1 — URL-Backed Business Hub Navigation:** Synced Business Hub tabs with `?section=home|proposals|jobs|customers|billing` via `searchParams`, `window.history.pushState`, and `popstate` (verified reload, direct links, and browser Back/Forward).
+7. **P1 — Business Hub Sign Out:** Added an accessible `Sign out` button directly in the Business Hub header (verified redirect to `/login`).
+8. **P2 — Draft vs. Sent Proposal Separation:** Separated `unfinished draft proposals` from `sent proposals awaiting client approval` in Home's `Needs Your Attention` queue.
 
 ### Human-First Enterprise Experience (Direct Client Usability Feedback)
 - **Root-Cause Remediation:** Resolved client overwhelm feedback (*"I'm a little overwhelmed by this one. We need to make things more easy to navigate for non techy people."*) without weakening any database, RLS, Storage, or financial invariant:

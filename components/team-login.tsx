@@ -4,6 +4,7 @@ import ThemeToggle from "@/components/theme-toggle";
 import ArrowIcon from "@/components/arrow-icon";
 import { FormEvent, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { resolveAuthenticatedLanding } from "@/lib/supabase/landing";
 
 export default function TeamLogin({ issue }: { issue?: string }) {
   const [view, setView] = useState<"signin" | "reset">("signin");
@@ -23,7 +24,7 @@ export default function TeamLogin({ issue }: { issue?: string }) {
       const supabase = createSupabaseBrowserClient();
 
       if (view === "signin") {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
+        const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
           password,
         });
@@ -35,7 +36,10 @@ export default function TeamLogin({ issue }: { issue?: string }) {
           );
           return;
         }
-        window.location.assign("/workspace");
+        const target = signInData.user
+          ? await resolveAuthenticatedLanding(supabase, signInData.user.id)
+          : "/workspace";
+        window.location.assign(target);
         return;
       }
 
@@ -65,20 +69,19 @@ export default function TeamLogin({ issue }: { issue?: string }) {
   return (
     <main className="auth-shell">
       <div className="auth-theme"><ThemeToggle /></div>
-      <img src="/demo-assets/gts-hero-command.jpg" alt="" className="auth-backdrop-art" aria-hidden="true" />
-      <section className="auth-story" aria-label="GTS Field workflow">
-        <a className="auth-brand" href="/" aria-label="GTS Field home">
-          <img src="/brand/gts-field-wordmark.png" alt="GTS Field" width="493" height="105" />
+      <section className="auth-story" aria-label="Georgia Technology Systems workspace">
+        <a className="auth-brand" href="/login" aria-label="Georgia Technology Systems">
+          <img src="/brand/gts-field-wordmark.png" alt="Georgia Technology Systems" width="493" height="105" />
         </a>
         <div className="auth-story-copy">
-          <span className="auth-kicker">FIELD OPERATIONS / TEAM WORKFLOW</span>
-          <h2>Every site visit, clear from start to closeout.</h2>
-          <p>Keep installation checks, site evidence, project review and final delivery in one accountable record.</p>
+          <span className="auth-kicker">GEORGIA TECHNOLOGY SYSTEMS / WORKSPACE</span>
+          <h2>Proposals, projects, and field delivery in one place.</h2>
+          <p>Sign in to manage client proposals, active jobs, team assignments, quality review, and billing.</p>
         </div>
-        <ol className="auth-steps" aria-label="Workflow steps">
-          <li><span>01</span><strong>Field work</strong><small>Checks and evidence</small></li>
-          <li><span>02</span><strong>Project review</strong><small>Corrections and approval</small></li>
-          <li><span>03</span><strong>Closeout</strong><small>One traceable handoff</small></li>
+        <ol className="auth-steps" aria-label="Workspace overview">
+          <li><span>01</span><strong>Proposals &amp; clients</strong><small>Upload PDFs and record approval</small></li>
+          <li><span>02</span><strong>Jobs &amp; field delivery</strong><small>Assign work and verify completion</small></li>
+          <li><span>03</span><strong>Closeout &amp; billing</strong><small>Approved handoff and invoicing</small></li>
         </ol>
       </section>
       <section className="auth-panel" aria-labelledby="auth-title">
@@ -171,9 +174,7 @@ export default function TeamLogin({ issue }: { issue?: string }) {
       <footer className="auth-footer">
         <span>GEORGIA TECHNOLOGY SYSTEMS</span>
         <div className="auth-footer-links">
-          <a href="/os">Open GTS OS <ArrowIcon /></a>
-          <a href="/demo/walkthrough">Workflow Tour <ArrowIcon /></a>
-          <a href="/demo">Field Operations Preview <ArrowIcon /></a>
+          <a href="/demo/walkthrough">Workflow Guide <ArrowIcon /></a>
         </div>
       </footer>
     </main>

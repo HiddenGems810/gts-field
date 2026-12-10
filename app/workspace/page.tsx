@@ -9,7 +9,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 type MemberRow = { organization_id: string; user_id: string; role: "technician" | "project_manager" | "admin"; display_name: string; active: boolean };
-type WorkOrderRow = { id: string; code: string; site_name: string; site_location: string; scope: string; assigned_to: string | null; scheduled_for: string | null; site_plan_required: boolean; status: "active" | "complete" | "cancelled" };
+type WorkflowSnapshot = { requires_devices?: boolean; requires_coverage_photos?: boolean; requires_site_plan?: boolean; service_categories?: string[] };
+type WorkOrderRow = { id: string; code: string; site_name: string; site_location: string; scope: string; assigned_to: string | null; scheduled_for: string | null; site_plan_required: boolean; status: "active" | "complete" | "cancelled"; workflow_snapshot?: WorkflowSnapshot | null };
 type TeamRow = { user_id: string; role: MemberRow["role"]; display_name: string };
 
 function WorkspaceMessage({ title, body, link = "/demo" }: { title: string; body: string; link?: string }) {
@@ -37,11 +38,24 @@ export default async function WorkspacePage() {
 
   if (!membership) return <WorkspaceMessage title="Your account is not on the GTS Field team." body={`Signed in as ${user.email ?? "your invited account"}. Ask a project administrator to add your role before opening work orders.`} link="/login" />;
 
-  const [ordersQuery, teamQuery] = await Promise.all([
+  const [ordersQuery, teamQuery, projectsQuery] = await Promise.all([
     supabase.from("gts_field_work_orders").select("id,code,site_name,site_location,scope,assigned_to,scheduled_for,site_plan_required,status").eq("organization_id", membership.organization_id).order("updated_at", { ascending: false }),
     supabase.from("gts_field_members").select("user_id,role,display_name").eq("organization_id", membership.organization_id).eq("active", true),
+    supabase.from("gts_os_projects").select("work_order_id,workflow_snapshot").eq("organization_id", membership.organization_id).not("work_order_id", "is", null),
   ]);
   if (ordersQuery.error || teamQuery.error) return <WorkspaceMessage title="Could not load the team workspace." body="Your access check passed, but the latest work order data could not be read. Refresh or ask the project administrator to inspect the service." link="/login" />;
+
+  const snapshotByOrderId = new Map<string, WorkflowSnapshot>();
+  for (const row of (projectsQuery.data ?? []) as Array<{ work_order_id: string | null; workflow_snapshot: WorkflowSnapshot | null }>) {
+    if (row.work_order_id && row.workflow_snapshot && Object.keys(row.workflow_snapshot).length > 0) {
+      snapshotByOrderId.set(row.work_order_id, row.workflow_snapshot);
+    }
+  }
+
+  const enrichedOrders = ((ordersQuery.data ?? []) as unknown as WorkOrderRow[]).map((order) => ({
+    ...order,
+    workflow_snapshot: snapshotByOrderId.get(order.id) ?? null,
+  }));
 
   return <TeamWorkspace
     userId={user.id}
@@ -49,7 +63,7 @@ export default async function WorkspacePage() {
     organizationId={membership.organization_id}
     displayName={membership.display_name}
     role={membership.role}
-    workOrders={(ordersQuery.data ?? []) as unknown as WorkOrderRow[]}
+    workOrders={enrichedOrders}
     team={(teamQuery.data ?? []) as unknown as TeamRow[]}
   />;
 }

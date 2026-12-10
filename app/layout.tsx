@@ -18,11 +18,11 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GTS Field — Surveillance Operations",
+  title: "Georgia Technology Systems — Business & Field Operations",
   description:
-    "Mobile-first surveillance installation, device commissioning, PM quality control, and closeout platform.",
+    "Unified proposals, projects, field delivery, quality review, and billing workspace for Georgia Technology Systems.",
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "GTS Field" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "GTS Workspace" },
 };
 
 export const viewport: Viewport = {

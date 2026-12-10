@@ -2,6 +2,7 @@ import FieldConsole from "@/components/field-console";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { hasSupabaseSessionCookie, isSupabaseConfigured } from "@/lib/supabase/config";
+import { resolveAuthenticatedLanding } from "@/lib/supabase/landing";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -21,23 +22,25 @@ export default async function Home({
     );
   }
 
-  let hasActiveSession = false;
+  let landingTarget: string | null = null;
 
   if (isSupabaseConfigured()) {
     try {
       const cookieStore = await cookies();
       if (hasSupabaseSessionCookie(cookieStore.getAll())) {
         const supabase = await createSupabaseServerClient();
-        const { data } = await supabase.auth.getClaims();
-        hasActiveSession = Boolean(data?.claims);
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          landingTarget = await resolveAuthenticatedLanding(supabase, user.id);
+        }
       }
     } catch {
       // Fall back safely to local prototype workspace if auth check cannot run offline
     }
   }
 
-  if (hasActiveSession) {
-    redirect("/workspace");
+  if (landingTarget) {
+    redirect(landingTarget);
   }
 
   return <FieldConsole />;

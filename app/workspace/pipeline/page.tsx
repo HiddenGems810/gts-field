@@ -31,7 +31,11 @@ function PipelineNotice({ title, body, href = "/workspace", cta = "Back to Field
   );
 }
 
-export default async function WorkspacePipelinePage() {
+export default async function WorkspacePipelinePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ section?: string }>;
+}) {
   if (!isSupabaseConfigured()) {
     return (
       <PipelineNotice
@@ -116,12 +120,23 @@ export default async function WorkspacePipelinePage() {
     ? (templatesQ.data as ServiceTemplate[])
     : DEFAULT_SERVICE_TEMPLATES;
 
+  const params = await searchParams;
+  const rawSection = params?.section ?? "";
+  const validSections = new Set(["home", "proposals", "jobs", "customers", "billing"]);
+  const initialSection = (validSections.has(rawSection) ? rawSection : "home") as
+    | "home"
+    | "proposals"
+    | "jobs"
+    | "customers"
+    | "billing";
+
   return (
     <SovereignPipeline
       organizationId={orgId}
       email={user.email ?? ""}
       displayName={membership.display_name}
       role={membership.role}
+      initialSection={initialSection}
       canManageBilling={osRoles.has("admin") || osRoles.has("billing_manager")}
       canManageProjects={osRoles.has("admin") || osRoles.has("project_manager")}
       serviceTemplates={serviceTemplates}
