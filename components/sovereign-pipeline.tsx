@@ -845,7 +845,7 @@ export default function SovereignPipeline({
         onSignOut={handleSignOut}
       />
 
-      <section className="hub-shell">
+      <section id="gts-main-content" className="hub-shell">
         {errorMessage && <div className="team-error" role="alert"><span>{errorMessage}</span></div>}
         {statusMessage && <div className="team-success-note" role="status">{statusMessage}</div>}
         {uploadProgress && <div className="team-conflict-backup" role="status"><span>{uploadProgress}</span></div>}

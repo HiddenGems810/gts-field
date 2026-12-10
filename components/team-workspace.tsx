@@ -696,7 +696,7 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
       role={role}
       onSignOut={signOut}
     />
-    <div className={`team-layout${workspaceView === "messages" ? " is-messages" : ""}`}>
+    <div id="gts-main-content" className={`team-layout${workspaceView === "messages" ? " is-messages" : ""}`}>
       {workspaceView === "messages" ? <TeamMessages userId={userId} organizationId={organizationId} team={team} onClose={() => setWorkspaceView("workflow")} /> : <>
       <aside className="onboarding-rail"><span className="team-kicker">YOUR WORKFLOW</span><div className="onboarding-progress" role="group" aria-label={`Workflow steps. ${steps[step]}, step ${step + 1} of ${steps.length}.`}>{steps.map((label, index) => {
         const managerBadge = index === 1 && reviewQueueCount > 0 ? `${reviewQueueCount} ready` : index === 2 && openCorrectionsCount > 0 ? `${openCorrectionsCount} open` : index === 3 && closeoutReadyCount > 0 ? `${closeoutReadyCount} total` : "";

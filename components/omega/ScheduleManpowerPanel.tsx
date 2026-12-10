@@ -534,7 +534,7 @@ export default function ScheduleManpowerPanel({
           {/* ADAPTIVE PRESENTATION: Detailed Daily Grid (<= 2W) OR Compressed Weekly Capacity Grid (4W / 10W / Month) */}
           {horizonRange.presentation === "weekly" ? (
             <div className="sched-matrix-wrap">
-              <table className="sched-matrix">
+              <table className="sched-matrix is-weekly">
                 <thead>
                   <tr>
                     <th className="sched-col-person">TEAM ({filteredEmployees.length})</th>

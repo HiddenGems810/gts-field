@@ -219,6 +219,9 @@ export default function AuthenticatedHeader({
 
   return (
     <>
+      <a className="gts-skip-link" href="#gts-main-content">
+        Skip to main content
+      </a>
       <header className="gts-hdr" ref={headerRef}>
         {/* LEFT: Brand Identity */}
         <div className="gts-hdr-left">
