@@ -80,6 +80,15 @@ Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) an
 | 9 | SQL Vertical Slice & Red-Team Suite (`sovereign_vertical_slice.sql`, `ROLE authenticated`) | `0` | **PASS** |
 | 10 | PG17 Parallel Financial Concurrency Stress Test (`concurrency-stress.mjs`) | `0` | **PASS** (5x parallel races) |
 | 11 | Chromium Multi-Viewport Dual-Theme Smoke (`npm run test:browser`) | `0` | **PASS** (21 / 21) |
+| 12 | Clean GitHub Actions CI (`GTS Sovereign Quality Gate`, Run `48610515698`, Ubuntu + PG17 + Chromium) | `0` | **PASS** (`1m41s`, all steps green) |
+| 13 | Production-Order Migration Replay (`153628 -> 152753 -> 153548 -> 180000` on PG17) | `0` | **PASS** (zero ordering conflicts) |
+
+**Executable Production Promotion Plan:** [PRODUCTION_PROMOTION_PLAN.md](./PRODUCTION_PROMOTION_PLAN.md)  
+**5-Role Authenticated E2E Suite (ready for native Supabase):** [tests/sovereign-e2e-auth.mjs](../tests/sovereign-e2e-auth.mjs)
+
+### Exact Remaining Blocker for `INTEGRATION APPROVED` (Native Supabase 5-Role Run)
+- Local `com.docker.service` (Docker Desktop Service) is `Stopped` and requires Windows UAC administrator elevation to start (`Start-Service` is blocked in non-elevated shells). No separate free non-production GTS Supabase project exists under the local CLI org (`GA-Portfolio 2026` and `TheIssue` are unrelated projects; Supabase Preview Branches require Pro-plan billing).
+- **Smallest Owner Action to Unblock Native Integration:** Either click **Start Docker Desktop** (accept UAC once) so `supabase start` + `node tests/sovereign-e2e-auth.mjs` can run 100% locally at zero cost, **or** authorize creating a free disposable Supabase test project and supply its URL + anon/service keys.
 
 ---
 
