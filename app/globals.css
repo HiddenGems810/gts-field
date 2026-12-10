@@ -721,6 +721,8 @@ a {color: inherit; }
 .manager-order-list {margin-top: 12px; }
 .manager-order {display: flex;width: 100%;min-height: 65px;align-items: center;justify-content: space-between;gap: 15px;border: 0;border-bottom: 1px solid var(--light-line, #202420);padding: 11px 4px;color: inherit;background: transparent;text-align: left;cursor: pointer; }
 .manager-order:hover, .manager-order.is-selected {background: linear-gradient(90deg,rgba(68,137,63,.1),transparent 95%); }
+.manager-order-details {overflow-wrap: anywhere; }
+.manager-order-details .assignment-summary {margin-top: 0; }
 .manager-order > span {display: grid;gap: 5px;min-width: 0; }
 .manager-order strong {color: var(--light-ink, #eaf0e9);font-size: 11px;font-weight: 500; }
 .manager-order small {overflow: hidden;color: var(--light-muted, #97a196);font-size: 9px;text-overflow: ellipsis;white-space: nowrap; }
