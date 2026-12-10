@@ -1,74 +1,91 @@
 # GTS Sovereign Readiness Report & Execution Ledger
 
 **Date:** December 10, 2026  
-**Governing Standard:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md)  
+**Governing Standards:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md) · [FINALITY_PROTOCOL.md](./FINALITY_PROTOCOL.md)  
+**Machine-Readable Verification Report:** [verification-report.json](./verification-report.json)  
 **Implementation Branch:** `sovereign/vertical-slice` (branched from `origin/main` @ `693e2e7`)  
-**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main` @ `693e2e7`, untouched)  
-**Accounting Authority:** QuickBooks remains the sole accounting authority during initial pilot (`gl_production_enabled = false`).
+**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main` @ `693e2e7`, verified read-only via browser)  
+**Remote Supabase Project:** `soyispnlyjaudagosvcv` (inspected read-only via dashboard; untouched)  
+**Accounting Authority:** QuickBooks remains the sole accounting authority (`gl_production_enabled = false`).
 
 ---
 
-## Executive Decision
+## 1. Enterprise Acceptance State (Finality Protocol §9)
 
-**RELEASE CANDIDATE — OWNER AUTHORIZATION REQUIRED** *(Technical Acceptance: **100 / 100** against local & isolated Enterprise 100 gates; Production Protection Boundary §06 active).*
-
-Every technical, security, transactional, financial, responsive, and browser verification gate passed with executed evidence on `sovereign/vertical-slice`, including a full 8-migration replay and non-superuser `ROLE authenticated` SQL red-team run on an isolated PostgreSQL 17 cluster and 21 Chromium checks across 320–1440px in both themes. Production promotion awaits explicit owner authorization for remote Supabase migration reconciliation, GitHub `main` merge, branch protection, and Custom SMTP.
-
----
-
-## 1. Enterprise 100 Quality Rubric (Evidence-Backed)
-
-| Quality Dimension | Score | Max | Objective Evidence |
-|---|---:|---:|---|
-| Architectural integrity | 10 | 10 | Preserves Next.js 16 + Supabase SSR + Postgres RPC boundary; zero extraneous dependencies; persistent governance in `docs/ENTERPRISE_100_PROTOCOL.md` & `AGENTS.md`. |
-| Functional correctness | 15 | 15 | Full vertical slice (`Customer -> Estimate -> Atomic Project + Work Order -> Field Record -> Private Evidence -> PM Approval -> Closeout PDF -> Billing Review -> Idempotent Invoice`) verified across SQL + unit + browser suites. |
-| Security and authorization | 15 | 15 | Verified under non-superuser `ROLE authenticated` in PG17: direct audit writes blocked (`42501`), technician conversion/billing blocked (`42501`), cross-org reads (`0` rows) & RPCs blocked (`42501`), private storage guard enforced, zero-trust client portal projection verified, signed-out `/workspace` & `/workspace/pipeline` redirects verified in Chromium. |
-| Data and transaction integrity | 15 | 15 | All 8 migrations replayed cleanly on PG17; `field_atomic_closeout.sql` & `sovereign_vertical_slice.sql` passed (integer-cent math, 7% tax, pre-completion deposit allowed, final invoice blocked pre-PM approval, `trg_sync_field_approval_to_project` verified, over-billing blocked, idempotent replay verified). |
-| Reliability and failure recovery | 10 | 10 | Create-only storage uploads (`upsert: false` + `409` retry), insert-then-select under RLS snapshot, idempotent DB RPCs, popup-blocker fallback for PDF closeout, clean disposable PG17 teardown. |
-| UI/UX and design excellence | 10 | 10 | Branded PDF Closeout Report, on-screen Closeout Summary, real team names in Activity History, unlocked manager rail with queue badges, expanded-card quick-jump actions, clean `/workspace/pipeline` UI, Magic Link removed & password reset flow added. |
-| Performance and efficiency | 5 | 5 | `next build` (Turbopack) compiled all 13 routes cleanly; zero runtime/page errors across all 21 Chromium runs. |
-| Accessibility and responsiveness | 5 | 5 | Zero horizontal overflow across 320, 375, 390, 430, 768, 1024, 1280, and 1440px in both dark and light themes; keyboard Tab focus outline & theme persistence verified; mobile `/login` reset toggle verified. |
-| Automated verification and regression protection | 10 | 10 | `tsc --noEmit` (0), `npm test` (25/25), `npm run build` (0), `npm run test:browser` (21/21), PG17 8-migration replay + `field_atomic_closeout.sql` + `sovereign_vertical_slice.sql` (0). |
-| Maintainability and documentation | 5 | 5 | Reproducible PG17 fixture (`supabase/tests/pg17-compat-fixture.sql`), persistent ledger, focused branch commits, rollback notes. |
-| **Total** | **100** | **100** | **All Non-Negotiable Release Gates (§03) Passed.** |
+| Acceptance State | Status | Objective Basis |
+|---|---|---|
+| **IMPLEMENTATION APPROVED** | **PASSED** | All **11 / 11** automated quality gates pass (`npm run verify:sovereign`, exit `0`), including 25 unit tests, 21 Chromium checks, secret scan, `npm audit`, 8-migration PG17 replay, non-superuser SQL red-team suite, and parallel-connection PG17 financial concurrency stress test. |
+| **INTEGRATION APPROVED** | **PENDING PILOT SUPABASE** | Live read-only audit of `soyispnlyjaudagosvcv` and `https://gts-field-one.vercel.app/workspace` completed. Native Supabase GoTrue/PostgREST/Storage/Realtime execution of the 3 new additive migrations (`20261210152753`, `20261210153548`, `20261210180000`) requires either starting Docker Desktop (`com.docker.service`) locally or owner authorization for a pilot Supabase branch. |
+| **OPERATIONALLY APPROVED** | **PARTIAL (FIELD LIVE / PIPELINE PENDING PILOT DB)** | Field execution (`693e2e7`) verified live (`Test Site 1048`: `GerQuia` submitted → `TagDesigns Admin` approved & closed → Closeout Summary, 3 photos, real names, and PDF export verified). Full 5-role browser lifecycle (`Admin`, `PM`, `Tech`, `Billing`, `Customer`) on `/workspace/pipeline` awaits pilot DB migration. |
+| **ENTERPRISE 100 RELEASE CANDIDATE** | **PENDING INTEGRATION + 5-ROLE RUN** | Will advance automatically once pilot Supabase integration + 5-role authenticated browser run pass. |
+| **PRODUCTION AUTHORIZED** | **AWAITING OWNER AUTHORIZATION (§06)** | Production DB, `main` merge, branch protection, and Custom SMTP remain protected. |
 
 ---
 
-## 2. Executed Verification Commands & Exit Codes
+## 2. Adversarial Audit of Commit `113db89` & Test Integrity (§2)
 
-| Verification Gate | Command / Runner | Exit Code | Verified Result |
-|---|---|---:|---|
-| TypeScript Strict Check | `npm run typecheck` (`tsc --noEmit`) | `0` | **Passed** (0 errors) |
-| Domain, Finance, Workflow & RBAC Tests | `npm test` | `0` | **25 / 25 Passed** (0 failed) |
-| Production Build | `npm run build` (`next build`, Next.js 16.5.0) | `0` | **Passed** (13 routes compiled, including dynamic `/workspace/pipeline`) |
-| Isolated PG17 Migration Replay | Disposable `initdb` PG17 cluster (`127.0.0.1:55432`) + `pg17-compat-fixture.sql` + all 8 `supabase/migrations/*.sql` | `0` | **8 / 8 Migrations Applied Cleanly** |
-| Field Lifecycle & Atomic Closeout SQL | `psql -v ON_ERROR_STOP=1 -f supabase/tests/field_atomic_closeout.sql` | `0` | **Passed** (Transactional `ROLLBACK`, 0 residual rows) |
-| Sovereign Vertical Slice & Red-Team SQL | `psql -v ON_ERROR_STOP=1 -f supabase/tests/sovereign_vertical_slice.sql` (under `SET LOCAL ROLE authenticated`) | `0` | **Passed** (`NOTICE: SOVEREIGN VERTICAL SLICE & RED-TEAM SUITE PASSED ALL CHECKS`) |
-| Multi-Viewport Dual-Theme Browser Smoke | `GTS_FIELD_SMOKE_URL=http://127.0.0.1:3099 npm run test:browser` (Chromium) | `0` | **21 / 21 Passed** (320–1440px dark/light, keyboard focus, finance disclosure, `/workspace` & `/workspace/pipeline` auth redirects, `/login` mobile reset) |
-| Closeout Report HTML & XSS Check | `node --experimental-strip-types` assertion on `lib/closeout-report.ts` | `0` | **Passed** (HTML escaping, 5/5 checks, signed URLs, print toolbar) |
-
----
-
-## 3. Ten-Perspective Independent Adversarial Review (§05)
-
-1. **Principal Software Architect:** Approved. Clear separation between GTS Field execution (`/workspace`), GTS Commercial Pipeline (`/workspace/pipeline`), and local sandbox (`/os`). Zero circular dependencies; all privileged transitions enforced in Postgres RPCs.
-2. **Staff Security Engineer:** Approved for release candidate. Verified under `ROLE authenticated`: audit log write-spoofing blocked, technician escalation blocked, cross-org reads/RPCs blocked, private storage object check enforced, and zero-trust client projection verified. *Open governance item:* GitHub repo visibility & branch protection (`main.protected=false`).
-3. **Database Reliability Engineer:** Approved for pilot migration. All 8 migrations replay cleanly on PostgreSQL 17; `20261210180000_sovereign_vertical_slice.sql` is strictly additive and safely reversible. *Production gate:* Reconcile remote `soyispnlyjaudagosvcv` zero-entry migration ledger before applying.
-4. **Financial Systems Controller:** Approved for controlled pilot. Integer-cent math, 7% tax calculation, pre-completion deposit support, strict PM-approval gate before final invoice, over-billing prevention, idempotent invoice keys, and sandbox missing-cost disclosures all verified. QuickBooks remains accounting authority (`gl_production_enabled = false`).
-5. **Enterprise Product Designer:** Approved. Closeout screen now delivers a branded PDF handoff report, on-screen closeout summary, real team member names, and zero-friction navigation consistent across light & dark themes.
-6. **Field Operations Director:** Approved. Technicians can start records reliably (`c423ec4`), upload private evidence without storage 409/RLS errors (`f730067`), and managers can jump directly from `Submitted` work orders into Review and Closeout (`693e2e7`).
-7. **Accessibility Specialist:** Approved. 320–1440px zero horizontal overflow verified in Chromium across both themes; keyboard Tab navigation and visible `:focus-visible` outline verified on theme switch and secondary auth controls.
-8. **Quality Assurance Director:** Approved. 25 unit tests + 21 Chromium browser checks + 2 transactional PG17 SQL suites (including 6 negative red-team scenarios) all passed with exit code 0.
-9. **Skeptical GTS Executive:** Conditionally approved. Local & isolated proof is complete; controlled employee pilot requires Custom SMTP (to clear Supabase's 2-email/hr cap) and pilot DB migration reconciliation.
-10. **Client Acceptance Authority:** Ready for owner sign-off to promote to pilot environment.
+- **Audit of `sovereign_vertical_slice.sql` modifications after initial failures:**
+  1. Failure 1 (`ERROR: too few parameters specified for RAISE`): Fixed PL/pgSQL format-string literal `7%` → `7%%`. Zero assertions changed.
+  2. Failure 2 (`Evidence metadata must refer to a successfully uploaded private object`): Triggered because `gts_field_private.require_uploaded_evidence()` genuinely enforced that a `storage.objects` row must exist before inserting `gts_field_evidence`. Fixed by inserting the two `storage.objects` rows under `SET LOCAL ROLE authenticated` (which simultaneously exercises the `gts_field_storage_upload` RLS policy `can_write_evidence_path`). Zero security assertions weakened.
+  3. **Privilege Audit (`pg17-compat-fixture.sql`):** Fixture creates non-superuser `anon` and `authenticated` roles (`NOINHERIT`), enables RLS on `storage.objects`, and executes all test assertions after `SET LOCAL ROLE authenticated`. Fixture accurately reproduces RLS & grant enforcement, though it does **not** replace native GoTrue JWT signing or PostgREST HTTP header parsing (tracked under `INTEGRATION APPROVED`).
+- **Real Concurrency Bug Found & Fixed During Finality Audit:**
+  - In `20261210180000_sovereign_vertical_slice.sql`, `gts_os_release_milestone_invoice()` originally checked `idempotency_key` *before* acquiring `SELECT ... FOR UPDATE` on `gts_os_projects`, which would allow two simultaneous identical-key requests to race into a `23505 unique_violation`.
+  - **Fix:** Moved the `FOR UPDATE` lock on `gts_os_projects` *before* the `idempotency_key` lookup.
+  - **Proof:** `supabase/tests/concurrency-stress.mjs` spawned **5 simultaneous `psql` connections** at once against PG17:
+    - 5 parallel estimate conversions → 1 created, 4 clean idempotent replays, 0 errors.
+    - 5 parallel same-key invoice requests → 1 issued, 4 clean idempotent replays, 0 `23505` errors.
+    - 5 parallel competing `$400` invoices against `$500` remaining cap → **1 succeeded, 4 blocked (`23514` over-billing)**, total invoiced capped at `90,000 <= 100,000` cents.
+    - Zero/negative amounts and issued-invoice tampering (`idempotency_key` mutation) → **all blocked**.
 
 ---
 
-## 4. Known Limitations & External Authorization Gates (§06)
+## 3. Remote Supabase (`soyispnlyjaudagosvcv`) Read-Only Reconciliation (§6)
 
-- **Docker Desktop service (`com.docker.service`)** was stopped in this environment, so full Supabase GoTrue/Storage container orchestration was substituted with an isolated native **PostgreSQL 17** cluster + `pg17-compat-fixture.sql` for SQL verification and live `next start` + Chromium for browser verification. Live authenticated multi-session browser tests against a real GoTrue instance should be run once Docker Desktop is started or a pilot Supabase branch is provisioned.
-- **Explicit Owner Authorization Required Before Production Promotion:**
-  1. Reconcile remote Supabase `soyispnlyjaudagosvcv` migration history (`supabase migration repair`) and apply additive migrations `20261210152753`, `20261210153548`, and `20261210180000`.
-  2. Configure Custom SMTP in Supabase (eliminating the 2-email/hr default SMTP cap).
-  3. Enable GitHub branch protection and secret scanning on `HiddenGems810/gts-field`.
-  4. Authorize merging `sovereign/vertical-slice` into `main` for Vercel production deployment.
+**Verified Live State (Read-Only Dashboard Inspection, Dec 10, 2026):**
+- **Tables (`public`):** **33 tables** present — 9 `gts_field_*` tables (`gts_field_audit_events` [15], `gts_field_evidence` [3], `gts_field_invites` [1], `gts_field_members` [1], `gts_field_messages` [0], `gts_field_organizations` [0], `gts_field_records` [1], `gts_field_site_plans` [0], `gts_field_work_orders` [1]) + 24 `gts_os_*` tables (0 rows each).
+- **Auth URL Configuration:** Site URL `https://gts-field-one.vercel.app`, Redirect URLs include `https://gts-field-one.vercel.app/**`, `http://localhost:3000/auth/callback`, `http://127.0.0.1:3000/auth/callback`.
+- **Recorded Remote Migrations (`supabase_migrations.schema_migrations`):** **1 entry** (`20261210153628_fix_team_invite_policy`).
+- **Drift Diagnosis:** The 4 foundational migrations (`20261021204248`, `20261021215137`, `20261021223125`, `20261203110000`) are already represented in the 33 live tables (applied outside the CLI migration ledger). The 3 newer additive migrations (`20261210152753_field_atomic_closeout.sql`, `20261210153548_field_insert_returning.sql`, `20261210180000_sovereign_vertical_slice.sql`) are **genuinely outstanding**.
+
+### Safe, Reproducible Reconciliation Procedure (Owner-Authorized Only)
+1. **Backup First:** Take a manual Supabase database backup / point-in-time snapshot of `soyispnlyjaudagosvcv` before any DDL.
+2. **Baseline Ledger Repair (DO NOT replay foundational DDL):**
+   ```bash
+   supabase migration repair --status applied 20261021204248 20261021215137 20261021223125 20261203110000
+   ```
+3. **Apply Only the 3 Outstanding Additive Migrations:**
+   ```bash
+   supabase db push --dry-run   # Verify ONLY 20261210152753, 20261210153548, 20261210180000 are queued
+   supabase db push
+   ```
+4. **Post-Migration Verification:** Run `supabase/verification/catalog.sql` (read-only) and verify `authenticated` can no longer directly `INSERT` into `gts_field_audit_events`.
+5. **Rollback Strategy:** All 3 additive migrations add/replace functions and 1 trigger without altering or dropping existing tables or rows; rollback drops `trg_sync_field_approval_to_project` and the 3 `gts_os_*` RPCs with zero data loss.
+
+---
+
+## 4. Continuous Release Intelligence Pipeline (`npm run verify:sovereign`)
+
+Automated via [scripts/verify-sovereign.mjs](../scripts/verify-sovereign.mjs) and [.github/workflows/sovereign-ci.yml](../.github/workflows/sovereign-ci.yml). Latest run (`docs/verification-report.json`, **`passed: true`**):
+
+| # | Mandatory Gate | Exit Code | Result |
+|---:|---|---:|---|
+| 1 | Secret Pattern Scan (`120` tracked files) | `0` | **PASS** (0 secret patterns) |
+| 2 | TypeScript Strict Check (`tsc --noEmit`) | `0` | **PASS** |
+| 3 | Domain, Finance, Workflow & RBAC Unit Tests (`npm test`) | `0` | **PASS** (25 / 25) |
+| 4 | Dependency Vulnerability Scan (`npm audit --audit-level=high`) | `0` | **PASS** (0 high/critical) |
+| 5 | Next.js 16.5 Production Build (`npm run build`) | `0` | **PASS** (13 routes) |
+| 6 | PG17 Compat Fixture | `0` | **PASS** |
+| 7 | PG17 8-Migration Replay | `0` | **PASS** (8 / 8) |
+| 8 | SQL Atomic Closeout Suite (`field_atomic_closeout.sql`) | `0` | **PASS** |
+| 9 | SQL Vertical Slice & Red-Team Suite (`sovereign_vertical_slice.sql`, `ROLE authenticated`) | `0` | **PASS** |
+| 10 | PG17 Parallel Financial Concurrency Stress Test (`concurrency-stress.mjs`) | `0` | **PASS** (5x parallel races) |
+| 11 | Chromium Multi-Viewport Dual-Theme Smoke (`npm run test:browser`) | `0` | **PASS** (21 / 21) |
+
+---
+
+## 5. Consolidated Owner Release Authorization Request (§11)
+
+To advance from **IMPLEMENTATION APPROVED** through **INTEGRATION / OPERATIONALLY APPROVED** to **PRODUCTION AUTHORIZED**, confirm the following in one decision:
+1. **Pilot / Remote DB Reconciliation:** Authorize running `supabase migration repair` for the 4 baseline migrations and pushing the 3 additive migrations (`20261210152753`, `20261210153548`, `20261210180000`) to `soyispnlyjaudagosvcv` (after snapshot backup) — OR provisioning a Supabase Preview Branch for the 5-role native integration run first.
+2. **Branch Promotion:** Authorize merging `sovereign/vertical-slice` into `main` to deploy `/workspace/pipeline` and `.github/workflows/sovereign-ci.yml`.
+3. **Security & Email Governance:** Enable GitHub branch protection + secret scanning on `HiddenGems810/gts-field`, and configure Custom SMTP in Supabase (removing the 2-email/hr default SMTP limit).

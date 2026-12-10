@@ -217,7 +217,18 @@ begin
     raise exception 'Invoice number, milestone ID, and idempotency key are required' using errcode = '23514';
   end if;
 
-  -- Idempotent return on replay
+  -- Lock the project row FIRST so concurrent invoice requests for the same project serialize cleanly
+  select * into proj
+  from public.gts_os_projects
+  where id = target_project_id
+    and organization_id = target_organization_id
+  for update;
+
+  if not found then
+    raise exception 'Project not found inside the active organization' using errcode = '42501';
+  end if;
+
+  -- Idempotent return on replay (checked AFTER holding the project lock to prevent concurrent 23505 races)
   select * into existing_inv
   from public.gts_os_invoices
   where organization_id = target_organization_id
@@ -233,16 +244,6 @@ begin
       'status', existing_inv.status,
       'idempotent_replay', true
     );
-  end if;
-
-  select * into proj
-  from public.gts_os_projects
-  where id = target_project_id
-    and organization_id = target_organization_id
-  for update;
-
-  if not found then
-    raise exception 'Project not found inside the active organization' using errcode = '42501';
   end if;
 
   select * into cust

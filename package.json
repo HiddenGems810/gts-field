@@ -8,7 +8,8 @@
     "start": "next start --hostname 127.0.0.1 --port 3000",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/workflow.test.ts tests/v2-engine.test.ts tests/gts-os.test.ts",
-    "test:browser": "node --test tests/browser-smoke.test.mjs"
+    "test:browser": "node --test tests/browser-smoke.test.mjs",
+    "verify:sovereign": "node scripts/verify-sovereign.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
