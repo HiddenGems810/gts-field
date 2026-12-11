@@ -19,14 +19,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
+import { assertDisposableTestEnvironment } from "../lib/test-env-guard.mjs";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const serviceKey = process.env.GTS_PILOT_SERVICE_KEY ?? process.env.GTS_LOCAL_SERVICE_KEY;
 const baseURL = process.env.GTS_FIELD_SMOKE_URL ?? "http://127.0.0.1:3097";
 
-assert.ok(supabaseUrl && anonKey && serviceKey, "Set NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, and GTS_LOCAL_SERVICE_KEY");
-assert.ok(!supabaseUrl.includes("soyispnlyjaudagosvcv"), "REFUSED: Never run synthetic E2E tests against production Supabase");
+assertDisposableTestEnvironment({
+  supabaseUrl,
+  baseUrl: baseURL,
+  anonKey,
+  serviceKey,
+  scriptName: "sovereign-e2e-auth.mjs",
+});
 
 const adminApi = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const suffix = randomUUID().slice(0, 8);

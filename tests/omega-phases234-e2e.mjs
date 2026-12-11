@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
+import { assertDisposableTestEnvironment } from "../lib/test-env-guard.mjs";
 
 function runLocalDbSql(sql) {
   execFileSync("docker", ["exec", "-i", "supabase_db_gts-field", "psql", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"], {
@@ -17,7 +18,12 @@ function runLocalDbSql(sql) {
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.LOCAL_SUPABASE_URL || "http://127.0.0.1:54321";
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.LOCAL_SUPABASE_ANON_KEY;
 const SERVICE_KEY = process.env.GTS_LOCAL_SERVICE_KEY || process.env.LOCAL_SUPABASE_SERVICE_KEY;
-assert.ok(ANON_KEY && SERVICE_KEY, "Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY and GTS_LOCAL_SERVICE_KEY (from `supabase status`)");
+assertDisposableTestEnvironment({
+  supabaseUrl: SUPABASE_URL,
+  anonKey: ANON_KEY,
+  serviceKey: SERVICE_KEY,
+  scriptName: "omega-phases234-e2e.mjs",
+});
 
 const adminClient = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },

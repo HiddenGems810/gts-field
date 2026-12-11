@@ -7,8 +7,12 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3000",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/workflow.test.ts tests/v2-engine.test.ts tests/gts-os.test.ts tests/omega-phase1.test.ts tests/omega-phases234.test.ts tests/navigation.test.ts tests/omega-addendum.test.ts",
+    "test": "node --experimental-strip-types --test tests/workflow.test.ts tests/v2-engine.test.ts tests/gts-os.test.ts tests/omega-phase1.test.ts tests/omega-phases234.test.ts tests/navigation.test.ts tests/omega-addendum.test.ts tests/test-env-guard.test.ts",
     "test:browser": "node --test tests/browser-smoke.test.mjs",
+    "test:header": "node tests/responsive-header.test.mjs",
+    "test:sim": "node tests/omega-company-simulation.mjs",
+    "test:6role": "node tests/omega-6role-browser-e2e.mjs",
+    "seed:demo": "node scripts/seed-demo-org.mjs",
     "verify:sovereign": "node scripts/verify-sovereign.mjs"
   },
   "dependencies": {
