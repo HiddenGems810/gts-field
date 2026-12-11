@@ -23,6 +23,7 @@ export type InteractiveShiftRow = {
   status: string;
   crew_label?: string | null;
   notes?: string | null;
+  assignment_group_id?: string | null;
 };
 
 type EmployeeOption = {
@@ -64,18 +65,22 @@ export default function ShiftDetailsDrawer({
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  // Crew siblings sharing the same operational shift (same date, start, end, project/label)
+  // Crew siblings: prefer authoritative assignment_group_id when present, falling back to shared date/time/job
   const crewSiblings = useMemo(
     () =>
-      allShifts.filter(
-        (s) =>
+      allShifts.filter((s) => {
+        if (s.status === "called_out") return false;
+        if (shift.assignment_group_id && s.assignment_group_id) {
+          return s.assignment_group_id === shift.assignment_group_id && s.shift_date === shift.shift_date;
+        }
+        return (
           s.shift_date === shift.shift_date &&
           s.start_time === shift.start_time &&
           s.end_time === shift.end_time &&
           (s.project_id ?? "") === (shift.project_id ?? "") &&
-          (s.work_order_code ?? "") === (shift.work_order_code ?? "") &&
-          s.status !== "called_out",
-      ),
+          (s.work_order_code ?? "") === (shift.work_order_code ?? "")
+        );
+      }),
     [allShifts, shift],
   );
   const crewUserIds = useMemo(() => Array.from(new Set(crewSiblings.map((s) => s.user_id))), [crewSiblings]);
@@ -238,21 +243,14 @@ export default function ShiftDetailsDrawer({
     setErr(null);
     try {
       const supabase = createSupabaseBrowserClient();
-      for (const day of dupTargetDates) {
-        const { error } = await supabase.rpc("gts_os_schedule_assignment_v2", {
-          target_organization_id: organizationId,
-          target_user_ids: dupUserIds,
-          target_start_date: day,
-          target_end_date: day,
-          target_start_time: shift.start_time.slice(0, 5),
-          target_end_time: shift.end_time.slice(0, 5),
-          target_assignment_type: shift.assignment_type || "project",
-          target_confirmation_status: "tentative",
-          target_project_id: shift.project_id,
-          target_label: shift.work_order_code || "Duplicated Shift",
-        });
-        if (error) throw new Error(error.message);
-      }
+      const { error } = await supabase.rpc("gts_os_bulk_duplicate_shifts", {
+        target_organization_id: organizationId,
+        target_source_shift_id: shift.id,
+        target_dates: dupTargetDates,
+        target_user_ids: dupUserIds,
+        target_confirmation_status: "tentative",
+      });
+      if (error) throw new Error(error.message);
       await onRefresh();
       setMsg(`Created ${dupPreview.assignmentsToCreate} duplicated assignment(s) (+${dupPreview.totalLaborHours}h).`);
       onClose();

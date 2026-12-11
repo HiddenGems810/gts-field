@@ -12,6 +12,13 @@ export type ExpenseRow = {
   description: string;
   amount_cents: number;
   incurred_on: string;
+  invoice_ref?: string | null;
+  due_date?: string | null;
+  payment_status?: string | null;
+  amount_paid_cents?: number | null;
+  paid_at?: string | null;
+  receipt_object_path?: string | null;
+  receipt_file_name?: string | null;
 };
 
 export type ServiceAgreementRow = {
@@ -204,7 +211,7 @@ export default function FinanceReportsPanel({
           receipt_object_path: receiptPath,
           receipt_file_name: receiptName,
         })
-        .select("id,project_id,category,vendor,description,amount_cents,incurred_on")
+        .select("id,project_id,category,vendor,description,amount_cents,incurred_on,invoice_ref,due_date,payment_status,amount_paid_cents,paid_at,receipt_object_path,receipt_file_name")
         .single();
       if (error || !data) throw new Error(error?.message || "Could not record expense.");
       setExpenses((prev) => [data as ExpenseRow, ...prev]);
@@ -224,6 +231,53 @@ export default function FinanceReportsPanel({
       setErrorMsg(err instanceof Error ? err.message : "Could not record expense.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleMarkExpensePaid(ex: ExpenseRow) {
+    const remaining = Math.max(0, ex.amount_cents - (ex.amount_paid_cents ?? 0));
+    if (remaining <= 0) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase.rpc("gts_os_record_expense_payment", {
+        target_organization_id: organizationId,
+        target_expense_id: ex.id,
+        target_payment_cents: remaining,
+        target_paid_at: new Date().toISOString().slice(0, 10),
+        target_payment_reference: ex.invoice_ref || "MARKED-PAID",
+      });
+      if (error) throw new Error(error.message);
+      const res = data as { amount_paid_cents: number; payment_status: string };
+      setExpenses((prev) =>
+        prev.map((row) =>
+          row.id === ex.id
+            ? { ...row, amount_paid_cents: res.amount_paid_cents, payment_status: res.payment_status, paid_at: new Date().toISOString().slice(0, 10) }
+            : row,
+        ),
+      );
+      setStatusMsg(`Recorded payment of ${money(remaining)} for ${ex.vendor} (total expense unchanged — no double counting).`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not mark expense as paid.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePreviewReceipt(ex: ExpenseRow) {
+    if (!ex.receipt_object_path) return;
+    setErrorMsg(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase.storage
+        .from("gts-expense-receipts")
+        .createSignedUrl(ex.receipt_object_path, 300);
+      if (error || !data?.signedUrl) throw new Error(error?.message || "Could not open receipt.");
+      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not open receipt.");
     }
   }
 
@@ -469,15 +523,41 @@ export default function FinanceReportsPanel({
 
           <section className="pipeline-section">
             <div className="manager-order-list">
-              {expenses.map((ex) => (
-                <div className="pipeline-row" key={ex.id}>
-                  <div>
-                    <strong>{ex.vendor} · {ex.description}</strong>
-                    <small>{ex.category.toUpperCase()} · {ex.incurred_on}</small>
+              {expenses.map((ex) => {
+                const paid = ex.amount_paid_cents ?? 0;
+                const balance = Math.max(0, ex.amount_cents - paid);
+                const todayIso = new Date().toISOString().slice(0, 10);
+                const isOverdue = balance > 0 && Boolean(ex.due_date && ex.due_date < todayIso);
+                const statusLabel = isOverdue ? "OVERDUE" : (ex.payment_status || "outstanding").toUpperCase();
+                return (
+                  <div className="pipeline-row" key={ex.id}>
+                    <div>
+                      <strong>
+                        {ex.vendor} · {ex.description}
+                        {ex.invoice_ref ? ` (${ex.invoice_ref})` : ""}
+                      </strong>
+                      <small>
+                        {ex.category.toUpperCase()} · {ex.incurred_on}
+                        {ex.due_date ? ` · Due ${ex.due_date}` : ""} · {statusLabel}
+                        {balance > 0 ? ` · Balance ${money(balance)}` : " · Settled"}
+                      </small>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <span className="step-count">{money(ex.amount_cents)}</span>
+                      {ex.receipt_object_path && (
+                        <button type="button" className="secondary-inline-btn" onClick={() => void handlePreviewReceipt(ex)}>
+                          Receipt ↗
+                        </button>
+                      )}
+                      {balance > 0 && (
+                        <button type="button" className="inline-primary" disabled={busy} onClick={() => void handleMarkExpensePaid(ex)}>
+                          Mark Paid
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <span className="step-count">{money(ex.amount_cents)}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         </div>
