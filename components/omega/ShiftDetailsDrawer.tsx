@@ -270,59 +270,36 @@ export default function ShiftDetailsDrawer({
 
   return (
     <div
-      className="sched-drawer-backdrop"
+      className="shift-drawer-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Shift Details and Management"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 80,
-        background: "rgba(0,0,0,0.45)",
-        display: "flex",
-        justifyContent: "flex-end",
-      }}
     >
-      <aside
-        style={{
-          width: "min(520px, 100vw)",
-          height: "100%",
-          background: "var(--surface)",
-          color: "var(--ink)",
-          borderLeft: "1px solid var(--border)",
-          padding: "24px",
-          overflowY: "auto",
-          display: "flex",
-          flexDirection: "column",
-          gap: "16px",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+      <aside className="shift-drawer-panel">
+        <div className="shift-drawer-head">
           <div>
             <span className="team-kicker">SHIFT DETAILS · {shift.shift_date}</span>
-            <h2 style={{ margin: "4px 0 0", fontSize: "1.25rem" }}>
-              {shift.work_order_code || shift.assignment_type}
-            </h2>
-            <p style={{ margin: "4px 0 0", color: "var(--muted)", fontSize: "0.86rem" }}>
+            <h2>{shift.work_order_code || shift.assignment_type}</h2>
+            <p>
               {ownerName} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)} ({shiftDurationHours(shift.start_time, shift.end_time)}h) · {crewUserIds.length} assigned
             </p>
           </div>
-          <button type="button" className="inline-secondary" onClick={onClose} aria-label="Close shift details">
+          <button type="button" className="secondary-inline-btn" onClick={onClose} aria-label="Close shift details">
             ✕
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button type="button" className={tab === "edit" ? "inline-primary" : "inline-secondary"} onClick={() => setTab("edit")}>
+        <div className="shift-drawer-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "edit"} className={`shift-drawer-tab${tab === "edit" ? " is-active" : ""}`} onClick={() => setTab("edit")}>
             Edit Shift
           </button>
-          <button type="button" className={tab === "crew" ? "inline-primary" : "inline-secondary"} onClick={() => setTab("crew")}>
+          <button type="button" role="tab" aria-selected={tab === "crew"} className={`shift-drawer-tab${tab === "crew" ? " is-active" : ""}`} onClick={() => setTab("crew")}>
             Crew ({crewUserIds.length})
           </button>
-          <button type="button" className={tab === "duplicate" ? "inline-primary" : "inline-secondary"} onClick={() => setTab("duplicate")}>
+          <button type="button" role="tab" aria-selected={tab === "duplicate"} className={`shift-drawer-tab${tab === "duplicate" ? " is-active" : ""}`} onClick={() => setTab("duplicate")}>
             Duplicate Shift
           </button>
         </div>
@@ -333,11 +310,11 @@ export default function ShiftDetailsDrawer({
         {tab === "edit" && (
           <form className="hub-stack" onSubmit={handleSaveEdit}>
             {crewSiblings.length > 1 && (
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                <button type="button" className={editScope === "single" ? "inline-primary" : "inline-secondary"} onClick={() => setEditScope("single")}>
+              <div className="shift-drawer-seg">
+                <button type="button" className={`shift-drawer-seg-btn${editScope === "single" ? " is-active" : ""}`} onClick={() => setEditScope("single")}>
                   Edit {ownerName} only
                 </button>
-                <button type="button" className={editScope === "crew" ? "inline-primary" : "inline-secondary"} onClick={() => setEditScope("crew")}>
+                <button type="button" className={`shift-drawer-seg-btn${editScope === "crew" ? " is-active" : ""}`} onClick={() => setEditScope("crew")}>
                   Edit entire crew ({crewSiblings.length})
                 </button>
               </div>
@@ -446,11 +423,11 @@ export default function ShiftDetailsDrawer({
 
         {tab === "duplicate" && (
           <form className="hub-stack" onSubmit={handleCommitDuplicate}>
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-              <button type="button" className={dupScope === "single" ? "inline-primary" : "inline-secondary"} onClick={() => setDupScope("single")}>
+            <div className="shift-drawer-seg">
+              <button type="button" className={`shift-drawer-seg-btn${dupScope === "single" ? " is-active" : ""}`} onClick={() => setDupScope("single")}>
                 {ownerName} only
               </button>
-              <button type="button" className={dupScope === "crew" ? "inline-primary" : "inline-secondary"} onClick={() => setDupScope("crew")}>
+              <button type="button" className={`shift-drawer-seg-btn${dupScope === "crew" ? " is-active" : ""}`} onClick={() => setDupScope("crew")}>
                 Entire crew ({crewUserIds.length})
               </button>
             </div>
