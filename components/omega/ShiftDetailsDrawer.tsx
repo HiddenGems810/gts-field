@@ -140,18 +140,18 @@ export default function ShiftDetailsDrawer({
     try {
       const supabase = createSupabaseBrowserClient();
       const targetIds = editScope === "crew" ? crewSiblings.map((s) => s.id) : [shift.id];
-      const { error } = await supabase
-        .from("gts_os_shifts")
-        .update({
-          shift_date: editDate,
-          start_time: editStart,
-          end_time: editEnd,
-          confirmation_status: editConfirm,
-          work_order_code: editLabel.trim() || shift.work_order_code,
-        })
-        .in("id", targetIds)
-        .eq("organization_id", organizationId);
-      if (error) throw new Error(error.message);
+      for (const tid of targetIds) {
+        const { error } = await supabase.rpc("gts_os_update_shift_assignment", {
+          target_organization_id: organizationId,
+          target_shift_id: tid,
+          target_shift_date: editDate,
+          target_start_time: editStart,
+          target_end_time: editEnd,
+          target_confirmation_status: editConfirm,
+          target_work_order_code: editLabel.trim() || shift.work_order_code,
+        });
+        if (error) throw new Error(error.message);
+      }
       await onRefresh();
       setMsg(editScope === "crew" ? `Updated ${targetIds.length} crew assignments.` : "Shift updated.");
       onClose();

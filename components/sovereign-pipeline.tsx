@@ -714,6 +714,21 @@ export default function SovereignPipeline({
     setStatusMessage("");
     try {
       const supabase = createSupabaseBrowserClient();
+      // Upload and validate optional Client PO / Contract PDF BEFORE recording acceptance
+      // so a failed upload never leaves an accepted proposal without its attachment.
+      let uploadedPoPath: string | null = null;
+      if (acceptancePoFile) {
+        if (acceptancePoFile.size > 15 * 1024 * 1024) {
+          throw new Error("Attached PO/Contract file exceeds the 15 MB limit.");
+        }
+        const safeName = acceptancePoFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        uploadedPoPath = `${organizationId}/${proposalId}/${Date.now()}-${safeName}`;
+        const { error: upErr } = await supabase.storage
+          .from("gts-customer-auth-docs")
+          .upload(uploadedPoPath, acceptancePoFile, { contentType: acceptancePoFile.type || "application/pdf", upsert: false });
+        if (upErr) throw upErr;
+      }
+
       const { error } = await supabase.rpc("gts_os_record_proposal_acceptance", {
         target_organization_id: organizationId,
         target_estimate_id: proposalId,
@@ -722,19 +737,14 @@ export default function SovereignPipeline({
         target_acceptance_reference: acceptanceRef,
       });
       if (error) throw error;
-      if (acceptancePoFile) {
-        const safeName = acceptancePoFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const objPath = `${organizationId}/${proposalId}/${Date.now()}-${safeName}`;
-        const { error: upErr } = await supabase.storage
-          .from("gts-customer-auth-docs")
-          .upload(objPath, acceptancePoFile, { contentType: acceptancePoFile.type || "application/pdf", upsert: false });
-        if (upErr) throw upErr;
+
+      if (acceptancePoFile && uploadedPoPath) {
         const { error: docErr } = await supabase.from("gts_os_customer_auth_docs").insert({
           organization_id: organizationId,
           estimate_id: proposalId,
           doc_type: acceptanceSource === "purchase_order" ? "customer_po" : "signed_contract",
           po_number: acceptanceRef.trim(),
-          object_path: objPath,
+          object_path: uploadedPoPath,
           file_name: acceptancePoFile.name,
           byte_size: acceptancePoFile.size,
           is_accepted_record: true,

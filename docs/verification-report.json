@@ -1,22 +1,22 @@
 {
-  "generatedAt": "2026-12-11T18:41:31.059Z",
-  "branch": "omega/interactive-scheduling",
-  "commit": "3a349a6",
+  "generatedAt": "2026-12-11T19:11:18.514Z",
+  "branch": "omega/p0-runtime-fixes",
+  "commit": "a0b55f5",
   "gates": [
     {
       "name": "Secret Pattern Scan",
       "command": "git ls-files pattern scan",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 479,
-      "summary": "Scanned 296 tracked files: 0 secret patterns"
+      "durationMs": 173,
+      "summary": "Scanned 298 tracked files: 0 secret patterns"
     },
     {
       "name": "TypeScript Strict Check",
       "command": "npm run typecheck",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 3443,
+      "durationMs": 2508,
       "summary": "> gts-field@0.1.0 typecheck | > tsc --noEmit"
     },
     {
@@ -24,15 +24,15 @@
       "command": "npm test",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 981,
-      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 413.6981"
+      "durationMs": 892,
+      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 381.687"
     },
     {
       "name": "Dependency Vulnerability Scan",
       "command": "npm audit --audit-level=high",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 1636,
+      "durationMs": 1359,
       "summary": "found 0 vulnerabilities"
     },
     {
@@ -40,7 +40,7 @@
       "command": "npm run build",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 9838,
+      "durationMs": 6021,
       "summary": " | ƒ Proxy (Middleware) |  | ○  (Static)   prerendered as static content | ƒ  (Dynamic)  server-rendered on demand"
     },
     {
@@ -48,23 +48,23 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/pg17-compat-fixture.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 116,
+      "durationMs": 118,
       "summary": ""
     },
     {
       "name": "PG17 Full Migration Replay",
-      "command": "replay 14 migrations",
+      "command": "replay 15 migrations",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 4550,
-      "summary": "14 migrations replayed"
+      "durationMs": 2573,
+      "summary": "15 migrations replayed"
     },
     {
       "name": "SQL Atomic Closeout Suite",
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/field_atomic_closeout.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 233,
+      "durationMs": 119,
       "summary": " |                               set_config                                | ----------------------------------------------------------------------- |  {\"sub\":\"00000000-0000-4000-8000-000000000001\",\"role\":\"authenticated\"} | (1 row)"
     },
     {
@@ -72,7 +72,15 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/sovereign_vertical_slice.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 132,
+      "durationMs": 131,
+      "summary": ""
+    },
+    {
+      "name": "SQL Client Refinements P0/P1 Acceptance Suite",
+      "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/client_refinements_p0.sql",
+      "exitCode": 0,
+      "passed": true,
+      "durationMs": 103,
       "summary": ""
     },
     {
@@ -80,7 +88,7 @@
       "command": "node supabase/tests/concurrency-stress.mjs",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 1474,
+      "durationMs": 824,
       "summary": "PASS [Concurrency 1]: 5 parallel estimate conversions -> 1 created, 4 idempotent replays, 0 errors. | PASS [Concurrency 2]: 5 parallel same-idempotency-key invoices -> 1 issued, 4 clean replays, 0 duplicate errors. | PASS [Concurrency 3]: 5 parallel competing $400 invoices -> 1 succeeded, 4 blocked by contract cap (90,000 <= 100,000 cents). | PASS [Concurrency 4]: Zero/negative invoices and issued-invoice tampering all blocked."
     },
     {
@@ -88,8 +96,8 @@
       "command": "npm run test:browser",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 7639,
-      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 7124.2624"
+      "durationMs": 7424,
+      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 6922.6711"
     }
   ],
   "passed": true

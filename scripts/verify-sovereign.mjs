@@ -121,6 +121,7 @@ if (existsSync(psqlExe)) {
 
     runGate("SQL Atomic Closeout Suite", psqlExe, [...pgArgs, "-f", "supabase/tests/field_atomic_closeout.sql"]);
     runGate("SQL Sovereign Vertical Slice & Red-Team Suite", psqlExe, [...pgArgs, "-f", "supabase/tests/sovereign_vertical_slice.sql"]);
+    runGate("SQL Client Refinements P0/P1 Acceptance Suite", psqlExe, [...pgArgs, "-f", "supabase/tests/client_refinements_p0.sql"]);
     runGate("PG17 Parallel Financial Concurrency Stress Test", "node", ["supabase/tests/concurrency-stress.mjs"], {
       env: { ...process.env, GTS_PSQL_BIN: psqlExe, GTS_PG_PORT: "55433", GTS_PG_DB: "gts_sovereign" },
     });

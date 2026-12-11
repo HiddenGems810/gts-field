@@ -57,6 +57,7 @@ jobs:
           done
           psql -h 127.0.0.1 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -f supabase/tests/field_atomic_closeout.sql
           psql -h 127.0.0.1 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -f supabase/tests/sovereign_vertical_slice.sql
+          psql -h 127.0.0.1 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -f supabase/tests/client_refinements_p0.sql
           node supabase/tests/concurrency-stress.mjs
 
       - name: Production build

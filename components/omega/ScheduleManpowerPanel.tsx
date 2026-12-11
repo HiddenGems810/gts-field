@@ -149,22 +149,24 @@ export default function ScheduleManpowerPanel({
       } else {
         const prevUserId = src.user_id;
         const prevDate = src.shift_date;
-        const { error } = await supabase
-          .from("gts_os_shifts")
-          .update({ user_id: targetUserId, shift_date: targetDay })
-          .eq("id", src.id)
-          .eq("organization_id", organizationId);
+        const { error } = await supabase.rpc("gts_os_update_shift_assignment", {
+          target_organization_id: organizationId,
+          target_shift_id: src.id,
+          target_user_id: targetUserId,
+          target_shift_date: targetDay,
+        });
         if (error) throw new Error(error.message);
         setNotice(`Moved shift "${src.work_order_code || src.assignment_type}" to ${targetDay}.`);
         setUndoBanner({
           label: `Moved shift to ${targetDay}`,
           run: async () => {
             const sb = createSupabaseBrowserClient();
-            await sb
-              .from("gts_os_shifts")
-              .update({ user_id: prevUserId, shift_date: prevDate })
-              .eq("id", src.id)
-              .eq("organization_id", organizationId);
+            await sb.rpc("gts_os_update_shift_assignment", {
+              target_organization_id: organizationId,
+              target_shift_id: src.id,
+              target_user_id: prevUserId,
+              target_shift_date: prevDate,
+            });
             await refreshSchedule();
             setUndoBanner(null);
           },
