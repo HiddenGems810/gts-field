@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
   computeBulkDuplicatePreview,
@@ -268,7 +269,7 @@ export default function ShiftDetailsDrawer({
       e.display_name.toLowerCase().includes(crewSearch.trim().toLowerCase()),
   );
 
-  return (
+  const drawerNode = (
     <div
       className="shift-drawer-backdrop"
       role="dialog"
@@ -487,4 +488,7 @@ export default function ShiftDetailsDrawer({
       </aside>
     </div>
   );
+
+  if (typeof document === "undefined") return drawerNode;
+  return createPortal(drawerNode, document.body);
 }
