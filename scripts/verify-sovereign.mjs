@@ -164,6 +164,12 @@ if (existsSync(psqlExe)) {
     runGate("Chromium Multi-Viewport Dual-Theme Smoke", "npm", ["run", "test:browser"], {
       env: { ...process.env, GTS_FIELD_SMOKE_URL: "http://127.0.0.1:3098" },
     });
+    if (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY && process.env.GTS_LOCAL_SERVICE_KEY) {
+      runGate("Native 30-Employee Company Simulation", "npm", ["run", "test:sim"]);
+      runGate("Native 6-Role Playwright Browser E2E", "npm", ["run", "test:6role"], {
+        env: { ...process.env, E2E_BASE_URL: "http://127.0.0.1:3098" },
+      });
+    }
   } finally {
     if (srv.pid) {
       if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(srv.pid), "/T", "/F"], { stdio: "ignore" });

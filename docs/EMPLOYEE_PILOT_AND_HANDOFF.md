@@ -37,13 +37,16 @@ Run a 5-day controlled pilot with synthetic/practice jobs before migrating live 
 ---
 
 ## 3. Production Infrastructure & Security Checklist (Before Live Contracts)
-- **Supabase Pro Plan (`DEC-07`):** Enable automated daily backups, Point-in-Time Recovery (PITR), and **Leaked-Password Protection** (Auth → Settings).
-- **Private Storage Recovery:** Replicate `gts-field-evidence`, `gts-proposals`, and `gts-project-docs` buckets under scheduled backup policy (JSON row snapshots alone are NOT comprehensive recovery).
-- **Custom SMTP (`DEC-05`):** Configure GTS Microsoft 365 / Google Workspace SMTP in Supabase Auth Settings to remove the Free-tier 2 emails/hr cap.
+- **Commercial Hosting (`DEC-07`):** Upgrade to **Vercel Pro (`$20/mo` per deploying seat)** — Vercel's Hobby plan is strictly non-commercial per Vercel Terms of Service.
+- **Supabase Pro & Backups (`DEC-07`):** Upgrade to **Supabase Pro (`$25/mo` base)** for **7-day automated daily Postgres backups** and **Leaked-Password Protection** (Auth → Settings).
+  - *PITR Distinction:* **Point-in-Time Recovery (PITR)** is a **separately priced add-on** (requires Small+ compute; starts at `~$100/mo` for 7-day retention) if second-level recovery is required.
+- **Private Storage Recovery:** Supabase automated database backups and PITR **do NOT back up Storage objects**. Replicate `gts-field-evidence`, `gts-proposals`, and `gts-project-docs` buckets under an independent scheduled backup/sync policy.
+- **Email Architecture (`DEC-05`):** Configuring Custom Auth SMTP in Supabase removes the 2/hr Auth email cap for invites/password resets, but **does not** independently implement application-level transactional emails (proposals, change orders, daily reports). Provision a dedicated transactional email integration before enabling automated outbound notifications.
+- **Legal & Retention Confirmation (`DEC-06`, `DEC-11`):** Confirm electronic signature suitability with GTS legal counsel for binding contracts, and confirm official data retention periods prior to live cutover.
 - **MFA & Ownership:** Enable MFA on GTS owner Supabase, Vercel, and GitHub accounts; transfer billing ownership to GTS corporate accounts.
 - **Security Hardening Verified (`20261212120000_omega_security_hardening.sql`):**
-  - `public.rls_auto_enable()` locked down (`public`/`anon`/`authenticated` execute revoked).
-  - All 23 `public.gts_*` `SECURITY DEFINER` RPCs verified: `anon` execute revoked, `search_path = ''` pinned, explicit role & organization guards enforced.
+  - `public.rls_auto_enable()` locked down (`public`/`anon`/`authenticated` execute revoked; `anon_secdef_count = 0`).
+  - All 23 `public.gts_*` `SECURITY DEFINER` RPCs individually audited in [SECURITY_DEFINER_AUDIT.md](./SECURITY_DEFINER_AUDIT.md): `anon` execute revoked, `search_path = ''` pinned, explicit role & organization guards enforced.
 
 ---
 

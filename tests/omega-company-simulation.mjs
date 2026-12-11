@@ -6,11 +6,17 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
+import { assertDisposableTestEnvironment } from "../lib/test-env-guard.mjs";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321";
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const SERVICE_KEY = process.env.GTS_LOCAL_SERVICE_KEY;
-assert.ok(ANON_KEY && SERVICE_KEY, "Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY and GTS_LOCAL_SERVICE_KEY");
+assertDisposableTestEnvironment({
+  supabaseUrl: SUPABASE_URL,
+  anonKey: ANON_KEY,
+  serviceKey: SERVICE_KEY,
+  scriptName: "omega-company-simulation.mjs",
+});
 
 const adminClient = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -144,24 +150,32 @@ async function run() {
   if (impErr) throw impErr;
   assert.equal(imp.inserted_count, 60);
 
-  const { data: allLocs } = await cAm
+  const { data: allLocs, error: allLocsErr } = await cAm
     .from("gts_os_customer_locations")
-    .select("id,location_code")
+    .select("id,location_code,organization_id")
     .eq("customer_id", natCust.id)
     .order("location_code", { ascending: true });
+  assert.ifError(allLocsErr);
+  assert.equal(allLocs.length, 60, "Expected 60 persisted customer locations");
+  assert.ok(allLocs.every((l) => l.organization_id === orgA.id), "All locations must belong to orgA");
   const loc01 = allLocs[0];
   const loc15 = allLocs[14];
   const loc42 = allLocs[41];
 
-  // 3. Account Manager logs Opportunity + Multi-Site Proposal ($120,000) -> Executive converts to Project
-  const { error: oppErr } = await cAm.from("gts_os_opportunities").insert({
-    organization_id: orgA.id,
-    customer_id: natCust.id,
-    title: "Q1 Multi-Clinic Cabling & Access Rollout",
-    estimated_value_cents: 12000000,
-    status: "awarded",
-  });
-  if (oppErr) throw oppErr;
+  // 3. Account Manager logs Opportunity + Multi-Site Proposal ($120,000) in DRAFT first
+  const { data: opp, error: oppErr } = await cAm
+    .from("gts_os_opportunities")
+    .insert({
+      organization_id: orgA.id,
+      customer_id: natCust.id,
+      title: "Q1 Multi-Clinic Cabling & Access Rollout",
+      estimated_value_cents: 12000000,
+      status: "awarded",
+    })
+    .select("id,organization_id,customer_id")
+    .single();
+  assert.ifError(oppErr);
+  assert.equal(opp.organization_id, orgA.id);
 
   const { data: prop, error: propErr } = await cAm
     .from("gts_os_estimates")
@@ -175,7 +189,7 @@ async function run() {
       site_name: "Clinics 001, 015, 042",
       site_location: "Atlanta / Augusta / Macon GA",
       scope: "Cat6A structured cabling & access control across 3 clinics",
-      status: "accepted",
+      status: "draft",
       entry_mode: "manual",
       service_categories: ["structured_cabling", "access_control"],
       revenue_classification: "services",
@@ -190,12 +204,41 @@ async function run() {
         { id: "deposit", label: "50% Procurement Deposit", amount_cents: 6000000, requires_ops_approval: false },
         { id: "final", label: "50% Final Completion", amount_cents: 6000000, requires_ops_approval: true },
       ],
-      approved_by_customer: "Marcus Vance",
-      acceptance_source: "signed_pdf",
     })
-    .select("id")
+    .select("id,status,organization_id")
     .single();
-  if (propErr) throw propErr;
+  assert.ifError(propErr);
+  assert.equal(prop.status, "draft");
+  assert.equal(prop.organization_id, orgA.id);
+
+  // Verify unaccepted draft proposal CANNOT be converted to a project
+  const { error: unacceptedConvErr } = await cExec.rpc("gts_os_convert_estimate_to_project", {
+    target_organization_id: orgA.id,
+    target_estimate_id: prop.id,
+    assigned_to: uTech1.id,
+    scheduled_for: new Date().toISOString().slice(0, 10),
+    work_order_code: `WO-SIM-FAIL-${suffix}`,
+  });
+  assert.ok(unacceptedConvErr, "Converting an unaccepted draft proposal must fail at DB boundary");
+
+  // Technician must NOT be able to mark a proposal accepted
+  const { data: techAcceptRows, error: techAcceptErr } = await cTech1
+    .from("gts_os_estimates")
+    .update({ status: "accepted", approved_by_customer: "Spoofed" })
+    .eq("id", prop.id)
+    .select("id");
+  assert.ok(techAcceptErr || (techAcceptRows && techAcceptRows.length === 0), "Technician must not accept proposals");
+
+  // Authoritative Executive/AM records customer acceptance
+  const { data: acceptedProp, error: acceptErr } = await cAm
+    .from("gts_os_estimates")
+    .update({ status: "accepted", approved_by_customer: "Marcus Vance", acceptance_source: "signed_pdf" })
+    .eq("id", prop.id)
+    .select("id,status,approved_by_customer")
+    .single();
+  assert.ifError(acceptErr);
+  assert.equal(acceptedProp.status, "accepted");
+  assert.equal(acceptedProp.approved_by_customer, "Marcus Vance");
 
   const { data: conv, error: convErr } = await cExec.rpc("gts_os_convert_estimate_to_project", {
     target_organization_id: orgA.id,
@@ -204,10 +247,25 @@ async function run() {
     scheduled_for: new Date().toISOString().slice(0, 10),
     work_order_code: `WO-SIM-${suffix}`,
   });
-  if (convErr) throw convErr;
+  assert.ifError(convErr);
+  assert.ok(conv?.project_id, "Expected converted project_id");
   const projectId = conv.project_id;
-  await cExec.from("gts_os_projects").update({ primary_location_id: loc01.id, location_ids: [loc01.id, loc15.id, loc42.id] }).eq("id", projectId);
-  await cPm.rpc("gts_os_ensure_project_milestones", { target_organization_id: orgA.id, target_project_id: projectId });
+
+  const { data: updProj, error: updProjErr } = await cExec
+    .from("gts_os_projects")
+    .update({ primary_location_id: loc01.id, location_ids: [loc01.id, loc15.id, loc42.id] })
+    .eq("id", projectId)
+    .select("id,organization_id,primary_location_id")
+    .single();
+  assert.ifError(updProjErr);
+  assert.equal(updProj.organization_id, orgA.id);
+  assert.equal(updProj.primary_location_id, loc01.id);
+
+  const { error: msErr } = await cPm.rpc("gts_os_ensure_project_milestones", {
+    target_organization_id: orgA.id,
+    target_project_id: projectId,
+  });
+  assert.ifError(msErr);
 
   // 4. PM schedules 10 weeks of shifts (confirmed + tentative) & creates PO ($18,000)
   for (let w = 0; w < 10; w += 1) {
@@ -263,12 +321,42 @@ async function run() {
     target_reason: "Family appointment",
   });
   if (ptoErr) throw ptoErr;
-  const { error: revPtoErr } = await cPm.rpc("gts_os_review_time_off", {
+  const { data: ptoReviewed, error: revPtoErr } = await cPm.rpc("gts_os_review_time_off", {
     target_organization_id: orgA.id,
     target_request_id: ptoRes.leave_request_id,
     target_decision: "approved",
   });
-  if (revPtoErr) throw revPtoErr;
+  assert.ifError(revPtoErr);
+  assert.equal(ptoReviewed?.status, "approved", "PTO request must persist as approved");
+
+  // Verify scheduling conflict detection on approved PTO date & persisted shift count
+  const { data: ptoConflictShift, error: ptoConflictErr } = await cPm.rpc("gts_os_schedule_assignment_v2", {
+    target_organization_id: orgA.id,
+    target_user_ids: [uTech1.id],
+    target_start_date: ptoDate,
+    target_end_date: ptoDate,
+    target_start_time: "08:00",
+    target_end_time: "16:00",
+    target_assignment_type: "project",
+    target_confirmation_status: "tentative",
+    target_project_id: projectId,
+    target_location_id: loc42.id,
+    target_label: "PTO Conflict Probe",
+  });
+  // Either DB rejects or returns conflict warnings; verify explicit signal
+  if (!ptoConflictErr) {
+    assert.ok(
+      Array.isArray(ptoConflictShift?.conflicts) && ptoConflictShift.conflicts.length > 0,
+      "Scheduling on approved PTO date must either fail or report explicit conflict warning",
+    );
+  }
+
+  const { count: shiftCount, error: shiftCountErr } = await cPm
+    .from("gts_os_shifts")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgA.id);
+  assert.ifError(shiftCountErr);
+  assert.ok(shiftCount >= 20, `Expected >=20 persisted crew shifts across 10 weeks, got ${shiftCount}`);
 
   const { data: clkIn, error: clkInErr } = await cTech1.rpc("gts_os_clock_in", {
     target_organization_id: orgA.id,
@@ -330,20 +418,39 @@ async function run() {
   assert.equal(acctSum.revised_contract_cents, 12000000);
   assert.equal(acctSum.collected_cents, 6000000);
 
-  // 8. Red-Team Negative Authorization Checks (Tech & Cross-Org Intruder)
+  // 8. Audit Trail & Persistence Attribution Checks
+  const { data: auditRows, error: auditErr } = await cExec
+    .from("gts_field_audit_events")
+    .select("id,action,organization_id,actor_user_id")
+    .eq("organization_id", orgA.id);
+  assert.ifError(auditErr);
+  assert.ok(auditRows.length >= 2, `Expected >=2 audit events persisted for orgA, got ${auditRows.length}`);
+  assert.ok(auditRows.every((r) => r.organization_id === orgA.id), "All audit events must be scoped to orgA");
+
+  // 9. Red-Team Negative Authorization Checks (Tech & Cross-Org Intruder)
   for (const [label, fn, args] of [
     ["Tech financial summary", "gts_os_project_financial_summary", { target_organization_id: orgA.id, target_project_id: projectId }],
     ["Tech account summary", "gts_os_customer_account_summary", { target_organization_id: orgA.id, target_customer_id: natCust.id }],
     ["Tech record payment", "gts_os_record_payment", { target_organization_id: orgA.id, target_invoice_id: inv.invoice_id, target_amount_cents: 100 }],
+    ["Tech release invoice", "gts_os_release_milestone_invoice", { target_organization_id: orgA.id, target_project_id: projectId, target_milestone_id: "final", target_invoice_number: "INV-HACK", target_subtotal_cents: 100, target_due_on: "2026-12-31", target_idempotency_key: "hack-1" }],
+    ["Cross-org financial summary", "gts_os_project_financial_summary", { target_organization_id: orgA.id, target_project_id: projectId }],
+    ["Cross-org bulk import", "gts_os_bulk_import_locations", { target_organization_id: orgA.id, target_customer_id: natCust.id, target_locations: [{ location_code: "HACK-1", label: "Hack", address: "1 Hack St" }] }],
   ]) {
-    const { error } = await cTech1.rpc(fn, args);
-    assert.equal(error?.code, "42501", `${label} must be denied to technician`);
+    const caller = label.startsWith("Cross-org") ? cOut : cTech1;
+    const { error } = await caller.rpc(fn, args);
+    assert.equal(error?.code, "42501", `${label} must be denied with 42501`);
   }
 
-  const { data: outCusts } = await cOut.from("gts_os_customers").select("id").eq("organization_id", orgA.id);
-  assert.equal(outCusts?.length ?? 0, 0, "Cross-org customer isolation failed");
-  const { data: outShifts } = await cOut.from("gts_os_shifts").select("id").eq("organization_id", orgA.id);
-  assert.equal(outShifts?.length ?? 0, 0, "Cross-org shift isolation failed");
+  // Never treat an API error as empty-set RLS denial: explicitly assert !error AND length === 0
+  const { data: outCusts, error: outCustsErr } = await cOut.from("gts_os_customers").select("id").eq("organization_id", orgA.id);
+  assert.ifError(outCustsErr);
+  assert.equal(outCusts.length, 0, "Cross-org customer isolation failed");
+  const { data: outShifts, error: outShiftsErr } = await cOut.from("gts_os_shifts").select("id").eq("organization_id", orgA.id);
+  assert.ifError(outShiftsErr);
+  assert.equal(outShifts.length, 0, "Cross-org shift isolation failed");
+  const { data: outAudit, error: outAuditErr } = await cOut.from("gts_field_audit_events").select("id").eq("organization_id", orgA.id);
+  assert.ifError(outAuditErr);
+  assert.equal(outAudit.length, 0, "Cross-org audit event isolation failed");
 
   console.log(`✅ 30-EMPLOYEE / 60-LOCATION / 10-WEEK NATIVE COMPANY SIMULATION PASSED (6 roles + red-team verified in ${Date.now() - t0}ms)`);
 }

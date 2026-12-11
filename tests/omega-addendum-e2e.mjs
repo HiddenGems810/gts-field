@@ -6,11 +6,17 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
+import { assertDisposableTestEnvironment } from "../lib/test-env-guard.mjs";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321";
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const SERVICE_KEY = process.env.GTS_LOCAL_SERVICE_KEY;
-assert.ok(ANON_KEY && SERVICE_KEY, "Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY and GTS_LOCAL_SERVICE_KEY");
+assertDisposableTestEnvironment({
+  supabaseUrl: SUPABASE_URL,
+  anonKey: ANON_KEY,
+  serviceKey: SERVICE_KEY,
+  scriptName: "omega-addendum-e2e.mjs",
+});
 
 const adminClient = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },

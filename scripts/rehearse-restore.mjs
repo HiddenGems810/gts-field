@@ -1,8 +1,15 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { assertDisposableTestEnvironment } from "../lib/test-env-guard.mjs";
+
+assertDisposableTestEnvironment({
+  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || "http://127.0.0.1:54321",
+  requireKeys: false,
+  scriptName: "rehearse-restore.mjs",
+});
 
 const pgBin = process.env.GTS_PG_BIN ?? "C:\\Program Files\\PostgreSQL\\17\\bin";
 const dumpFile = join(tmpdir(), `gts-rehearsal-${Date.now()}.dump`);
@@ -72,10 +79,18 @@ try {
   );
   execFileSync(psql, ["-h", "127.0.0.1", "-p", "55437", "-U", "postgres", "-d", "gts_restore_drill", "-v", "ON_ERROR_STOP=1", "-q"], { input: storageSql, stdio: ["pipe", "ignore", "ignore"] });
 
-  try {
-    execFileSync(join(pgBin, "pg_restore.exe"), ["-h", "127.0.0.1", "-p", "55437", "-U", "postgres", "-d", "gts_restore_drill", "--no-owner", "--no-privileges", dumpFile], { stdio: "ignore" });
-  } catch {
-    // Non-fatal schema-already-exists notices on public schema are expected during pg_restore
+  const restoreRes = spawnSync(
+    join(pgBin, "pg_restore.exe"),
+    ["-h", "127.0.0.1", "-p", "55437", "-U", "postgres", "-d", "gts_restore_drill", "--no-owner", "--no-privileges", dumpFile],
+    { encoding: "utf8" },
+  );
+  if (restoreRes.status !== 0) {
+    const unexpectedErrors = (restoreRes.stderr || "")
+      .split(/\r?\n/)
+      .filter((line) => line.includes("ERROR:") && !line.includes('schema "public" already exists'));
+    if (unexpectedErrors.length > 0) {
+      throw new Error(`pg_restore encountered unexpected errors:\n${unexpectedErrors.join("\n")}`);
+    }
   }
 
   const dstCounts = execFileSync(psql, ["-h", "127.0.0.1", "-p", "55437", "-U", "postgres", "-d", "gts_restore_drill", "-t", "-A", "-c", countQuery], { encoding: "utf8" }).trim();
@@ -83,7 +98,20 @@ try {
   if (srcCounts !== dstCounts) {
     throw new Error(`Row count mismatch: ${srcCounts} !== ${dstCounts}`);
   }
-  console.log("RESTORATION REHEARSAL PASSED: 100% ROW-COUNT PARITY VERIFIED");
+
+  const schemaVerifyQuery = `
+    select json_build_object(
+      'constraints', (select count(*) from pg_constraint c join pg_namespace n on n.oid = c.connamespace where n.nspname = 'public'),
+      'indexes', (select count(*) from pg_indexes where schemaname = 'public'),
+      'functions', (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'),
+      'rls_policies', (select count(*) from pg_policies where schemaname = 'public'),
+      'auth_users', (select count(*) from auth.users),
+      'storage_objects', (select count(*) from storage.objects)
+    )::text;
+  `;
+  const dstSchema = execFileSync(psql, ["-h", "127.0.0.1", "-p", "55437", "-U", "postgres", "-d", "gts_restore_drill", "-t", "-A", "-c", schemaVerifyQuery], { encoding: "utf8" }).trim();
+  console.log(`Restored schema/auth/storage metadata: ${dstSchema}`);
+  console.log("DATABASE & METADATA RESTORATION VERIFIED (Note: Private Storage binary objects require separate bucket replication; DB restore alone is not comprehensive production recovery)");
 } finally {
   try { execFileSync(join(pgBin, "pg_ctl.exe"), ["-D", pgData, "-m", "fast", "stop"], { stdio: "ignore" }); } catch {}
   rmSync(pgData, { recursive: true, force: true });

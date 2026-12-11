@@ -3,12 +3,19 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
+import { assertDisposableTestEnvironment } from "../lib/test-env-guard.mjs";
 
 const baseURL = process.env.E2E_BASE_URL || "http://127.0.0.1:3097";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const serviceKey = process.env.GTS_LOCAL_SERVICE_KEY;
-assert.ok(supabaseUrl && anonKey && serviceKey, "Set NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, and GTS_LOCAL_SERVICE_KEY");
+assertDisposableTestEnvironment({
+  supabaseUrl,
+  baseUrl: baseURL,
+  anonKey,
+  serviceKey,
+  scriptName: "omega-phase1-e2e.mjs",
+});
 
 const adminClient = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const suffix = randomUUID().slice(0, 8);
