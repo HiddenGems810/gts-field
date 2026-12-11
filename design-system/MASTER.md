@@ -65,3 +65,12 @@
 ## 5. Page-Specific Overrides
 - [Schedule & Long-Range Manpower](./pages/schedule.md)
 - [Mobile Technician Portal](./pages/technician.md)
+
+---
+
+## Enterprise Visual Maturity Standard (Industrial Minimalism)
+- **Corner Radii:** `--radius-sm: 4px` (badges, pills, inputs, table cells), `--radius-md: 6px` (buttons, cards, forms, panels), `--radius-lg: 8px` (slide-over drawers, modals). Never use oversized `16px+` bubbly radii on operational workspace panels.
+- **Containment Discipline:** Prefer 1px hairline dividers (`var(--line)`), flush architectural borders, and clean typographic hierarchy over nested card-inside-card containers or decorative background tints.
+- **Color Restraint:** Neutral graphite/obsidian dark surfaces (`--paper`, `--panel`) and crisp architectural light surfaces; reserve GTS green (`--green`, `--lime`) strictly for primary CTAs, active selections, and positive operational statuses.
+- **Numerical Precision:** All currency, hours, utilization percentages, and counts use `font-variant-numeric: tabular-nums` and right-aligned ledger placement.
+- **Command Center Density:** Homepage prioritizes live operational pulse, pending approvals, and active work ledgers over equally weighted shortcut card grids.
