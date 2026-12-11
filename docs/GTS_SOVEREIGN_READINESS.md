@@ -1,12 +1,14 @@
 # GTS Sovereign Readiness Report & Execution Ledger
 
-**Date:** December 10, 2026  
-**Governing Standards:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md) · [FINALITY_PROTOCOL.md](./FINALITY_PROTOCOL.md) · [OMEGA_REQUIREMENTS_MATRIX.md](./OMEGA_REQUIREMENTS_MATRIX.md)  
+**Date:** December 11, 2026  
+**Governing Standards:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md) · [FINALITY_PROTOCOL.md](./FINALITY_PROTOCOL.md) · [OMEGA_REQUIREMENTS_MATRIX.md](./OMEGA_REQUIREMENTS_MATRIX.md) · [CLIENT_REQUIREMENTS_ACCEPTANCE.md](./CLIENT_REQUIREMENTS_ACCEPTANCE.md)  
 **Machine-Readable Verification Report:** [verification-report.json](./verification-report.json)  
-**Implementation Branch:** `omega/phase-1-core-ops` (Project Omega Phases 1–4, branched from `origin/main` @ `d203fd5`)  
-**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main` @ `d203fd5`)  
-**Remote Supabase Project:** `soyispnlyjaudagosvcv` (9 baseline/Sovereign migrations applied; 2 Omega migrations ready for authorized live migration)  
+**Authoritative Main Branch:** `main` (Approved Visual Baseline @ `351a869638e52a9e614c39cf1a8d984f26e92df7` — **Design Freeze / Maintenance Mode**)  
+**Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main`)  
+**Remote Supabase Project:** `soyispnlyjaudagosvcv` (`16 / 16` migrations applied, `anon_secdef_count: 0`, `49+` RLS-enabled public tables)  
 **Accounting Authority:** QuickBooks remains the sole accounting authority (`gl_production_enabled = false`).
+
+> **Project Omega Status Note:** Accepting `351a869` establishes the **GTS OS Visual Baseline (Design Freeze — Maintenance Mode)**, **not** full Project Omega completion. Subsequent engineering work focuses strictly on Corey's outstanding operational requirements, unassisted GTS employee pilot acceptance, open client decisions (`CLIENT_DECISION_BRIEFING.md`), application reliability, security hardening, performance, and operational readiness.
 
 ---
 

@@ -77,10 +77,18 @@
 
 ---
 
-## Approved Workspace Layout Variants & Visual Regression Baseline
-- **`.hub-shell--standard` (`1080px`):** Home Command Center, Proposals, Customers, Jobs, Service, Sales & Ops.
-- **`.hub-shell--ledger` (`1180px`):** Finance & Billing workspaces with dense numerical ledgers.
-- **`.hub-shell--wide-calendar` (`1360px` / `1320px` inner stack on `>=1280px`):** Master Schedule (`1W` & `10W` grids).
-- **Mobile Field (`/workspace`):** Single-column mobile-first workflow with `>=44×44px` touch targets and `>=11px` readable KPI labels.
-- **Zero `!important` Policy:** Layout variants and form-control parity (`40px` height across `input`/`select`/`button`) are enforced via explicit variant classes and cascade order, never `!important` overrides or `:has()` hacks.
-- **Visual Regression Gate:** Enforced across `320px–1440px` dark/light in `tests/browser-smoke.test.mjs` and `scripts/verify-sovereign.mjs`. Future changes that reintroduce bubbly radii (`>8px` on cards), nested card soup, unstyled native file inputs, or horizontal overflow are rejected.
+## Approved Workspace Layout Variants, Design Freeze & Visual Regression Baseline
+- **Approved Visual Baseline:** Commit `351a869638e52a9e614c39cf1a8d984f26e92df7` (`main`, verified live across `320px–1920px` in Dark & Light themes). **Status: DESIGN FREEZE — Maintenance Mode.**
+- **Maintenance Mode Rules:**
+  - Do not initiate unsolicited redesigns; protect the established industrial enterprise aesthetic, tokens, typography, and GTS identity.
+  - Prioritize functional correctness before visual novelty, client-driven improvements before speculative features, existing design-system patterns before new component patterns, and root-cause CSS fixes before overrides.
+  - Require actual rendered browser evidence before approving visual changes; preserve deterministic visual regression checks using synthetic records.
+- **Canonical Workspace Layout Variants (`components/sovereign-pipeline.tsx`):**
+  - **`.hub-shell--standard` (`1080px`):** Home Command Center, Proposals, Customers, Jobs, Service, **Sales & Ops**, and Team & Roles.
+  - **`.hub-shell--ledger` (`1180px`):** Finance and Billing workspaces with dense numerical ledgers.
+  - **`.hub-shell--wide-calendar` (`1360px` outer / `1320px` inner stack at `>= 1280px`):** Master Schedule & Long-Range Manpower Calendar (`1W`–`10W` grids).
+  - **Mobile Field (`/workspace`):** Single-column mobile-first workflow with `>= 44×44px` touch targets and `>= 11px` readable KPI labels.
+- **CSS Specificity & `!important` Policy:**
+  - The consolidated GTS OS design system section (`app/globals.css` lines `4161+`) and all new workspace/component styles enforce **zero `!important`** and **zero `:has()` layout hacks** — layout variants and `40px` form-control parity are governed strictly by explicit variant classes and cascade order.
+  - **Legacy Inventory (Reconciled):** `24` legacy `!important` declarations remain in older pre-consolidation blocks of `app/globals.css` — predominantly intentional `@media print` (13), `@media (prefers-reduced-motion: reduce)` (2), `[hidden]` (1), and legacy screen rules (`.stage-current`, `.closeout-sheet`, `.os-checkbox-row`, and 3 legacy `.proposal-tech-select` / `.proposal-action-bar` width rules at lines `3838`, `3857`, `3873`). Do not add new `!important` rules; retire legacy screen `!important` rules at their root cause whenever those legacy blocks are touched.
+- **Deterministic Visual Regression Gate:** Enforced using synthetic records across `320px–3440px` dark/light in `tests/browser-smoke.test.mjs`, `tests/responsive-header.test.mjs`, `tests/omega-6role-browser-e2e.mjs`, and `scripts/verify-sovereign.mjs`. Future changes that reintroduce bubbly radii (`> 8px` on cards), nested card soup, unstyled native file inputs, or horizontal overflow are rejected.
