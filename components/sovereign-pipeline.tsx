@@ -1365,38 +1365,84 @@ export default function SovereignPipeline({
               </section>
             )}
 
-            <div className="manager-order-list">
+            {proposals.length > 0 && (
+              <div className="proposal-kpi-strip">
+                <div className="omega-kpi">
+                  <span>TOTAL PROPOSAL VALUE</span>
+                  <strong>{formatMoney(proposals.reduce((sum, p) => sum + (p.total_cents || p.subtotal_cents || 0), 0))}</strong>
+                </div>
+                <div className="omega-kpi">
+                  <span>APPROVED &amp; READY</span>
+                  <strong>{proposals.filter((p) => p.status === "accepted" || p.status === "approved").length}</strong>
+                </div>
+                <div className="omega-kpi">
+                  <span>AWAITING CLIENT</span>
+                  <strong>{proposals.filter((p) => p.status === "submitted" || p.status === "sent").length}</strong>
+                </div>
+                <div className="omega-kpi">
+                  <span>DRAFTS</span>
+                  <strong>{proposals.filter((p) => p.status === "draft").length}</strong>
+                </div>
+              </div>
+            )}
+
+            <div className="proposal-card-list">
               {proposals.map((prop) => {
                 const cust = customers.find((c) => c.id === prop.customer_id);
                 const propDocs = documents.filter((d) => d.estimate_id === prop.id);
                 const canAccept = prop.status === "draft" || prop.status === "submitted" || prop.status === "sent";
                 const canConvert = prop.status === "accepted" || prop.status === "approved";
+                const statusTone =
+                  prop.status === "accepted" || prop.status === "approved" || prop.status === "converted"
+                    ? "is-approved"
+                    : prop.status === "submitted" || prop.status === "sent"
+                      ? "is-pending"
+                      : "is-draft";
 
                 return (
-                  <div className="pipeline-row pipeline-row-stack" key={prop.id}>
-                    <div className="pipeline-row-head">
-                      <div>
-                        <strong>{prop.title || prop.site_name}</strong>
-                        <small>
-                          {cust?.name ?? "Customer"} · {prop.estimate_number} · {formatMoney(prop.total_cents || prop.subtotal_cents)}
-                        </small>
-                        {prop.approved_by_customer && (
-                          <small>Approved by {prop.approved_by_customer}</small>
-                        )}
+                  <article className="proposal-card" key={prop.id}>
+                    <div className="proposal-card-head">
+                      <div className="proposal-card-identity">
+                        <div className="proposal-card-title-row">
+                          <h3>{prop.title || prop.site_name}</h3>
+                          <span className={`proposal-status-pill ${statusTone}`}>
+                            {friendlyProposalStatus(prop.status)}
+                          </span>
+                        </div>
+                        <div className="proposal-card-meta">
+                          <span>{cust?.name ?? "Customer"}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="proposal-ref-code">{prop.estimate_number}</span>
+                          {prop.approved_by_customer && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>Approved by {prop.approved_by_customer}</span>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <span className="step-count">{friendlyProposalStatus(prop.status)}</span>
+                      <div className="proposal-card-value">
+                        <strong>{formatMoney(prop.total_cents || prop.subtotal_cents)}</strong>
+                        <small>{prop.billing_terms || "Standard terms"}</small>
+                      </div>
                     </div>
 
                     {propDocs.length > 0 && (
-                      <div className="proposal-doc-list">
+                      <div className="proposal-doc-stack">
                         {propDocs.map((doc) => (
-                          <div className="proposal-doc-pill" key={doc.id}>
-                            <span>
-                              Version {doc.revision_number}: <strong>{doc.file_name}</strong>
-                              {doc.is_accepted_revision && <em> · APPROVED VERSION (LOCKED)</em>}
-                            </span>
+                          <div className="proposal-doc-strip" key={doc.id}>
+                            <div className="proposal-doc-info">
+                              <span className="proposal-pdf-badge">PDF</span>
+                              <div className="proposal-doc-text">
+                                <strong>{doc.file_name}</strong>
+                                <small>
+                                  Version {doc.revision_number}
+                                  {doc.is_accepted_revision && <em className="proposal-locked-tag"> · Approved &amp; Locked</em>}
+                                </small>
+                              </div>
+                            </div>
                             <button type="button" className="secondary-inline-btn" onClick={() => void handlePreviewDocument(doc)}>
-                              View PDF
+                              View PDF ↗
                             </button>
                           </div>
                         ))}
@@ -1410,37 +1456,40 @@ export default function SovereignPipeline({
                     )}
 
                     {prop.status !== "declined" && prop.status !== "withdrawn" && prop.status !== "superseded" && (
-                      <div className="pipeline-row-actions">
-                        {canAccept && (
-                          <button
-                            type="button"
-                            className="inline-primary"
-                            disabled={busy}
-                            onClick={() => {
-                              setAcceptTargetId(acceptTargetId === prop.id ? null : prop.id);
-                              setApproverName(cust?.contact_name ?? "");
-                              setTermsConfirmed(false);
-                            }}
-                          >
-                            {acceptTargetId === prop.id ? "Cancel" : "Mark as Approved by Client →"}
-                          </button>
-                        )}
-
-                        {canConvert && (
-                          <>
-                            <select
-                              aria-label={`Assign technician for ${prop.estimate_number}`}
-                              value={assignTechByProposal[prop.id] ?? ""}
-                              onChange={(e) => setAssignTechByProposal((prev) => ({ ...prev, [prop.id]: e.target.value }))}
+                      <div className="proposal-action-bar">
+                        <div className="proposal-action-primary">
+                          {canAccept && (
+                            <button
+                              type="button"
+                              className="inline-primary"
+                              disabled={busy}
+                              onClick={() => {
+                                setAcceptTargetId(acceptTargetId === prop.id ? null : prop.id);
+                                setApproverName(cust?.contact_name ?? "");
+                                setTermsConfirmed(false);
+                              }}
                             >
-                              <option value="">Assign technician later</option>
-                              {technicians.map((t) => <option key={t.user_id} value={t.user_id}>{t.display_name}</option>)}
-                            </select>
-                            <button type="button" className="inline-primary" disabled={busy} onClick={() => void handleConvertProposal(prop)}>
-                              Start project →
+                              {acceptTargetId === prop.id ? "Cancel" : "Mark as Approved by Client →"}
                             </button>
-                          </>
-                        )}
+                          )}
+
+                          {canConvert && (
+                            <>
+                              <select
+                                className="proposal-tech-select"
+                                aria-label={`Assign technician for ${prop.estimate_number}`}
+                                value={assignTechByProposal[prop.id] ?? ""}
+                                onChange={(e) => setAssignTechByProposal((prev) => ({ ...prev, [prop.id]: e.target.value }))}
+                              >
+                                <option value="">Assign technician later</option>
+                                {technicians.map((t) => <option key={t.user_id} value={t.user_id}>{t.display_name}</option>)}
+                              </select>
+                              <button type="button" className="inline-primary" disabled={busy} onClick={() => void handleConvertProposal(prop)}>
+                                Start project →
+                              </button>
+                            </>
+                          )}
+                        </div>
 
                         <label className={prop.entry_mode === "pdf_upload" && propDocs.length === 0 ? "inline-primary" : "secondary-inline-btn"}>
                           {propDocs.length === 0 ? "Attach Missing PDF" : "Upload Newer PDF"}
@@ -1519,7 +1568,7 @@ export default function SovereignPipeline({
                         </button>
                       </div>
                     )}
-                  </div>
+                  </article>
                 );
               })}
               {proposals.length === 0 && !showProposalForm && (

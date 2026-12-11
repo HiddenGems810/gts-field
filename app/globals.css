@@ -3560,3 +3560,274 @@ html {
 @media print {
   .theme-toggle {display: none; }
 }
+
+/* ============================================================================
+ * Elevated Enterprise Client Proposal Cards ($20k+ Craft Polish)
+ * ============================================================================ */
+.proposal-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.proposal-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.proposal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.proposal-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+}
+
+.proposal-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.proposal-card-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 240px;
+  flex: 1 1 360px;
+}
+
+.proposal-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.proposal-card-title-row h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.proposal-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.proposal-ref-code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+}
+
+.proposal-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.proposal-status-pill.is-approved {
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+[data-theme="light"] .proposal-status-pill.is-approved {
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.proposal-status-pill.is-pending {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+[data-theme="light"] .proposal-status-pill.is-pending {
+  color: #b45309;
+}
+
+.proposal-status-pill.is-draft {
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.proposal-card-value {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.proposal-card-value strong {
+  font-size: 1.35rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.proposal-card-value small {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.proposal-doc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proposal-doc-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+[data-theme="light"] .proposal-doc-strip {
+  background: rgba(15, 23, 42, 0.025);
+}
+
+.proposal-doc-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.proposal-pdf-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(34, 197, 94, 0.12);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.25);
+  flex-shrink: 0;
+}
+
+[data-theme="light"] .proposal-pdf-badge {
+  color: #15803d;
+}
+
+.proposal-doc-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.proposal-doc-text strong {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.proposal-doc-text small {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.proposal-locked-tag {
+  font-style: normal;
+  font-weight: 600;
+  color: #4ade80;
+}
+
+[data-theme="light"] .proposal-locked-tag {
+  color: #15803d;
+}
+
+.proposal-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.proposal-action-primary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.proposal-tech-select {
+  width: auto !important;
+  min-width: 210px;
+  max-width: 280px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.86rem;
+}
+
+.proposal-action-bar .inline-primary,
+.proposal-action-bar .secondary-inline-btn {
+  width: auto !important;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .proposal-card {
+    padding: 16px;
+  }
+  .proposal-card-value {
+    text-align: left;
+  }
+  .proposal-action-bar,
+  .proposal-action-primary {
+    width: 100%;
+  }
+  .proposal-tech-select {
+    width: 100% !important;
+    max-width: none;
+  }
+}
