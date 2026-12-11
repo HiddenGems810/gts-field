@@ -3414,6 +3414,13 @@ html {
   gap: 16px;
   padding: 15px 18px;
 }
+.pipeline-row strong,
+.pipeline-row small {
+  display: block;
+}
+.pipeline-row strong + small {
+  margin-top: 3px;
+}
 .pipeline-row-actions {
   display: flex;
   flex-wrap: wrap;
