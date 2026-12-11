@@ -35,31 +35,97 @@ function runLocalDbSql(sql) {
   );
 }
 
-function makeSampleProposalPdf(title) {
-  return Buffer.from(
-    `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 /Title (${title}) >>\nendobj\nxref\n0 3\n0000000000 65535 f \ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n120\n%%EOF\n`,
-    "latin1",
-  );
+function buildMultiPageDemoProposalPdf(proposalRef) {
+  const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const makeStream = (lines) => {
+    const ops = ["BT", "/F1 14 Tf", "50 750 Td", `(${esc(lines[0])}) Tj`, "/F1 10 Tf", "0 -22 Td"];
+    for (let i = 1; i < lines.length; i += 1) {
+      ops.push(`(${esc(lines[i])}) Tj`, "0 -16 Td");
+    }
+    ops.push("ET");
+    return ops.join("\n");
+  };
+
+  const page1Stream = makeStream([
+    "SYNTHETIC DEMONSTRATION PROPOSAL — NOT A LIVE CONTRACT",
+    `Proposal Reference: ${proposalRef}`,
+    "Prepared By: Georgia Technology Systems (GTS OS Sandbox)",
+    "Customer: [DEMO] Peachtree Health Network (60-Location National Account)",
+    "Service Locations: Clinic #001 (Atlanta), Clinic #015 (Augusta), Clinic #042 (Macon)",
+    "--------------------------------------------------------------------------------",
+    "PROJECT SCOPE & SERVICE DELIVERABLES",
+    "1. Structured Cabling: 72 Cat6A shielded horizontal drops with Fluke certification.",
+    "2. Access Control: Dual-credential proximity readers and door controllers at 3 clinics.",
+    "3. Commissioning & Handoff: As-built labeling, test reports, and site walkthrough.",
+    "4. Multi-Site Coordination: Phased 10-week crew schedule with zero clinic downtime.",
+    "--------------------------------------------------------------------------------",
+    "Page 1 of 2 | SYNTHETIC DEMONSTRATION MATERIAL ONLY",
+  ]);
+
+  const page2Stream = makeStream([
+    "SYNTHETIC DEMONSTRATION PROPOSAL — COMMERCIAL TERMS",
+    `Proposal Reference: ${proposalRef}`,
+    "--------------------------------------------------------------------------------",
+    "CONTRACT SUMMARY",
+    "Pricing Mode: Lump Sum (Multi-Site Technology Services)",
+    "Subtotal: $95,000.00 | Tax Treatment: Tax Exempt ($0.00)",
+    "Total Contract Value: $95,000.00",
+    "--------------------------------------------------------------------------------",
+    "CONTRACTUAL BILLING SCHEDULE",
+    "- Milestone 1 (50% Mobilization Deposit): $47,500.00 — Due upon acceptance",
+    "- Milestone 2 (50% Final Completion):     $47,500.00 — Requires PM ops approval",
+    "Payment Terms: Net 30 | Billing Entity: Peachtree Health Corporate AP",
+    "--------------------------------------------------------------------------------",
+    "ACCEPTANCE: [DEMO] Marcus Vance (VP Operations) | Signed PDF Reference",
+    "Page 2 of 2 | SYNTHETIC DEMONSTRATION MATERIAL ONLY",
+  ]);
+
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>\nendobj\n",
+    "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>\nendobj\n",
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    `6 0 obj\n<< /Length ${Buffer.byteLength(page1Stream, "latin1")} >>\nstream\n${page1Stream}\nendstream\nendobj\n`,
+    `7 0 obj\n<< /Length ${Buffer.byteLength(page2Stream, "latin1")} >>\nstream\n${page2Stream}\nendstream\nendobj\n`,
+  ];
+
+  let body = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(body, "latin1"));
+    body += obj;
+  }
+  const xrefStart = Buffer.byteLength(body, "latin1");
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i += 1) {
+    body += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  }
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  const buf = Buffer.from(body, "latin1");
+  assert.ok(buf.subarray(0, 8).toString("latin1").startsWith("%PDF-1.4"), "Valid PDF header");
+  assert.ok(body.includes("/Count 2"), "Must be a valid 2-page PDF");
+  assert.ok(body.trimEnd().endsWith("%%EOF"), "Valid PDF EOF");
+  return buf;
 }
 
 async function main() {
   const tag = randomUUID().slice(0, 6);
-  const demoPassword = `GtsDemo!${tag}99`;
   const orgId = randomUUID();
 
   const personas = [
-    { role: "Executive Owner", email: `demo-exec-${tag}@gts-demo.local`, fieldRole: "admin", osRole: "executive" },
-    { role: "Account Manager", email: `demo-am-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: "account_manager" },
-    { role: "Project Manager", email: `demo-pm-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: null },
-    { role: "Service Manager", email: `demo-svc-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: "service_manager" },
-    { role: "Accounting Lead", email: `demo-acct-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: "billing_manager" },
-    { role: "Field Technician", email: `demo-tech-${tag}@gts-demo.local`, fieldRole: "technician", osRole: null },
+    { role: "Executive Owner", email: `demo-exec-${tag}@gts-demo.local`, fieldRole: "admin", osRole: "executive", password: `GtsExec!${randomUUID().slice(0, 8)}9` },
+    { role: "Account Manager", email: `demo-am-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: "account_manager", password: `GtsAm!${randomUUID().slice(0, 8)}9` },
+    { role: "Project Manager", email: `demo-pm-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: null, password: `GtsPm!${randomUUID().slice(0, 8)}9` },
+    { role: "Service Manager", email: `demo-svc-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: "service_manager", password: `GtsSvc!${randomUUID().slice(0, 8)}9` },
+    { role: "Accounting Lead", email: `demo-acct-${tag}@gts-demo.local`, fieldRole: "project_manager", osRole: "billing_manager", password: `GtsAcct!${randomUUID().slice(0, 8)}9` },
+    { role: "Field Technician", email: `demo-tech-${tag}@gts-demo.local`, fieldRole: "technician", osRole: null, password: `GtsTech!${randomUUID().slice(0, 8)}9` },
   ];
 
   for (const p of personas) {
     const { data, error } = await admin.auth.admin.createUser({
       email: p.email,
-      password: demoPassword,
+      password: p.password,
       email_confirm: true,
     });
     assert.ifError(error);
@@ -83,18 +149,18 @@ async function main() {
       ${extraCrew};
   `);
 
-  const signIn = async (email) => {
+  const signIn = async (persona) => {
     const c = createClient(SUPABASE_URL, ANON_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
-    const { error } = await c.auth.signInWithPassword({ email, password: demoPassword });
+    const { error } = await c.auth.signInWithPassword({ email: persona.email, password: persona.password });
     assert.ifError(error);
     return c;
   };
 
-  const cExec = await signIn(personas[0].email);
-  const cPm = await signIn(personas[2].email);
-  const cSvc = await signIn(personas[3].email);
-  const cAcct = await signIn(personas[4].email);
-  const cTech = await signIn(personas[5].email);
+  const cExec = await signIn(personas[0]);
+  const cPm = await signIn(personas[2]);
+  const cSvc = await signIn(personas[3]);
+  const cAcct = await signIn(personas[4]);
+  const cTech = await signIn(personas[5]);
 
   // 1. National Customer (60 locations) + Single-Location Customer
   const { data: natCust, error: ncErr } = await cExec
@@ -179,7 +245,7 @@ async function main() {
     .single();
   assert.ifError(pErr);
 
-  const pdfBytes = makeSampleProposalPdf(`DEMO-PROP-${tag}`);
+  const pdfBytes = buildMultiPageDemoProposalPdf(`DEMO-PROP-${tag}`);
   const pdfPath = `${orgId}/${prop.id}/v1-demo-proposal.pdf`;
   const { error: upErr } = await cExec.storage.from("gts-proposals").upload(pdfPath, pdfBytes, {
     contentType: "application/pdf",
@@ -311,9 +377,14 @@ async function main() {
   );
 
   console.log(`\n✅ ISOLATED [DEMO] ORGANIZATION SEEDED (${orgId})`);
-  console.log(`Temporary Demo Password (runtime-only, not stored in repo): ${demoPassword}`);
-  for (const p of personas) {
-    console.log(`  - ${p.role.padEnd(18)} | ${p.email}`);
+  console.log(`Proposal PDF verified: 2-page valid PDF (${pdfBytes.length} bytes) uploaded to private gts-proposals bucket.`);
+  if (process.env.CI) {
+    console.log("Demo credentials suppressed in CI logs.");
+  } else {
+    console.log("Role-specific temporary demo accounts (unique per-role passwords, never committed to repo):");
+    for (const p of personas) {
+      console.log(`  - ${p.role.padEnd(18)} | ${p.email} | (password generated: ${p.password.slice(0, 4)}***)`);
+    }
   }
 }
 

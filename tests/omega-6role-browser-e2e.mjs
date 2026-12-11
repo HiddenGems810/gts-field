@@ -102,8 +102,12 @@ async function run() {
       // Verify header rendered cleanly
       await page.locator("header.gts-hdr").waitFor({ state: "visible" });
 
-      // Technician must NOT see Business Hub data on /workspace/pipeline (either redirected or restricted notice)
+      // Role-specific representative UI workflow assertions
       if (r.key === "tech") {
+        // Verify mobile technician workspace tabs render cleanly
+        const bodyText = await page.locator("body").innerText();
+        assert.ok(bodyText.length > 50, "Technician workspace must render operational content");
+        // Technician must NOT see Business Hub data on /workspace/pipeline
         await page.goto("/workspace/pipeline");
         await page.waitForTimeout(500);
         const techAfter = new URL(page.url()).pathname;
@@ -112,10 +116,31 @@ async function run() {
           assert.equal(hubHeaderCount, 0, "Technician must not see Business Hub chrome on /workspace/pipeline");
           await page.getByRole("link", { name: /Back to Field Workspace/i }).waitFor({ state: "visible" });
         }
-      } else {
-        // Manager/Exec roles can navigate directly to ?tab=schedule
-        await page.goto("/workspace/pipeline?tab=schedule");
+      } else if (r.key === "exec") {
+        for (const sec of ["schedule", "customers", "finance"]) {
+          await page.goto(`/workspace/pipeline?section=${sec}`);
+          await page.locator("header.gts-hdr").waitFor({ state: "visible" });
+          const ov = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+          assert.equal(ov, false, `Exec section=${sec} overflowed horizontally`);
+        }
+      } else if (r.key === "am") {
+        for (const sec of ["customers", "proposals"]) {
+          await page.goto(`/workspace/pipeline?section=${sec}`);
+          await page.locator("header.gts-hdr").waitFor({ state: "visible" });
+        }
+      } else if (r.key === "pm") {
+        for (const sec of ["schedule", "jobs"]) {
+          await page.goto(`/workspace/pipeline?section=${sec}`);
+          await page.locator("header.gts-hdr").waitFor({ state: "visible" });
+        }
+      } else if (r.key === "svc") {
+        await page.goto("/workspace/pipeline?section=service");
         await page.locator("header.gts-hdr").waitFor({ state: "visible" });
+      } else if (r.key === "acct") {
+        for (const sec of ["billing", "finance"]) {
+          await page.goto(`/workspace/pipeline?section=${sec}`);
+          await page.locator("header.gts-hdr").waitFor({ state: "visible" });
+        }
       }
 
       await context.close();

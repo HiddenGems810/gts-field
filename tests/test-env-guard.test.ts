@@ -75,6 +75,21 @@ describe("Fail-closed test environment protection", () => {
     );
   });
 
+  it("blocks production JWT keys even when URL is loopback", () => {
+    const fakeProdPayload = Buffer.from(JSON.stringify({ ref: "soyispnlyjaudagosvcv", role: "service_role" })).toString("base64url");
+    const fakeProdJwt = `eyJhbGciOiJIUzI1NiJ9.${fakeProdPayload}.sig`;
+    assert.throws(
+      () =>
+        assertDisposableTestEnvironment({
+          supabaseUrl: "http://127.0.0.1:54321",
+          anonKey: "local-anon",
+          serviceKey: fakeProdJwt,
+          env: {},
+        }),
+      /soyispnlyjaudagosvcv/,
+    );
+  });
+
   it("allows authorized local loopback disposable environments", () => {
     for (const url of ["http://127.0.0.1:54321", "http://localhost:54321"]) {
       assert.equal(isProductionTargetUrl(url), false);
