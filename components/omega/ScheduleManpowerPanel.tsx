@@ -2,6 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
 import {
   buildHorizonRange,
   computeProjectedManpower,
@@ -797,6 +798,7 @@ export default function ScheduleManpowerPanel({
               ))}
             </div>
           </section>
+          <TimesheetRevisionPanel organizationId={organizationId} mode="admin" />
         </div>
       )}
 

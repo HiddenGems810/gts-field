@@ -141,6 +141,12 @@ export default function SalesOpsPanel({
 
   // Opportunity form
   const [oppCustomerId, setOppCustomerId] = useState(customers[0]?.id ?? "");
+  const [oppMode, setOppMode] = useState<"existing" | "prospect">("existing");
+  const [prospectCompany, setProspectCompany] = useState("");
+  const [prospectContact, setProspectContact] = useState("");
+  const [prospectEmail, setProspectEmail] = useState("");
+  const [prospectPhone, setProspectPhone] = useState("");
+  const [prospectAddress, setProspectAddress] = useState("");
   const [oppTitle, setOppTitle] = useState("");
   const [oppValueDollars, setOppValueDollars] = useState("");
   const [oppAwardDate, setOppAwardDate] = useState("");
@@ -275,31 +281,58 @@ export default function SalesOpsPanel({
 
   async function handleCreateOpportunity(e: FormEvent) {
     e.preventDefault();
-    if (!oppCustomerId || !oppTitle.trim()) return;
+    if (!oppTitle.trim()) return;
+    if (oppMode === "existing" && !oppCustomerId) return;
+    if (oppMode === "prospect" && prospectCompany.trim().length < 2) return;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
     try {
       const supabase = createSupabaseBrowserClient();
       const cents = Math.max(0, Math.round((Number.parseFloat(oppValueDollars) || 0) * 100));
+      const payload =
+        oppMode === "existing"
+          ? {
+              organization_id: organizationId,
+              customer_id: oppCustomerId,
+              title: oppTitle.trim(),
+              estimated_value_cents: cents,
+              anticipated_award_date: oppAwardDate || null,
+              status: "new_opportunity",
+            }
+          : {
+              organization_id: organizationId,
+              customer_id: null,
+              prospect_company: prospectCompany.trim(),
+              prospect_contact_name: prospectContact.trim(),
+              prospect_email: prospectEmail.trim(),
+              prospect_phone: prospectPhone.trim(),
+              prospect_address: prospectAddress.trim(),
+              title: oppTitle.trim(),
+              estimated_value_cents: cents,
+              anticipated_award_date: oppAwardDate || null,
+              status: "new_opportunity",
+            };
       const { data, error } = await supabase
         .from("gts_os_opportunities")
-        .insert({
-          organization_id: organizationId,
-          customer_id: oppCustomerId,
-          title: oppTitle.trim(),
-          estimated_value_cents: cents,
-          anticipated_award_date: oppAwardDate || null,
-          status: "new_opportunity",
-        })
-        .select("id,customer_id,title,description,estimated_value_cents,anticipated_award_date,follow_up_date,status,created_at")
+        .insert(payload)
+        .select("id,customer_id,title,description,estimated_value_cents,anticipated_award_date,follow_up_date,status,created_at,prospect_company")
         .single();
       if (error || !data) throw new Error(error?.message || "Could not save opportunity.");
       setOpportunities((prev) => [data as OpportunityRow, ...prev]);
       setOppTitle("");
       setOppValueDollars("");
       setOppAwardDate("");
-      setStatusMsg("Opportunity added to sales pipeline.");
+      setProspectCompany("");
+      setProspectContact("");
+      setProspectEmail("");
+      setProspectPhone("");
+      setProspectAddress("");
+      setStatusMsg(
+        oppMode === "prospect"
+          ? "Prospect opportunity added. It will automatically import into Customers when awarded."
+          : "Opportunity added to sales pipeline.",
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not save opportunity.");
     } finally {
@@ -312,13 +345,27 @@ export default function SalesOpsPanel({
     setErrorMsg(null);
     try {
       const supabase = createSupabaseBrowserClient();
-      const { error } = await supabase
-        .from("gts_os_opportunities")
-        .update({ status: nextStatus, updated_at: new Date().toISOString() })
-        .eq("id", oppId);
-      if (error) throw new Error(error.message);
-      setOpportunities((prev) => prev.map((o) => (o.id === oppId ? { ...o, status: nextStatus } : o)));
-      setStatusMsg("Opportunity stage updated.");
+      const targetOpp = opportunities.find((o) => o.id === oppId);
+      if (nextStatus === "awarded" && targetOpp && !targetOpp.customer_id) {
+        const { data: conv, error: convErr } = await supabase.rpc("gts_os_convert_opportunity_to_customer", {
+          target_organization_id: organizationId,
+          target_opportunity_id: oppId,
+        });
+        if (convErr) throw new Error(convErr.message);
+        const newCustId = (conv as { customer_id?: string } | null)?.customer_id ?? null;
+        setOpportunities((prev) =>
+          prev.map((o) => (o.id === oppId ? { ...o, status: "awarded", customer_id: newCustId ?? o.customer_id } : o)),
+        );
+        setStatusMsg("Opportunity awarded and prospect automatically imported into your active Customer base.");
+      } else {
+        const { error } = await supabase
+          .from("gts_os_opportunities")
+          .update({ status: nextStatus, updated_at: new Date().toISOString() })
+          .eq("id", oppId);
+        if (error) throw new Error(error.message);
+        setOpportunities((prev) => prev.map((o) => (o.id === oppId ? { ...o, status: nextStatus } : o)));
+        setStatusMsg("Opportunity stage updated.");
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not update opportunity.");
     } finally {
@@ -610,15 +657,56 @@ export default function SalesOpsPanel({
           <form className="pipeline-form" onSubmit={handleCreateOpportunity}>
             <div className="step-panel-heading">
               <span className="team-kicker">NEW OPPORTUNITY</span>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button
+                  type="button"
+                  className={oppMode === "existing" ? "inline-primary" : "inline-secondary"}
+                  onClick={() => setOppMode("existing")}
+                >
+                  Existing Customer
+                </button>
+                <button
+                  type="button"
+                  className={oppMode === "prospect" ? "inline-primary" : "inline-secondary"}
+                  onClick={() => setOppMode("prospect")}
+                >
+                  New Prospect (Import on Award)
+                </button>
+              </div>
             </div>
             <div className="onboarding-grid">
-              <label className="onboarding-field">
-                <span>CUSTOMER</span>
-                <select value={oppCustomerId} onChange={(e) => setOppCustomerId(e.target.value)} required>
-                  <option value="">Select customer…</option>
-                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </label>
+              {oppMode === "existing" ? (
+                <label className="onboarding-field">
+                  <span>CUSTOMER</span>
+                  <select value={oppCustomerId} onChange={(e) => setOppCustomerId(e.target.value)} required>
+                    <option value="">Select customer…</option>
+                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+              ) : (
+                <>
+                  <label className="onboarding-field">
+                    <span>PROSPECT COMPANY NAME</span>
+                    <input value={prospectCompany} onChange={(e) => setProspectCompany(e.target.value)} placeholder="e.g. Banks County School District" required />
+                  </label>
+                  <label className="onboarding-field">
+                    <span>PROSPECT CONTACT NAME</span>
+                    <input value={prospectContact} onChange={(e) => setProspectContact(e.target.value)} placeholder="Primary contact" />
+                  </label>
+                  <label className="onboarding-field">
+                    <span>PROSPECT EMAIL</span>
+                    <input type="email" value={prospectEmail} onChange={(e) => setProspectEmail(e.target.value)} placeholder="contact@prospect.com" />
+                  </label>
+                  <label className="onboarding-field">
+                    <span>PROSPECT PHONE</span>
+                    <input value={prospectPhone} onChange={(e) => setProspectPhone(e.target.value)} placeholder="(770) 555-0199" />
+                  </label>
+                  <label className="onboarding-field field-wide">
+                    <span>PROSPECT ADDRESS</span>
+                    <input value={prospectAddress} onChange={(e) => setProspectAddress(e.target.value)} placeholder="Street, City, State ZIP" />
+                  </label>
+                </>
+              )}
               <label className="onboarding-field">
                 <span>OPPORTUNITY TITLE</span>
                 <input value={oppTitle} onChange={(e) => setOppTitle(e.target.value)} placeholder="e.g. Building B Structured Cabling" required />
@@ -632,7 +720,13 @@ export default function SalesOpsPanel({
                 <input type="date" value={oppAwardDate} onChange={(e) => setOppAwardDate(e.target.value)} />
               </label>
             </div>
-            <button type="submit" className="inline-primary" disabled={busy || !oppCustomerId}>Add Opportunity</button>
+            <button
+              type="submit"
+              className="inline-primary"
+              disabled={busy || (oppMode === "existing" ? !oppCustomerId : prospectCompany.trim().length < 2)}
+            >
+              {oppMode === "prospect" ? "Add Prospect Opportunity" : "Add Opportunity"}
+            </button>
           </form>
 
           <section className="pipeline-section">

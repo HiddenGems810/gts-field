@@ -117,6 +117,10 @@ export default function FinanceReportsPanel({
   const [expVendor, setExpVendor] = useState("");
   const [expDesc, setExpDesc] = useState("");
   const [expAmountDollars, setExpAmountDollars] = useState("");
+  const [expInvoiceRef, setExpInvoiceRef] = useState("");
+  const [expDueDate, setExpDueDate] = useState("");
+  const [expPaymentStatus, setExpPaymentStatus] = useState<"outstanding" | "paid">("outstanding");
+  const [expReceiptFile, setExpReceiptFile] = useState<File | null>(null);
 
   // PM Agreement form
   const [agrCustomerId, setAgrCustomerId] = useState(customers[0]?.id ?? "");
@@ -170,6 +174,18 @@ export default function FinanceReportsPanel({
       const cents = Math.round((Number.parseFloat(expAmountDollars) || 0) * 100);
       if (cents <= 0) throw new Error("Enter an expense amount greater than $0.");
       const supabase = createSupabaseBrowserClient();
+      let receiptPath: string | null = null;
+      let receiptName: string | null = null;
+      if (expReceiptFile) {
+        const safeName = expReceiptFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        receiptPath = `${organizationId}/${expProjectId}/${Date.now()}-${safeName}`;
+        receiptName = expReceiptFile.name;
+        const { error: upErr } = await supabase.storage
+          .from("gts-expense-receipts")
+          .upload(receiptPath, expReceiptFile, { contentType: expReceiptFile.type || "application/pdf", upsert: false });
+        if (upErr) throw new Error(upErr.message);
+      }
+      const today = new Date().toISOString().slice(0, 10);
       const { data, error } = await supabase
         .from("gts_os_expenses")
         .insert({
@@ -179,7 +195,14 @@ export default function FinanceReportsPanel({
           vendor: expVendor.trim(),
           description: expDesc.trim(),
           amount_cents: cents,
-          incurred_on: new Date().toISOString().slice(0, 10),
+          incurred_on: today,
+          invoice_ref: expInvoiceRef.trim(),
+          due_date: expDueDate || null,
+          payment_status: expPaymentStatus,
+          amount_paid_cents: expPaymentStatus === "paid" ? cents : 0,
+          paid_at: expPaymentStatus === "paid" ? today : null,
+          receipt_object_path: receiptPath,
+          receipt_file_name: receiptName,
         })
         .select("id,project_id,category,vendor,description,amount_cents,incurred_on")
         .single();
@@ -188,7 +211,15 @@ export default function FinanceReportsPanel({
       setExpVendor("");
       setExpDesc("");
       setExpAmountDollars("");
-      setStatusMsg(`Expense (${money(cents)}) added to project job costing.`);
+      setExpInvoiceRef("");
+      setExpDueDate("");
+      setExpPaymentStatus("outstanding");
+      setExpReceiptFile(null);
+      setStatusMsg(
+        receiptName
+          ? `Expense (${money(cents)}, ${expPaymentStatus}) & receipt "${receiptName}" saved.`
+          : `Expense (${money(cents)}, ${expPaymentStatus}) added to project job costing.`,
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not record expense.");
     } finally {
@@ -404,6 +435,29 @@ export default function FinanceReportsPanel({
               <label className="onboarding-field">
                 <span>AMOUNT ($)</span>
                 <input type="number" step="0.01" min="0.01" value={expAmountDollars} onChange={(e) => setExpAmountDollars(e.target.value)} placeholder="640.00" required />
+              </label>
+              <label className="onboarding-field">
+                <span>SUPPLIER INVOICE / RECEIPT #</span>
+                <input value={expInvoiceRef} onChange={(e) => setExpInvoiceRef(e.target.value)} placeholder="INV-88210" />
+              </label>
+              <label className="onboarding-field">
+                <span>DUE DATE</span>
+                <input type="date" value={expDueDate} onChange={(e) => setExpDueDate(e.target.value)} />
+              </label>
+              <label className="onboarding-field">
+                <span>PAYMENT STATUS</span>
+                <select value={expPaymentStatus} onChange={(e) => setExpPaymentStatus(e.target.value as "outstanding" | "paid")}>
+                  <option value="outstanding">Outstanding (Unpaid)</option>
+                  <option value="paid">Paid</option>
+                </select>
+              </label>
+              <label className="onboarding-field">
+                <span>ATTACH RECEIPT / INVOICE (PDF OR PHOTO)</span>
+                <input
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                  onChange={(e) => setExpReceiptFile(e.currentTarget.files?.[0] ?? null)}
+                />
               </label>
             </div>
             <label className="onboarding-field">
