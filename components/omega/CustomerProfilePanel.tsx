@@ -365,7 +365,7 @@ export default function CustomerProfilePanel({
       <div className="hub-stack">
         <header className="hub-section-head">
           <div>
-            <button type="button" className="secondary-inline-btn" style={{ marginBottom: 10 }} onClick={() => { setSelectedCustomerId(null); setFilterLocationId(""); }}>
+            <button type="button" className="secondary-inline-btn" style={{ width: "auto", marginBottom: 10 }} onClick={() => { setSelectedCustomerId(null); setFilterLocationId(""); }}>
               ← All Customers
             </button>
             <span className="team-kicker">
