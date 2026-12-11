@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type PlaceSuggestion = {
   placeId: string;
@@ -10,84 +11,95 @@ export type PlaceSuggestion = {
   source: "maps" | "saved";
 };
 
-type NominatimItem = {
-  place_id?: number | string;
-  name?: string;
-  display_name?: string;
-  lat?: string;
-  lon?: string;
-  address?: {
-    house_number?: string;
-    road?: string;
-    city?: string;
-    town?: string;
-    village?: string;
-    state?: string;
-    postcode?: string;
-  };
-};
-
-function formatStructuredAddress(item: NominatimItem): string {
-  const a = item.address;
-  if (!a) return item.display_name ?? "";
-  const street = [a.house_number, a.road].filter(Boolean).join(" ").trim();
-  const city = a.city || a.town || a.village || "";
-  const stateZip = [a.state, a.postcode].filter(Boolean).join(" ").trim();
-  const parts = [street, city, stateZip].filter(Boolean);
-  return parts.length >= 2 ? parts.join(", ") : item.display_name ?? "";
-}
-
+/**
+ * Policy-compliant Place & Address Autocomplete endpoint.
+ * - Requires an authenticated GTS session.
+ * - NEVER calls public nominatim.openstreetmap.org (in compliance with OSMF usage policy).
+ * - Uses authorized Google Places API (New) when GOOGLE_MAPS_API_KEY is configured by the owner.
+ * - Falls back cleanly to saved customer locations + manual address entry when no paid provider key is set.
+ */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q") ?? "").trim();
-  if (q.length < 3) {
+  if (q.length < 3 || q.length > 200) {
     return NextResponse.json({ results: [] satisfies PlaceSuggestion[] });
   }
 
   try {
-    const url = new URL("https://nominatim.openstreetmap.org/search");
-    url.searchParams.set("format", "jsonv2");
-    url.searchParams.set("addressdetails", "1");
-    url.searchParams.set("limit", "6");
-    url.searchParams.set("countrycodes", "us");
-    url.searchParams.set("q", q);
+    const supabase = await createSupabaseServerClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ results: [], warning: "Sign in required for map lookup." }, { status: 401 });
+    }
+  } catch {
+    return NextResponse.json({ results: [] satisfies PlaceSuggestion[] });
+  }
 
-    const res = await fetch(url.toString(), {
+  const googleKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
+  if (!googleKey) {
+    return NextResponse.json({
+      results: [] satisfies PlaceSuggestion[],
+      provider: "manual_only",
+      warning: "Saved customer locations & manual address entry active (configure GOOGLE_MAPS_API_KEY for live Google Places search).",
+    });
+  }
+
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+      method: "POST",
       headers: {
-        "User-Agent": "GTS-OS-Field-Operations/1.0 (Georgia Technology Systems)",
-        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": googleKey,
+        "X-Goog-FieldMask": "suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat",
       },
+      body: JSON.stringify({
+        input: q,
+        includedRegionCodes: ["us"],
+      }),
       signal: AbortSignal.timeout(4500),
       cache: "no-store",
     });
 
     if (!res.ok) {
-      return NextResponse.json(
-        { results: [], warning: "Map search temporarily unavailable — enter address manually." },
-        { status: 200 },
-      );
+      return NextResponse.json({
+        results: [],
+        warning: "Google Places lookup temporarily unavailable — enter address manually.",
+      });
     }
 
-    const raw = (await res.json()) as NominatimItem[];
-    const results: PlaceSuggestion[] = (Array.isArray(raw) ? raw : []).map((item) => {
-      const address = formatStructuredAddress(item);
-      const siteName = (item.name || address.split(",")[0] || q).trim();
-      return {
-        placeId: String(item.place_id ?? `${item.lat},${item.lon}`),
-        siteName,
-        address,
-        displayName: item.display_name ?? address,
-        lat: item.lat ? Number(item.lat) : null,
-        lng: item.lon ? Number(item.lon) : null,
-        source: "maps",
-      };
-    });
+    const json = (await res.json()) as {
+      suggestions?: Array<{
+        placePrediction?: {
+          placeId?: string;
+          text?: { text?: string };
+          structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
+        };
+      }>;
+    };
 
-    return NextResponse.json({ results });
+    const results: PlaceSuggestion[] = (json.suggestions ?? [])
+      .map((s) => s.placePrediction)
+      .filter((p): p is NonNullable<typeof p> => Boolean(p?.text?.text))
+      .slice(0, 6)
+      .map((p) => {
+        const full = p.text?.text ?? "";
+        const main = p.structuredFormat?.mainText?.text ?? full.split(",")[0] ?? q;
+        return {
+          placeId: p.placeId ?? full,
+          siteName: main,
+          address: full,
+          displayName: full,
+          lat: null,
+          lng: null,
+          source: "maps",
+        };
+      });
+
+    return NextResponse.json({ results, provider: "google_places", attribution: "Powered by Google" });
   } catch {
-    return NextResponse.json(
-      { results: [], warning: "Map lookup timed out — you can type any address manually." },
-      { status: 200 },
-    );
+    return NextResponse.json({
+      results: [],
+      warning: "Map lookup timed out — type any address manually.",
+    });
   }
 }
