@@ -113,6 +113,101 @@ export function shiftDateByDays(dateIso: string, deltaDays: number): string {
 }
 
 /**
+ * Returns true when Alt (Windows/Linux) or Option (macOS) is held during drag-and-drop.
+ */
+export function isDuplicateModifierActive(ev: { altKey?: boolean }): boolean {
+  return Boolean(ev.altKey);
+}
+
+export type DuplicateDatePlan = {
+  mode: "next_day" | "next_week" | "range" | "repeat_weeks" | "dates";
+  sourceDate: string;
+  rangeStart?: string;
+  rangeEnd?: string;
+  weekdaysOnly?: boolean;
+  repeatWeeks?: number;
+  explicitDates?: string[];
+};
+
+export function expandDuplicateDates(plan: DuplicateDatePlan): string[] {
+  const set = new Set<string>();
+  if (plan.mode === "next_day") {
+    set.add(shiftDateByDays(plan.sourceDate, 1));
+  } else if (plan.mode === "next_week") {
+    set.add(shiftDateByDays(plan.sourceDate, 7));
+  } else if (plan.mode === "repeat_weeks") {
+    const weeks = Math.max(1, Math.min(12, plan.repeatWeeks ?? 2));
+    for (let w = 1; w <= weeks; w += 1) {
+      set.add(shiftDateByDays(plan.sourceDate, w * 7));
+    }
+  } else if (plan.mode === "range" && plan.rangeStart && plan.rangeEnd) {
+    const start = new Date(`${plan.rangeStart}T12:00:00Z`);
+    const end = new Date(`${plan.rangeEnd}T12:00:00Z`);
+    for (let cursor = new Date(start); cursor <= end && set.size < 60; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+      const dow = cursor.getUTCDay();
+      if (plan.weekdaysOnly && (dow === 0 || dow === 6)) continue;
+      set.add(cursor.toISOString().slice(0, 10));
+    }
+  } else if (plan.mode === "dates" && plan.explicitDates) {
+    for (const d of plan.explicitDates) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) set.add(d);
+    }
+  }
+  return Array.from(set).sort();
+}
+
+export type BulkDuplicatePreview = {
+  operationalDays: number;
+  technicianCount: number;
+  assignmentsToCreate: number;
+  totalLaborHours: number;
+  dateRangeLabel: string;
+  conflictCount: number;
+};
+
+export function computeBulkDuplicatePreview(params: {
+  startTime: string;
+  endTime: string;
+  userIds: string[];
+  targetDates: string[];
+  existingShifts: Array<{ user_id: string; shift_date: string; status?: string }>;
+  approvedLeaves: Array<{ user_id?: string | null; start_date: string; end_date: string; status: string }>;
+}): BulkDuplicatePreview {
+  const hours = shiftDurationHours(params.startTime, params.endTime);
+  const uniqueUsers = Array.from(new Set(params.userIds.filter(Boolean)));
+  const uniqueDates = Array.from(new Set(params.targetDates.filter(Boolean))).sort();
+  const assignmentsToCreate = uniqueUsers.length * uniqueDates.length;
+  const totalLaborHours = Math.round(hours * assignmentsToCreate * 100) / 100;
+
+  let conflictCount = 0;
+  for (const uid of uniqueUsers) {
+    for (const day of uniqueDates) {
+      const hasShift = params.existingShifts.some(
+        (s) => s.user_id === uid && s.shift_date === day && s.status !== "called_out",
+      );
+      const hasPto = params.approvedLeaves.some(
+        (l) => l.user_id === uid && l.status === "approved" && day >= l.start_date && day <= l.end_date,
+      );
+      if (hasShift || hasPto) conflictCount += 1;
+    }
+  }
+
+  return {
+    operationalDays: uniqueDates.length,
+    technicianCount: uniqueUsers.length,
+    assignmentsToCreate,
+    totalLaborHours,
+    dateRangeLabel:
+      uniqueDates.length === 0
+        ? "No dates selected"
+        : uniqueDates.length === 1
+          ? uniqueDates[0]
+          : `${uniqueDates[0]} → ${uniqueDates[uniqueDates.length - 1]}`,
+    conflictCount,
+  };
+}
+
+/**
  * Computes Projected Manpower Availability matching Section 4.2 of the GTS specification:
  * - Total capacity = sum(daily_capacity_hours per technician per scheduled workday)
  * - Approved PTO reduces effective available pool; unallocated = max(0, capacity - PTO - unavailable - confirmed - tentative)
