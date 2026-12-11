@@ -4240,17 +4240,27 @@ a.secondary-inline-btn,
 /* 5. Wide desktop canvas for Master Schedule (1W & 10W) */
 @media (min-width: 1280px) {
   .hub-shell:has(.sched-matrix-wrap),
-  .hub-shell:has(.sched-10w-wrap) {
-    max-width: 1360px;
+  .hub-shell:has(.sched-10w-wrap),
+  .hub-shell:has(.omega-kpi-strip) {
+    max-width: 1360px !important;
+  }
+  .hub-shell:has(.omega-kpi-strip) .hub-stack {
+    max-width: 1320px !important;
   }
 }
 
 /* 6. Inline row controls (Team & Roles, Proposals, Finance) */
 .pipeline-row-actions {
-  display: flex;
+  display: flex !important;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap !important;
+  flex-shrink: 0;
+}
+
+.pipeline-row-actions select {
+  width: auto !important;
+  min-width: 175px;
 }
 
 .pipeline-row-actions .secondary-inline-btn,
@@ -4258,6 +4268,17 @@ a.secondary-inline-btn,
   width: auto !important;
   height: 40px;
   min-height: 40px;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .pipeline-row-actions {
+    flex-wrap: wrap !important;
+    width: 100%;
+  }
+  .pipeline-row-actions select {
+    width: 100% !important;
+  }
 }
 
 /* 7. Single-row Sales & Ops sub-tabs on desktop */
