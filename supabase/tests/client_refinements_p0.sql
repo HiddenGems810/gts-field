@@ -93,13 +93,57 @@ begin
     raise exception 'Shift RPC did not preserve employee_id';
   end if;
 
-  -- 4. P1 Prospect-First Opportunity Duplicate Detection
+  -- 4. P1 Prospect-First Opportunity Explicit Duplicate Detection (no silent merge!)
   insert into public.gts_os_opportunities (id, organization_id, customer_id, prospect_company, title, estimated_value_cents, status) values
     (v_opp, v_org, null, '  banks county schools  ', 'Phase 2 Cabling', 2500000, 'new_opportunity');
-  v_conv := public.gts_os_convert_opportunity_to_customer(v_org, v_opp, null);
-  if (v_conv->>'customer_id')::uuid <> v_cust or (v_conv->>'created_new')::boolean <> false then
-    raise exception 'Expected duplicate match to existing Banks County Schools customer, got %', v_conv;
+  v_conv := public.gts_os_convert_opportunity_to_customer(v_org, v_opp, null, false);
+  if (v_conv->>'duplicate_detected')::boolean <> true or (v_conv->>'matched_customer_id')::uuid <> v_cust then
+    raise exception 'Expected explicit duplicate_detected=true for existing Banks County Schools, got %', v_conv;
+  end if;
+  -- Explicit link to existing customer succeeds and sets customer_id
+  v_conv := public.gts_os_convert_opportunity_to_customer(v_org, v_opp, v_cust, false);
+  if (v_conv->>'customer_id')::uuid <> v_cust or (v_conv->>'duplicate_detected')::boolean <> false then
+    raise exception 'Expected explicit link to existing customer, got %', v_conv;
   end if;
 
-  raise notice 'ALL P0/P1 CLIENT REFINEMENT SQL ACCEPTANCE CHECKS PASSED';
+  -- 5. Atomic Bulk Shift Duplication (persistent assignment_group_id)
+  v_shift_res := public.gts_os_bulk_duplicate_shifts(
+    v_org,
+    v_shift,
+    array[current_date + 2, current_date + 3, current_date + 4, current_date + 5, current_date + 6],
+    array[v_tech],
+    'tentative'
+  );
+  if (v_shift_res->>'created_count')::integer <> 5 or (v_shift_res->>'assignment_group_id') is null then
+    raise exception 'Expected 5 bulk-duplicated shifts with persistent assignment_group_id, got %', v_shift_res;
+  end if;
+
+  -- 6. Atomic Expense Payment RPC (partial + final payment, overpayment rejected, no double-counting)
+  declare
+    v_exp uuid := gen_random_uuid();
+    v_exp_res jsonb;
+  begin
+    insert into public.gts_os_expenses (id, organization_id, project_id, category, vendor, description, amount_cents, incurred_on, invoice_ref, due_date, payment_status)
+    values (v_exp, v_org, v_proj, 'rental', 'Sunbelt Rentals', 'Scissor lift', 100000, current_date, 'INV-SB-1', current_date + 14, 'outstanding');
+
+    v_exp_res := public.gts_os_record_expense_payment(v_org, v_exp, 40000, current_date, 'CHK-1');
+    if (v_exp_res->>'payment_status') <> 'partial' or (v_exp_res->>'balance_cents')::integer <> 60000 then
+      raise exception 'Expected partial expense payment balance=60000, got %', v_exp_res;
+    end if;
+
+    -- Overpayment must fail
+    begin
+      perform public.gts_os_record_expense_payment(v_org, v_exp, 70000, current_date, 'CHK-OVER');
+      raise exception 'Overpayment should have failed';
+    exception when sqlstate '22023' then null;
+    end;
+
+    -- Final settlement
+    v_exp_res := public.gts_os_record_expense_payment(v_org, v_exp, 60000, current_date, 'CHK-2');
+    if (v_exp_res->>'payment_status') <> 'paid' or (v_exp_res->>'balance_cents')::integer <> 0 then
+      raise exception 'Expected paid expense balance=0, got %', v_exp_res;
+    end if;
+  end;
+
+  raise notice 'ALL P0/P1/CLOSURE CLIENT REFINEMENT SQL ACCEPTANCE CHECKS PASSED';
 end $$;
