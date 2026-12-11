@@ -3,6 +3,8 @@
 import { FormEvent, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
+import ShiftDetailsDrawer, { type InteractiveShiftRow } from "./ShiftDetailsDrawer";
+import { isDuplicateModifierActive } from "@/lib/omega-scheduling";
 import {
   buildHorizonRange,
   computeProjectedManpower,
@@ -113,6 +115,68 @@ export default function ScheduleManpowerPanel({
 
   // Slide-over Shift Drawer (matches client desktop scheduling flow + 10-week location support)
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeShift, setActiveShift] = useState<InteractiveShiftRow | null>(null);
+  const [draggingShift, setDraggingShift] = useState<InteractiveShiftRow | null>(null);
+  const [dragMode, setDragMode] = useState<"move" | "copy">("move");
+  const [dropTarget, setDropTarget] = useState<{ userId: string; day: string } | null>(null);
+  const [undoBanner, setUndoBanner] = useState<{ label: string; run: () => Promise<void> } | null>(null);
+
+  async function handleShiftDrop(targetUserId: string, targetDay: string, copyMode: boolean) {
+    if (!draggingShift) return;
+    const src = draggingShift;
+    setDraggingShift(null);
+    setDropTarget(null);
+    if (!copyMode && src.user_id === targetUserId && src.shift_date === targetDay) return;
+    setBusy(true);
+    setError("");
+    try {
+      const supabase = createSupabaseBrowserClient();
+      if (copyMode) {
+        const { error } = await supabase.rpc("gts_os_schedule_assignment_v2", {
+          target_organization_id: organizationId,
+          target_user_ids: [targetUserId],
+          target_start_date: targetDay,
+          target_end_date: targetDay,
+          target_start_time: src.start_time.slice(0, 5),
+          target_end_time: src.end_time.slice(0, 5),
+          target_assignment_type: src.assignment_type || "project",
+          target_confirmation_status: "tentative",
+          target_project_id: src.project_id,
+          target_label: src.work_order_code || "Copied Shift",
+        });
+        if (error) throw new Error(error.message);
+        setNotice(`Copied shift "${src.work_order_code || src.assignment_type}" to ${targetDay} (Alt/Option + Drag).`);
+      } else {
+        const prevUserId = src.user_id;
+        const prevDate = src.shift_date;
+        const { error } = await supabase
+          .from("gts_os_shifts")
+          .update({ user_id: targetUserId, shift_date: targetDay })
+          .eq("id", src.id)
+          .eq("organization_id", organizationId);
+        if (error) throw new Error(error.message);
+        setNotice(`Moved shift "${src.work_order_code || src.assignment_type}" to ${targetDay}.`);
+        setUndoBanner({
+          label: `Moved shift to ${targetDay}`,
+          run: async () => {
+            const sb = createSupabaseBrowserClient();
+            await sb
+              .from("gts_os_shifts")
+              .update({ user_id: prevUserId, shift_date: prevDate })
+              .eq("id", src.id)
+              .eq("organization_id", organizationId);
+            await refreshSchedule();
+            setUndoBanner(null);
+          },
+        });
+      }
+      await refreshSchedule();
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : "Could not update shift.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>(() =>
     employees.length > 0 ? [employees[0].user_id] : [],
   );
@@ -647,8 +711,33 @@ export default function ScheduleManpowerPanel({
                           const onPto = leaveRequests.some(
                             (l) => l.user_id === emp.user_id && l.status === "approved" && day >= l.start_date && day <= l.end_date,
                           );
+                          const isDropHover = dropTarget?.userId === emp.user_id && dropTarget?.day === day;
                           return (
-                            <td key={day} className={day === todayIso ? "is-today" : undefined}>
+                            <td
+                              key={day}
+                              className={day === todayIso ? "is-today" : undefined}
+                              style={
+                                isDropHover
+                                  ? {
+                                      outline: `2px dashed ${dragMode === "copy" ? "#16a34a" : "#2563eb"}`,
+                                      background: dragMode === "copy" ? "rgba(22,163,74,0.08)" : "rgba(37,99,235,0.08)",
+                                    }
+                                  : undefined
+                              }
+                              onDragOver={(e) => {
+                                if (!draggingShift) return;
+                                e.preventDefault();
+                                const nextMode = isDuplicateModifierActive(e) ? "copy" : "move";
+                                e.dataTransfer.dropEffect = nextMode;
+                                if (dragMode !== nextMode) setDragMode(nextMode);
+                                if (!isDropHover) setDropTarget({ userId: emp.user_id, day });
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const copyMode = isDuplicateModifierActive(e) || dragMode === "copy";
+                                void handleShiftDrop(emp.user_id, day, copyMode);
+                              }}
+                            >
                               <div className="sched-cell-stack">
                                 {onPto && (
                                   <div className="sched-pill is-pto">
@@ -662,7 +751,34 @@ export default function ScheduleManpowerPanel({
                                   return (
                                     <div
                                       key={s.id}
+                                      role="button"
+                                      tabIndex={0}
+                                      draggable
+                                      aria-label={`Edit or duplicate shift ${s.work_order_code || s.assignment_type} for ${emp.display_name} on ${day}`}
+                                      title="Click to review/edit/duplicate · Drag to move · Hold Alt (Windows) or Option (Mac) + Drag to duplicate"
                                       className={`sched-pill is-${tone}${s.confirmation_status === "tentative" ? " is-tentative" : ""}`}
+                                      style={{ cursor: "grab", userSelect: "none", overflowWrap: "break-word" }}
+                                      onClick={() => setActiveShift(s as InteractiveShiftRow)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" || e.key === " ") {
+                                          e.preventDefault();
+                                          setActiveShift(s as InteractiveShiftRow);
+                                        } else if (e.key === "Escape") {
+                                          setDraggingShift(null);
+                                          setDropTarget(null);
+                                        }
+                                      }}
+                                      onDragStart={(e) => {
+                                        const mode = isDuplicateModifierActive(e) ? "copy" : "move";
+                                        setDraggingShift(s as InteractiveShiftRow);
+                                        setDragMode(mode);
+                                        e.dataTransfer.effectAllowed = "copyMove";
+                                        e.dataTransfer.setData("text/plain", s.id);
+                                      }}
+                                      onDragEnd={() => {
+                                        setDraggingShift(null);
+                                        setDropTarget(null);
+                                      }}
                                     >
                                       <strong>{formatTime12(s.start_time)}–{formatTime12(s.end_time)}</strong>
                                       <span>{s.work_order_code || s.assignment_type}</span>
@@ -964,6 +1080,47 @@ export default function ScheduleManpowerPanel({
             </form>
           </div>
         </div>
+      )}
+
+      {undoBanner && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            bottom: "20px",
+            right: "20px",
+            zIndex: 75,
+            display: "flex",
+            alignItems: "center",
+            gap: "12px",
+            padding: "12px 16px",
+            borderRadius: "8px",
+            background: "var(--surface)",
+            border: "1px solid var(--border-strong, var(--border))",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.22)",
+          }}
+        >
+          <span style={{ fontSize: "0.88rem" }}>{undoBanner.label}</span>
+          <button type="button" className="inline-primary" onClick={() => void undoBanner.run()}>
+            Undo
+          </button>
+          <button type="button" className="inline-secondary" onClick={() => setUndoBanner(null)} aria-label="Dismiss undo">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {activeShift && (
+        <ShiftDetailsDrawer
+          organizationId={organizationId}
+          shift={activeShift}
+          allShifts={shifts as InteractiveShiftRow[]}
+          employees={employees}
+          leaveRequests={leaveRequests}
+          onClose={() => setActiveShift(null)}
+          onRefresh={refreshSchedule}
+          onUndoAvailable={(undoLabel, run) => setUndoBanner({ label: undoLabel, run })}
+        />
       )}
     </div>
   );
