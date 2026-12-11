@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import AddressAutocomplete from "./AddressAutocomplete";
 
 export type ServiceCallRow = {
   id: string;
@@ -166,8 +167,8 @@ export default function ServiceCallsPanel({
               <input name="title" required minLength={2} maxLength={160} placeholder="Door controller offline at rear entry" />
             </label>
             <label className="onboarding-field">
-              <span>SITE ADDRESS</span>
-              <input name="site_address" maxLength={240} placeholder="Building B, Atlanta, GA" />
+              <span>SITE ADDRESS (MAPS SEARCH)</span>
+              <AddressAutocomplete name="site_address" maxLength={240} placeholder="Search school, business, or street address..." />
             </label>
             <label className="onboarding-field">
               <span>ASSIGN TECHNICIAN (OPTIONAL)</span>
@@ -182,7 +183,7 @@ export default function ServiceCallsPanel({
             </label>
             <label className="onboarding-field field-wide">
               <span>REPORTED ISSUE DETAILS</span>
-              <textarea name="description" required maxLength={1000} placeholder="Describe what the customer reported and any site access instructions." />
+              <textarea name="description" required maxLength={5000} rows={4} style={{ minHeight: "110px", resize: "vertical" }} placeholder="Describe what the customer reported and any site access instructions." />
             </label>
           </div>
           <label className="site-plan-required-toggle">

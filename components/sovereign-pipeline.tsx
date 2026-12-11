@@ -309,6 +309,7 @@ export default function SovereignPipeline({
   const [approverName, setApproverName] = useState("");
   const [acceptanceSource, setAcceptanceSource] = useState<string>("signed_pdf");
   const [acceptanceRef, setAcceptanceRef] = useState("");
+  const [acceptancePoFile, setAcceptancePoFile] = useState<File | null>(null);
   const [termsConfirmed, setTermsConfirmed] = useState(false);
   const [assignTechByProposal, setAssignTechByProposal] = useState<Record<string, string>>({});
 
@@ -721,12 +722,36 @@ export default function SovereignPipeline({
         target_acceptance_reference: acceptanceRef,
       });
       if (error) throw error;
+      if (acceptancePoFile) {
+        const safeName = acceptancePoFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const objPath = `${organizationId}/${proposalId}/${Date.now()}-${safeName}`;
+        const { error: upErr } = await supabase.storage
+          .from("gts-customer-auth-docs")
+          .upload(objPath, acceptancePoFile, { contentType: acceptancePoFile.type || "application/pdf", upsert: false });
+        if (upErr) throw upErr;
+        const { error: docErr } = await supabase.from("gts_os_customer_auth_docs").insert({
+          organization_id: organizationId,
+          estimate_id: proposalId,
+          doc_type: acceptanceSource === "purchase_order" ? "customer_po" : "signed_contract",
+          po_number: acceptanceRef.trim(),
+          object_path: objPath,
+          file_name: acceptancePoFile.name,
+          byte_size: acceptancePoFile.size,
+          is_accepted_record: true,
+        });
+        if (docErr) throw docErr;
+      }
       await refreshCommercialData();
       setAcceptTargetId(null);
       setApproverName("");
       setAcceptanceRef("");
+      setAcceptancePoFile(null);
       setTermsConfirmed(false);
-      setStatusMessage("Client approval saved and approved PDF locked. You can now start the project.");
+      setStatusMessage(
+        acceptancePoFile
+          ? "Client approval and attached PO/Contract PDF saved securely. You can now start the project."
+          : "Client approval saved and approved PDF locked. You can now start the project.",
+      );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Could not save client approval.");
     } finally {
@@ -1469,6 +1494,14 @@ export default function SovereignPipeline({
                           <label className="onboarding-field">
                             <span>PO # OR NOTE (OPTIONAL)</span>
                             <input value={acceptanceRef} onChange={(e) => setAcceptanceRef(e.target.value)} placeholder="PO-9921" />
+                          </label>
+                          <label className="onboarding-field">
+                            <span>ATTACH CLIENT PO / CONTRACT PDF (OPTIONAL)</span>
+                            <input
+                              type="file"
+                              accept="application/pdf,image/jpeg,image/png,image/webp"
+                              onChange={(e) => setAcceptancePoFile(e.currentTarget.files?.[0] ?? null)}
+                            />
                           </label>
                         </div>
                         <label className="site-plan-required-toggle">

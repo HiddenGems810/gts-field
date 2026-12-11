@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
 import { openDailyReportPdf } from "@/lib/daily-report-pdf";
 
 type WorkOrderOption = { id: string; code: string; site_name: string };
@@ -321,6 +322,7 @@ export default function TechnicianPortalTabs({
               </div>
             ))}
           </div>
+          <TimesheetRevisionPanel organizationId={organizationId} mode="technician" />
         </div>
       )}
 
