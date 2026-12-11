@@ -883,7 +883,7 @@ a {color: inherit; }
 .hub-nav-btn.is-active {color: var(--light-ink, #fff);border-color: var(--light-green-line, rgba(104, 245, 95, 0.35));background: var(--light-green-wash, #142a17); }
 .hub-nav-btn:focus-visible {outline: 2px solid var(--light-green-line, #67c45a);outline-offset: 2px; }
 .hub-nav-btn em {display: inline-grid;min-width: 20px;height: 20px;place-items: center;padding: 0 6px;border-radius: 999px;font-style: normal;font-family: var(--mono);font-size: 10px;color: var(--light-green, #9cf58f);background: var(--light-recessed, #162a19); }
-.hub-shell {position: relative;z-index: 1;width: min(1040px, 100%);margin: 0 auto;padding: 36px clamp(16px, 4vw, 40px) 72px;display: grid;gap: 24px; }
+.hub-shell {position: relative;z-index: 1;width: 100%;max-width: 1080px;margin: 0 auto;padding: 36px clamp(16px, 4vw, 40px) 72px;display: grid;gap: 24px; }
 .hub-stack {display: grid;gap: 24px;min-width: 0; }
 .hub-hero {display: flex;flex-wrap: wrap;align-items: flex-end;justify-content: space-between;gap: 18px;padding-bottom: 20px;border-bottom: 1px solid var(--light-line, #202620); }
 .hub-hero > div {display: grid;gap: 10px;max-width: 68ch; }
@@ -4164,18 +4164,22 @@ html {
 
 /* 1. Explicit workspace layout variants */
 .hub-shell--standard {
+  width: min(1080px, 100%);
   max-width: 1080px;
 }
 
 .hub-shell--ledger {
+  width: min(1180px, 100%);
   max-width: 1180px;
 }
 
 @media (min-width: 1280px) {
   .hub-shell--wide-calendar {
+    width: min(1360px, 100%);
     max-width: 1360px;
   }
   .hub-shell--wide-calendar .hub-stack {
+    width: 100%;
     max-width: 1320px;
   }
 }
