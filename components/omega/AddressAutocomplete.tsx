@@ -9,6 +9,8 @@ export type SavedLocationOption = {
   address: string;
 };
 
+const EMPTY_SAVED_LOCATIONS: SavedLocationOption[] = [];
+
 type Props = {
   name: string;
   defaultValue?: string;
@@ -27,7 +29,7 @@ export default function AddressAutocomplete({
   value: controlledValue,
   onChangeValue,
   onSelectPlace,
-  savedLocations = [],
+  savedLocations = EMPTY_SAVED_LOCATIONS,
   placeholder = "Search a school, business, or street address (e.g. Banks County Middle School)...",
   required = false,
   maxLength = 240,
@@ -61,9 +63,9 @@ export default function AddressAutocomplete({
   useEffect(() => {
     const q = val.trim();
     if (q.length < 3) {
-      setResults([]);
-      setWarning(null);
-      setLoading(false);
+      setResults((prev) => (prev.length === 0 ? prev : []));
+      setWarning((prev) => (prev === null ? prev : null));
+      setLoading((prev) => (prev ? false : prev));
       return;
     }
 
