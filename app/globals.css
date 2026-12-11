@@ -24,6 +24,7 @@ html {color-scheme: dark; }
 html[data-theme="light"] {color-scheme: light; }
 body {margin: 0;color: var(--ink);background: var(--paper);font-family: var(--sans);font-size: 14px;-webkit-font-smoothing: antialiased; }
 button, input, textarea, select {font: inherit; }
+select option {background: var(--panel);color: var(--ink); }
 button {color: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, label.upload-button:focus-within {outline: 3px solid var(--light-green-line, #2d9a35);outline-offset: 3px; }
 button:disabled {cursor: not-allowed; }
@@ -3566,9 +3567,36 @@ html {
  * ============================================================================ */
 .proposal-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.proposal-kpi-strip .omega-kpi {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proposal-kpi-strip .omega-kpi span {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.proposal-kpi-strip .omega-kpi strong {
+  font-size: 1.45rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1.15;
 }
 
 .proposal-card-list {
@@ -3578,10 +3606,10 @@ html {
 }
 
 .proposal-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 20px 24px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -3589,8 +3617,8 @@ html {
 }
 
 .proposal-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+  border-color: color-mix(in srgb, var(--green) 42%, var(--line));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
 }
 
 .proposal-card-head {
@@ -3634,7 +3662,7 @@ html {
 }
 
 .proposal-ref-code {
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 0.8rem;
   letter-spacing: 0.02em;
 }
@@ -3653,9 +3681,9 @@ html {
 }
 
 .proposal-status-pill.is-approved {
-  background: rgba(34, 197, 94, 0.14);
-  color: #4ade80;
-  border: 1px solid rgba(34, 197, 94, 0.3);
+  background: rgba(94, 216, 79, 0.14);
+  color: var(--lime);
+  border: 1px solid rgba(94, 216, 79, 0.3);
 }
 
 [data-theme="light"] .proposal-status-pill.is-approved {
@@ -3665,9 +3693,9 @@ html {
 }
 
 .proposal-status-pill.is-pending {
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(227, 167, 73, 0.14);
+  color: var(--amber);
+  border: 1px solid rgba(227, 167, 73, 0.3);
 }
 
 [data-theme="light"] .proposal-status-pill.is-pending {
@@ -3677,7 +3705,7 @@ html {
 .proposal-status-pill.is-draft {
   background: rgba(148, 163, 184, 0.12);
   color: var(--muted);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
 }
 
 .proposal-card-value {
@@ -3714,13 +3742,9 @@ html {
   gap: 14px;
   padding: 10px 14px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid var(--border);
+  background: var(--paper);
+  border: 1px solid var(--line);
   flex-wrap: wrap;
-}
-
-[data-theme="light"] .proposal-doc-strip {
-  background: rgba(15, 23, 42, 0.025);
 }
 
 .proposal-doc-info {
@@ -3735,15 +3759,16 @@ html {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
+  width: 38px;
   height: 28px;
   border-radius: 6px;
+  font-family: var(--mono);
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.04em;
-  background: rgba(34, 197, 94, 0.12);
-  color: #4ade80;
-  border: 1px solid rgba(34, 197, 94, 0.25);
+  background: rgba(94, 216, 79, 0.12);
+  color: var(--lime);
+  border: 1px solid rgba(94, 216, 79, 0.28);
   flex-shrink: 0;
 }
 
@@ -3773,7 +3798,7 @@ html {
 .proposal-locked-tag {
   font-style: normal;
   font-weight: 600;
-  color: #4ade80;
+  color: var(--lime);
 }
 
 [data-theme="light"] .proposal-locked-tag {
@@ -3787,7 +3812,7 @@ html {
   gap: 12px;
   flex-wrap: wrap;
   padding-top: 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .proposal-action-primary {
@@ -3799,14 +3824,20 @@ html {
 
 .proposal-tech-select {
   width: auto !important;
-  min-width: 210px;
+  min-width: 220px;
   max-width: 280px;
-  padding: 9px 12px;
+  height: 40px;
+  padding: 0 12px;
   border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  background: var(--paper);
   color: var(--ink);
   font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.proposal-tech-select:hover {
+  border-color: var(--green);
 }
 
 .proposal-action-bar .inline-primary,
