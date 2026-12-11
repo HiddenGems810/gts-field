@@ -37,10 +37,10 @@ export default async function Home({
     } catch {
       // Fall back safely to local prototype workspace if auth check cannot run offline
     }
-  }
-
-  if (landingTarget) {
-    redirect(landingTarget);
+    if (landingTarget) {
+      redirect(landingTarget);
+    }
+    redirect("/login");
   }
 
   return <FieldConsole />;
