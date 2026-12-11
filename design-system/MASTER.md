@@ -42,7 +42,8 @@
 ---
 
 ## 3. Typography, Spacing & Accessibility Rules
-- **Typefaces:** `Archivo` (`--display`, `--sans`) for UI & headings; `IBM Plex Mono` (`--mono`) with `font-variant-numeric: tabular-nums` for hours, money, job codes, and badge counts.
+- **Typefaces:** `Archivo` (`--display`, `--sans`) for UI & headings (`letter-spacing: -0.015em`, `line-height: 1.18`, `text-wrap: balance` — never tighter than `-0.02em`); `IBM Plex Mono` (`--mono`) with `font-variant-numeric: tabular-nums` for hours, money, job codes, and badge counts.
+- **Body & Micro-Label Floor (WCAG 1.4.12):** Body copy `14px` with `line-height: 1.6` and `max-inline-size: 65ch`; uppercase kickers/counters `>= 10px` (`letter-spacing: 0.08em–0.11em`); schedule cells allow natural text wrapping (`white-space: normal`) inside `min-width: 168px` weekly columns so zero text truncates with ellipsis.
 - **Sticky Header Focus Safety (WCAG 2.2 AA 2.4.11):** `html { scroll-padding-top: 84px; }` prevents keyboard focus from scrolling under the `68px` sticky `AuthenticatedHeader`.
 - **Skip Link:** Every authenticated route renders an accessible `.gts-skip-link` targeting `#gts-main-content`.
 - **Focus Indicators:** `2px solid var(--light-green-line, #67c45a); outline-offset: 2px;` on every interactive control, modal button, and menu item.
