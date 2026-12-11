@@ -927,106 +927,161 @@ export default function SovereignPipeline({
               </div>
             )}
 
-            <div className="hub-quick-actions" role="region" aria-label="Common actions">
+            <div className="cmd-action-bar" role="region" aria-label="Operational actions">
               {canManageProjects && (
-                <button type="button" className="hub-action-card is-primary" onClick={openQuickUploadProposal}>
-                  <strong>Upload Proposal PDF</strong>
-                  <span>Attach an existing client proposal in under a minute.</span>
+                <button type="button" className="inline-primary" onClick={openQuickUploadProposal}>
+                  + Upload Proposal PDF
                 </button>
               )}
               {canManageProjects && (
-                <button type="button" className="hub-action-card" onClick={() => navigateSection("schedule")}>
-                  <strong>Master Schedule</strong>
-                  <span>Plan crews, check manpower capacity, and approve time off.</span>
+                <button type="button" className="secondary-inline-btn" onClick={() => navigateSection("schedule")}>
+                  Master Schedule
                 </button>
               )}
               {canManageProjects && (
-                <button type="button" className="hub-action-card" onClick={() => navigateSection("service")}>
-                  <strong>Service Calls</strong>
-                  <span>Log and dispatch independent customer service tickets.</span>
+                <button type="button" className="secondary-inline-btn" onClick={() => navigateSection("service")}>
+                  Service Calls
                 </button>
               )}
               {canManageProjects && (
-                <button type="button" className="hub-action-card" onClick={() => navigateSection("customers")}>
-                  <strong>Add a Customer</strong>
-                  <span>Save contact and billing details for a new client.</span>
+                <button type="button" className="secondary-inline-btn" onClick={() => navigateSection("customers")}>
+                  + Add Customer
                 </button>
               )}
-              <a className="hub-action-card" href="/workspace">
-                <strong>Review Field Jobs</strong>
-                <span>Assign technicians, check progress, and approve finished work.</span>
+              <a className="secondary-inline-btn" href="/workspace">
+                Field Jobs ↗
               </a>
               {canManageBilling && (
-                <button type="button" className="hub-action-card" onClick={() => navigateSection("billing")}>
-                  <strong>Prepare Invoices</strong>
-                  <span>See approved projects ready for deposit or final billing.</span>
+                <button type="button" className="secondary-inline-btn" onClick={() => navigateSection("billing")}>
+                  Billing &amp; Invoices
                 </button>
               )}
             </div>
 
-            <section className="hub-attention">
-              <div className="step-panel-heading">
-                <span className="team-kicker">NEEDS YOUR ATTENTION</span>
-                <span className="step-count">TODAY</span>
+            <div className="cmd-pulse-strip" role="region" aria-label="Live operational pulse">
+              <div className="cmd-pulse-cell">
+                <span>ACTIVE PROJECTS</span>
+                <strong>{projects.length}</strong>
+                <small>{jobsAwaitingReview.length} awaiting review</small>
               </div>
-              <div className="hub-attention-list">
-                {jobsAwaitingReview.length > 0 && (
-                  <a className="hub-attention-row" href="/workspace">
-                    <div>
-                      <strong>{jobsAwaitingReview.length} completed job{jobsAwaitingReview.length === 1 ? "" : "s"} waiting for review</strong>
-                      <small>Inspect checklists, photos, and notes before approving.</small>
-                    </div>
-                    <span>Review work →</span>
-                  </a>
-                )}
-                {proposalsReadyToStart.length > 0 && canManageProjects && (
-                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("proposals")}>
-                    <div>
-                      <strong>{proposalsReadyToStart.length} approved proposal{proposalsReadyToStart.length === 1 ? "" : "s"} ready to start</strong>
-                      <small>Assign a technician and create the active project.</small>
-                    </div>
-                    <span>Start project →</span>
-                  </button>
-                )}
-                {projectsReadyToBill.length > 0 && canManageBilling && (
-                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("billing")}>
-                    <div>
-                      <strong>{projectsReadyToBill.length} project{projectsReadyToBill.length === 1 ? "" : "s"} ready to bill</strong>
-                      <small>Prepare deposit or final completion invoices.</small>
-                    </div>
-                    <span>Open billing →</span>
-                  </button>
-                )}
-                {proposalsAwaitingClient.length > 0 && canManageProjects && (
-                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("proposals")}>
-                    <div>
-                      <strong>{proposalsAwaitingClient.length} sent proposal{proposalsAwaitingClient.length === 1 ? "" : "s"} awaiting client approval</strong>
-                      <small>Record approval as soon as the client signs off.</small>
-                    </div>
-                    <span>View proposals →</span>
-                  </button>
-                )}
-                {draftProposals.length > 0 && canManageProjects && (
-                  <button type="button" className="hub-attention-row" onClick={() => navigateSection("proposals")}>
-                    <div>
-                      <strong>{draftProposals.length} unfinished draft proposal{draftProposals.length === 1 ? "" : "s"}</strong>
-                      <small>Review totals and mark as sent when ready for the client.</small>
-                    </div>
-                    <span>Review drafts →</span>
-                  </button>
-                )}
-                {jobsAwaitingReview.length === 0 &&
-                  proposalsReadyToStart.length === 0 &&
-                  projectsReadyToBill.length === 0 &&
-                  proposalsAwaitingClient.length === 0 &&
-                  draftProposals.length === 0 && (
+              <div className="cmd-pulse-cell">
+                <span>APPROVED PROPOSALS</span>
+                <strong>{proposalsReadyToStart.length}</strong>
+                <small>{formatMoney(proposalsReadyToStart.reduce((sum, p) => sum + (p.total_cents || p.subtotal_cents || 0), 0))} ready to convert</small>
+              </div>
+              <div className="cmd-pulse-cell">
+                <span>OPEN PIPELINE</span>
+                <strong>{proposalsAwaitingClient.length + draftProposals.length}</strong>
+                <small>{proposalsAwaitingClient.length} sent · {draftProposals.length} draft</small>
+              </div>
+              <div className="cmd-pulse-cell">
+                <span>BILLING READY</span>
+                <strong>{projectsReadyToBill.length}</strong>
+                <small>{customers.length} customer account{customers.length === 1 ? "" : "s"}</small>
+              </div>
+            </div>
+
+            <div className="cmd-grid">
+              <section className="cmd-section">
+                <div className="cmd-section-head">
+                  <span className="team-kicker">REQUIRES ACTION TODAY</span>
+                  <span className="step-count">LIVE QUEUE</span>
+                </div>
+                <div>
+                  {jobsAwaitingReview.length > 0 && (
+                    <a className="cmd-ledger-row" href="/workspace">
+                      <div>
+                        <strong>{jobsAwaitingReview.length} completed job{jobsAwaitingReview.length === 1 ? "" : "s"} waiting for review</strong>
+                        <small>Inspect checklists, photos, and notes before approving.</small>
+                      </div>
+                      <span className="cmd-ledger-cta">Review →</span>
+                    </a>
+                  )}
+                  {proposalsReadyToStart.length > 0 && canManageProjects && (
+                    <button type="button" className="cmd-ledger-row" onClick={() => navigateSection("proposals")}>
+                      <div>
+                        <strong>{proposalsReadyToStart.length} approved proposal{proposalsReadyToStart.length === 1 ? "" : "s"} ready to start</strong>
+                        <small>Assign a technician and convert into an active project.</small>
+                      </div>
+                      <span className="cmd-ledger-cta">Convert →</span>
+                    </button>
+                  )}
+                  {projectsReadyToBill.length > 0 && canManageBilling && (
+                    <button type="button" className="cmd-ledger-row" onClick={() => navigateSection("billing")}>
+                      <div>
+                        <strong>{projectsReadyToBill.length} project{projectsReadyToBill.length === 1 ? "" : "s"} ready to bill</strong>
+                        <small>Prepare deposit or final completion invoices.</small>
+                      </div>
+                      <span className="cmd-ledger-cta">Billing →</span>
+                    </button>
+                  )}
+                  {proposalsAwaitingClient.length > 0 && canManageProjects && (
+                    <button type="button" className="cmd-ledger-row" onClick={() => navigateSection("proposals")}>
+                      <div>
+                        <strong>{proposalsAwaitingClient.length} sent proposal{proposalsAwaitingClient.length === 1 ? "" : "s"} awaiting client sign-off</strong>
+                        <small>Record approval as soon as the client responds.</small>
+                      </div>
+                      <span className="cmd-ledger-cta">Open →</span>
+                    </button>
+                  )}
+                  {draftProposals.length > 0 && canManageProjects && (
+                    <button type="button" className="cmd-ledger-row" onClick={() => navigateSection("proposals")}>
+                      <div>
+                        <strong>{draftProposals.length} unfinished draft proposal{draftProposals.length === 1 ? "" : "s"}</strong>
+                        <small>Confirm totals and mark as sent when ready.</small>
+                      </div>
+                      <span className="cmd-ledger-cta">Drafts →</span>
+                    </button>
+                  )}
+                  {jobsAwaitingReview.length === 0 &&
+                    proposalsReadyToStart.length === 0 &&
+                    projectsReadyToBill.length === 0 &&
+                    proposalsAwaitingClient.length === 0 &&
+                    draftProposals.length === 0 && (
+                      <div className="team-empty">
+                        <strong>Queue clear.</strong>
+                        <p>No pending approvals or exceptions require attention right now.</p>
+                      </div>
+                    )}
+                </div>
+              </section>
+
+              <section className="cmd-section">
+                <div className="cmd-section-head">
+                  <span className="team-kicker">RECENT PROPOSALS &amp; PROJECTS</span>
+                  <span className="step-count">{proposals.length} TOTAL</span>
+                </div>
+                <div>
+                  {proposals.slice(0, 6).map((prop) => {
+                    const cust = customers.find((c) => c.id === prop.customer_id);
+                    return (
+                      <button
+                        key={prop.id}
+                        type="button"
+                        className="cmd-ledger-row"
+                        onClick={() => navigateSection("proposals")}
+                      >
+                        <div>
+                          <strong>{prop.title || prop.site_name}</strong>
+                          <small>
+                            {cust?.name ?? "Customer"} · {prop.estimate_number} · {friendlyProposalStatus(prop.status)}
+                          </small>
+                        </div>
+                        <span className="cmd-ledger-amount">
+                          {formatMoney(prop.total_cents || prop.subtotal_cents)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {proposals.length === 0 && (
                     <div className="team-empty">
-                      <strong>You’re all caught up.</strong>
-                      <p>Upload a client proposal PDF or add a customer whenever you’re ready to start the next project.</p>
+                      <strong>No commercial records yet.</strong>
+                      <p>Upload a proposal PDF above to initialize your pipeline.</p>
                     </div>
                   )}
-              </div>
-            </section>
+                </div>
+              </section>
+            </div>
           </div>
         )}
 
