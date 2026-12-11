@@ -74,3 +74,13 @@
 - **Color Restraint:** Neutral graphite/obsidian dark surfaces (`--paper`, `--panel`) and crisp architectural light surfaces; reserve GTS green (`--green`, `--lime`) strictly for primary CTAs, active selections, and positive operational statuses.
 - **Numerical Precision:** All currency, hours, utilization percentages, and counts use `font-variant-numeric: tabular-nums` and right-aligned ledger placement.
 - **Command Center Density:** Homepage prioritizes live operational pulse, pending approvals, and active work ledgers over equally weighted shortcut card grids.
+
+---
+
+## Approved Workspace Layout Variants & Visual Regression Baseline
+- **`.hub-shell--standard` (`1080px`):** Home Command Center, Proposals, Customers, Jobs, Service, Sales & Ops.
+- **`.hub-shell--ledger` (`1180px`):** Finance & Billing workspaces with dense numerical ledgers.
+- **`.hub-shell--wide-calendar` (`1360px` / `1320px` inner stack on `>=1280px`):** Master Schedule (`1W` & `10W` grids).
+- **Mobile Field (`/workspace`):** Single-column mobile-first workflow with `>=44×44px` touch targets and `>=11px` readable KPI labels.
+- **Zero `!important` Policy:** Layout variants and form-control parity (`40px` height across `input`/`select`/`button`) are enforced via explicit variant classes and cascade order, never `!important` overrides or `:has()` hacks.
+- **Visual Regression Gate:** Enforced across `320px–1440px` dark/light in `tests/browser-smoke.test.mjs` and `scripts/verify-sovereign.mjs`. Future changes that reintroduce bubbly radii (`>8px` on cards), nested card soup, unstyled native file inputs, or horizontal overflow are rejected.
