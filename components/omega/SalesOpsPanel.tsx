@@ -660,14 +660,14 @@ export default function SalesOpsPanel({
               <div style={{ display: "flex", gap: "8px" }}>
                 <button
                   type="button"
-                  className={oppMode === "existing" ? "inline-primary" : "inline-secondary"}
+                  className={oppMode === "existing" ? "inline-primary" : "secondary-inline-btn"}
                   onClick={() => setOppMode("existing")}
                 >
                   Existing Customer
                 </button>
                 <button
                   type="button"
-                  className={oppMode === "prospect" ? "inline-primary" : "inline-secondary"}
+                  className={oppMode === "prospect" ? "inline-primary" : "secondary-inline-btn"}
                   onClick={() => setOppMode("prospect")}
                 >
                   New Prospect (Import on Award)

@@ -1106,7 +1106,7 @@ export default function ScheduleManpowerPanel({
           <button type="button" className="inline-primary" onClick={() => void undoBanner.run()}>
             Undo
           </button>
-          <button type="button" className="inline-secondary" onClick={() => setUndoBanner(null)} aria-label="Dismiss undo">
+          <button type="button" className="secondary-inline-btn" onClick={() => setUndoBanner(null)} aria-label="Dismiss undo">
             ✕
           </button>
         </div>

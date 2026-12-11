@@ -1683,6 +1683,16 @@ export default function SovereignPipeline({
                 <div className="team-empty">
                   <strong>No active jobs yet.</strong>
                   <p>Once a client approves a proposal, click “Start project” to create the job here.</p>
+                  {proposalsReadyToStart.length > 0 && canManageProjects && (
+                    <button
+                      type="button"
+                      className="inline-primary"
+                      style={{ marginTop: 12, width: "auto" }}
+                      onClick={() => navigateSection("proposals")}
+                    >
+                      Convert {proposalsReadyToStart.length} Approved Proposal{proposalsReadyToStart.length === 1 ? "" : "s"} →
+                    </button>
+                  )}
                 </div>
               )}
             </div>
