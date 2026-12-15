@@ -1,14 +1,14 @@
 # GTS Sovereign Readiness Report & Execution Ledger
 
-**Date:** December 11, 2026  
+**Date:** December 15, 2026  
 **Governing Standards:** [ENTERPRISE_100_PROTOCOL.md](./ENTERPRISE_100_PROTOCOL.md) · [FINALITY_PROTOCOL.md](./FINALITY_PROTOCOL.md) · [OMEGA_REQUIREMENTS_MATRIX.md](./OMEGA_REQUIREMENTS_MATRIX.md) · [CLIENT_REQUIREMENTS_ACCEPTANCE.md](./CLIENT_REQUIREMENTS_ACCEPTANCE.md)  
 **Machine-Readable Verification Report:** [verification-report.json](./verification-report.json)  
-**Authoritative Main Branch:** `main` (Approved Visual Baseline @ `351a869638e52a9e614c39cf1a8d984f26e92df7` — **Design Freeze / Maintenance Mode**)  
+**Authoritative Main Branch:** `main` (Approved Engineering Baseline @ `cc25b0434e7e3cc678d38eca0d1aba52b92d174d` — **Controlled Client Acceptance & Maintenance Mode**; Visual Baseline frozen @ `351a869`)  
 **Live Production Deployment:** `https://gts-field-one.vercel.app/` (`origin/main`)  
-**Remote Supabase Project:** `soyispnlyjaudagosvcv` (`16 / 16` migrations applied, `anon_secdef_count: 0`, `49+` RLS-enabled public tables)  
+**Remote Supabase Project:** `soyispnlyjaudagosvcv` (`18 / 18` migrations applied & independently verified; `anon_secdef_count: 0`, hardened customer lifecycle privilege matrix enforced)  
 **Accounting Authority:** QuickBooks remains the sole accounting authority (`gl_production_enabled = false`).
 
-> **Project Omega Status Note:** Accepting `351a869` establishes the **GTS OS Visual Baseline (Design Freeze — Maintenance Mode)**, **not** full Project Omega completion. Subsequent engineering work focuses strictly on Corey's outstanding operational requirements, unassisted GTS employee pilot acceptance, open client decisions (`CLIENT_DECISION_BRIEFING.md`), application reliability, security hardening, performance, and operational readiness.
+> **Operating Mode:** GTS OS is in **Controlled Client Acceptance & Maintenance Mode** following production promotion of **REQ-CL-09** (Customer Account Lifecycle & Restructuring) and **REQ-CL-10** (Interactive Shift Tasks & Crew Completion Tracking) at `cc25b04`. No speculative features or redesigns are active; work focuses strictly on genuine client feedback, operational reliability, employee adoption, and supervised account consolidation ([BANKS_COUNTY_CONSOLIDATION_WALKTHROUGH.md](./BANKS_COUNTY_CONSOLIDATION_WALKTHROUGH.md)).
 
 ---
 
