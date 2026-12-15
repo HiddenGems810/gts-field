@@ -373,7 +373,118 @@ begin
     null; -- Expected 23514
   end;
 
-  raise notice 'ALL REQ-CL-09 (C01-C10) & REQ-CL-10 (T01-T16) SQL ACCEPTANCE TESTS PASSED';
+  -- ==========================================================================
+  -- P0 & P1 INTEGRITY CLOSURE TESTS (Migration #18)
+  -- ==========================================================================
+  -- 1. Verify effective table-level privileges (DELETE revoked on customers; writes revoked on restructures & shift_tasks)
+  if has_table_privilege('authenticated', 'public.gts_os_customers', 'DELETE') then
+    raise exception 'P0 FAILED: authenticated still has DELETE privilege on gts_os_customers';
+  end if;
+  if has_table_privilege('authenticated', 'public.gts_os_customer_restructures', 'INSERT')
+     or has_table_privilege('authenticated', 'public.gts_os_customer_restructures', 'UPDATE')
+     or has_table_privilege('authenticated', 'public.gts_os_customer_restructures', 'DELETE') then
+    raise exception 'P0 FAILED: authenticated has direct write privilege on gts_os_customer_restructures';
+  end if;
+  if has_table_privilege('authenticated', 'public.gts_os_shift_tasks', 'INSERT')
+     or has_table_privilege('authenticated', 'public.gts_os_shift_tasks', 'UPDATE')
+     or has_table_privilege('authenticated', 'public.gts_os_shift_tasks', 'DELETE') then
+    raise exception 'P0 FAILED: authenticated has direct write privilege on gts_os_shift_tasks';
+  end if;
+
+  -- 2. Verify direct INSERT cannot supply protected lifecycle columns
+  perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+  begin
+    insert into public.gts_os_customers (organization_id, name, status)
+    values (v_org_a, 'Bypass Archived Insert', 'archived');
+    raise exception 'P0 FAILED: direct INSERT with status=archived should be rejected';
+  exception when insufficient_privilege then
+    null; -- Expected 42501 from guard_customer_lifecycle_columns
+  end;
+
+  -- 3. Verify direct UPDATE cannot bypass lifecycle RPCs (even for admin or PM)
+  begin
+    update public.gts_os_customers set status = 'archived' where id = v_master_cust;
+    raise exception 'P0 FAILED: direct UPDATE to status=archived should be rejected';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  begin
+    delete from public.gts_os_customers where id = v_master_cust;
+    raise exception 'P0 FAILED: direct DELETE on gts_os_customers should be rejected';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  -- 4. Verify ordinary profile edit via direct UPDATE still succeeds
+  update public.gts_os_customers set billing_address = '100 Main St Suite B, Homer GA' where id = v_master_cust;
+
+  -- 5. Verify idempotency key cannot be reused for a DIFFERENT (source, destination) pair
+  begin
+    perform public.gts_os_merge_customers(v_org_a, v_site_cust_2, v_master_cust, 'merge-synth-ms-001', '{}'::jsonb, false, null, null);
+    raise exception 'P1 FAILED: idempotency key reuse for different source should be rejected';
+  exception when unique_violation then
+    null; -- Expected 23505
+  end;
+
+  -- 6. Verify master account financial summary aggregates consolidated records without double-counting
+  v_impact := public.gts_os_customer_account_summary(v_org_a, v_master_cust, null);
+  if (v_impact->>'merged_child_count')::int <> 2
+     or (v_impact->>'invoiced_cents')::int <> 2500000
+     or (v_impact->>'ar_balance_cents')::int <> 2500000 then
+    raise exception 'P1 FAILED: master financial aggregation mismatch %', v_impact;
+  end if;
+
+  -- 7. Verify assignment_group_id compatibility check rejects incompatible date/project/nonexistent group
+  begin
+    perform public.gts_os_schedule_assignment_v2(
+      v_org_a, array[v_tech_other], current_date + 20, current_date + 20, '08:00', '16:00',
+      'project', 'confirmed', v_proj_1, null, v_site_loc_1, 'BAD-JOIN', '', '', gen_random_uuid(), null
+    );
+    raise exception 'P1 FAILED: nonexistent assignment_group_id should be rejected';
+  exception when check_violation then
+    null;
+  end;
+
+  -- 8. Verify completed task description is immutable until reopened + stale revision rejected
+  v_sched_res := public.gts_os_schedule_assignment_v2(
+    v_org_a, array[v_tech_1], current_date + 15, current_date + 15, '08:00', '16:00',
+    'project', 'confirmed', v_proj_1, null, v_site_loc_1, 'PRJ-SYN-IMMUT', '', '', null,
+    array['Original Completed Task']
+  );
+  v_dup_group := (v_sched_res->>'assignment_group_id')::uuid;
+  select id into v_task_1 from public.gts_os_shift_tasks where assignment_group_id = v_dup_group limit 1;
+  perform public.gts_os_toggle_shift_task(v_org_a, v_task_1, true, 1);
+
+  begin
+    perform public.gts_os_upsert_shift_tasks(
+      v_org_a, v_dup_group,
+      jsonb_build_array(jsonb_build_object('id', v_task_1, 'description', 'Tampered Description', 'sort_order', 0, 'expected_revision', 2))
+    );
+    raise exception 'P1 FAILED: editing a completed task description should be rejected';
+  exception when check_violation then
+    null; -- Expected 23514
+  end;
+
+  -- Stale revision check
+  begin
+    perform public.gts_os_upsert_shift_tasks(
+      v_org_a, v_dup_group,
+      jsonb_build_array(jsonb_build_object('id', v_task_1, 'description', 'Original Completed Task', 'sort_order', 0, 'expected_revision', 1))
+    );
+    raise exception 'P1 FAILED: stale expected_revision should be rejected';
+  exception when serialization_failure then
+    null; -- Expected 40001
+  end;
+
+  -- Reopen then revise succeeds cleanly
+  perform public.gts_os_toggle_shift_task(v_org_a, v_task_1, false, 2);
+  perform public.gts_os_upsert_shift_tasks(
+    v_org_a, v_dup_group,
+    jsonb_build_array(jsonb_build_object('id', v_task_1, 'description', 'Reopened & Revised Task', 'sort_order', 0, 'expected_revision', 3))
+  );
+
+  raise notice 'ALL REQ-CL-09 (C01-C10), REQ-CL-10 (T01-T16) & P0/P1 INTEGRITY CLOSURE TESTS PASSED';
 end $$;
 
 rollback;
