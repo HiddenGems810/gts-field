@@ -9,6 +9,8 @@ import {
   shiftDateByDays,
   shiftDurationHours,
 } from "@/lib/omega-scheduling";
+import { summarizeShiftTasks, type ShiftTaskRow } from "@/lib/shift-tasks";
+import ShiftTaskChecklist from "./ShiftTaskChecklist";
 
 export type InteractiveShiftRow = {
   id: string;
@@ -43,6 +45,7 @@ type Props = {
   organizationId: string;
   shift: InteractiveShiftRow;
   allShifts: InteractiveShiftRow[];
+  shiftTasks?: ShiftTaskRow[];
   employees: EmployeeOption[];
   leaveRequests: LeaveOption[];
   onClose: () => void;
@@ -54,22 +57,31 @@ export default function ShiftDetailsDrawer({
   organizationId,
   shift,
   allShifts,
+  shiftTasks = [],
   employees,
   leaveRequests,
   onClose,
   onRefresh,
   onUndoAvailable,
 }: Props) {
-  const [tab, setTab] = useState<"edit" | "crew" | "duplicate">("edit");
+  const [tab, setTab] = useState<"edit" | "tasks" | "crew" | "duplicate">("edit");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  const effectiveGroupId = shift.assignment_group_id || shift.id;
+  const groupTasks = useMemo(
+    () => shiftTasks.filter((t) => t.assignment_group_id === effectiveGroupId && !t.is_archived),
+    [shiftTasks, effectiveGroupId],
+  );
+  const taskProgress = useMemo(() => summarizeShiftTasks(groupTasks), [groupTasks]);
+  const isShiftLocked = ["cancelled", "called_out", "completed"].includes(shift.status);
 
   // Crew siblings: prefer authoritative assignment_group_id when present, falling back to shared date/time/job
   const crewSiblings = useMemo(
     () =>
       allShifts.filter((s) => {
-        if (s.status === "called_out") return false;
+        if (s.status === "called_out" || s.status === "cancelled") return false;
         if (shift.assignment_group_id && s.assignment_group_id) {
           return s.assignment_group_id === shift.assignment_group_id && s.shift_date === shift.shift_date;
         }
@@ -185,6 +197,7 @@ export default function ShiftDetailsDrawer({
         target_confirmation_status: shift.confirmation_status || "confirmed",
         target_project_id: shift.project_id,
         target_label: shift.work_order_code || "Crew Assignment",
+        target_assignment_group_id: effectiveGroupId,
       });
       if (error) throw new Error(error.message);
       setSelectedAddUsers([]);
@@ -203,15 +216,16 @@ export default function ShiftDetailsDrawer({
     try {
       const supabase = createSupabaseBrowserClient();
       const prevRow = allShifts.find((s) => s.id === targetId);
-      const { error } = await supabase
-        .from("gts_os_shifts")
-        .delete()
-        .eq("id", targetId)
-        .eq("organization_id", organizationId);
+      const { error } = await supabase.rpc("gts_os_cancel_shift_assignment", {
+        target_organization_id: organizationId,
+        target_shift_id: targetId,
+        target_scope: "single",
+        target_reason: `Removed ${label} from shift via Shift Details Drawer`,
+      });
       if (error) throw new Error(error.message);
       await onRefresh();
       if (prevRow && onUndoAvailable) {
-        onUndoAvailable(`Removed shift for ${label}`, async () => {
+        onUndoAvailable(`Canceled shift for ${label} (task history preserved)`, async () => {
           const sb = createSupabaseBrowserClient();
           await sb.rpc("gts_os_schedule_assignment_v2", {
             target_organization_id: organizationId,
@@ -224,6 +238,7 @@ export default function ShiftDetailsDrawer({
             target_confirmation_status: prevRow.confirmation_status || "confirmed",
             target_project_id: prevRow.project_id,
             target_label: prevRow.work_order_code || "Restored Shift",
+            target_assignment_group_id: prevRow.assignment_group_id || prevRow.id,
           });
           await onRefresh();
         });
@@ -295,6 +310,9 @@ export default function ShiftDetailsDrawer({
           <button type="button" role="tab" aria-selected={tab === "edit"} className={`shift-drawer-tab${tab === "edit" ? " is-active" : ""}`} onClick={() => setTab("edit")}>
             Edit Shift
           </button>
+          <button type="button" role="tab" aria-selected={tab === "tasks"} className={`shift-drawer-tab${tab === "tasks" ? " is-active" : ""}`} onClick={() => setTab("tasks")}>
+            Tasks{taskProgress.total > 0 ? ` (${taskProgress.compact})` : ""}
+          </button>
           <button type="button" role="tab" aria-selected={tab === "crew"} className={`shift-drawer-tab${tab === "crew" ? " is-active" : ""}`} onClick={() => setTab("crew")}>
             Crew ({crewUserIds.length})
           </button>
@@ -305,6 +323,19 @@ export default function ShiftDetailsDrawer({
 
         {err && <p className="form-message" role="alert">{err}</p>}
         {msg && <p className="form-message" role="status">{msg}</p>}
+
+        {tab === "tasks" && (
+          <ShiftTaskChecklist
+            mode="manager"
+            organizationId={organizationId}
+            assignmentGroupId={effectiveGroupId}
+            initialTasks={groupTasks}
+            locked={isShiftLocked}
+            onTasksChanged={() => {
+              void onRefresh();
+            }}
+          />
+        )}
 
         {tab === "edit" && (
           <form className="hub-stack" onSubmit={handleSaveEdit}>

@@ -20,6 +20,7 @@ import {
 } from "@/lib/omega-scheduling";
 import { getDisplayInitials } from "@/lib/navigation";
 import type { CustomerLocationRow } from "@/components/omega/CustomerProfilePanel";
+import { parseMultilineTaskPaste, summarizeShiftTasks, type ShiftTaskRow } from "@/lib/shift-tasks";
 
 export type TimeEntrySummaryRow = {
   id: string;
@@ -86,6 +87,7 @@ export default function ScheduleManpowerPanel({
   serviceCalls,
   locations = [],
   initialShifts,
+  initialShiftTasks = [],
   initialLeaveRequests,
   initialAvailability,
   initialTimeEntries = [],
@@ -97,6 +99,7 @@ export default function ScheduleManpowerPanel({
   serviceCalls: ServiceOption[];
   locations?: CustomerLocationRow[];
   initialShifts: ScheduleShiftRecord[];
+  initialShiftTasks?: ShiftTaskRow[];
   initialLeaveRequests: LeaveRequestRecord[];
   initialAvailability: AvailabilityBlockRecord[];
   initialTimeEntries?: TimeEntrySummaryRow[];
@@ -108,6 +111,8 @@ export default function ScheduleManpowerPanel({
   const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(todayIso));
   const [customEndDate, setCustomEndDate] = useState(() => shiftDateByDays(getMondayOfWeek(todayIso), 27));
   const [shifts, setShifts] = useState<ScheduleShiftRecord[]>(initialShifts);
+  const [shiftTasks, setShiftTasks] = useState<ShiftTaskRow[]>(initialShiftTasks);
+  const [createTasksRaw, setCreateTasksRaw] = useState("");
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequestRecord[]>(initialLeaveRequests);
   const [timeEntries, setTimeEntries] = useState<TimeEntrySummaryRow[]>(initialTimeEntries);
   const [employeeFilter, setEmployeeFilter] = useState("");
@@ -132,20 +137,15 @@ export default function ScheduleManpowerPanel({
     try {
       const supabase = createSupabaseBrowserClient();
       if (copyMode) {
-        const { error } = await supabase.rpc("gts_os_schedule_assignment_v2", {
+        const { error } = await supabase.rpc("gts_os_bulk_duplicate_shifts", {
           target_organization_id: organizationId,
+          target_source_shift_id: src.id,
+          target_dates: [targetDay],
           target_user_ids: [targetUserId],
-          target_start_date: targetDay,
-          target_end_date: targetDay,
-          target_start_time: src.start_time.slice(0, 5),
-          target_end_time: src.end_time.slice(0, 5),
-          target_assignment_type: src.assignment_type || "project",
           target_confirmation_status: "tentative",
-          target_project_id: src.project_id,
-          target_label: src.work_order_code || "Copied Shift",
         });
         if (error) throw new Error(error.message);
-        setNotice(`Copied shift "${src.work_order_code || src.assignment_type}" to ${targetDay} (Alt/Option + Drag).`);
+        setNotice(`Copied shift "${src.work_order_code || src.assignment_type}" to ${targetDay} (Alt/Option + Drag; tasks reset to incomplete).`);
       } else {
         const prevUserId = src.user_id;
         const prevDate = src.shift_date;
@@ -320,10 +320,10 @@ export default function ScheduleManpowerPanel({
 
   async function refreshSchedule() {
     const supabase = createSupabaseBrowserClient();
-    const [sQ, lQ, eQ, tQ] = await Promise.all([
+    const [sQ, lQ, eQ, tQ, taskQ] = await Promise.all([
       supabase
         .from("gts_os_shifts")
-        .select("id,employee_id,project_id,service_request_id,work_order_code,shift_date,start_time,end_time,status,assignment_type,confirmation_status,crew_label,notes")
+        .select("id,employee_id,project_id,service_request_id,location_id,work_order_code,shift_date,start_time,end_time,status,assignment_type,confirmation_status,crew_label,notes,assignment_group_id")
         .eq("organization_id", organizationId)
         .order("shift_date", { ascending: true }),
       supabase
@@ -338,6 +338,12 @@ export default function ScheduleManpowerPanel({
         .eq("organization_id", organizationId)
         .order("clock_in_at", { ascending: false })
         .limit(250),
+      supabase
+        .from("gts_os_shift_tasks")
+        .select("id,assignment_group_id,assigned_employee_id,description,sort_order,is_completed,completed_at,completed_by_user_id,completed_by_employee_id,completed_by_name,revision,is_archived,created_at,updated_at")
+        .eq("organization_id", organizationId)
+        .eq("is_archived", false)
+        .order("sort_order", { ascending: true }),
     ]);
     const userByEmp = new Map<string, string>();
     for (const row of (eQ.data ?? []) as Array<{ id: string; user_id: string | null }>) {
@@ -357,6 +363,9 @@ export default function ScheduleManpowerPanel({
       setTimeEntries(
         (tQ.data as TimeEntrySummaryRow[]).map((t) => ({ ...t, user_id: t.user_id ?? userByEmp.get(t.employee_id) ?? null })),
       );
+    }
+    if (!taskQ.error && Array.isArray(taskQ.data)) {
+      setShiftTasks(taskQ.data as ShiftTaskRow[]);
     }
     if (onDataChanged) await onDataChanged();
   }
@@ -391,6 +400,7 @@ export default function ScheduleManpowerPanel({
     setNotice("");
     try {
       const supabase = createSupabaseBrowserClient();
+      const parsedTasks = parseMultilineTaskPaste(createTasksRaw);
       const { data, error: rpcErr } = await supabase.rpc("gts_os_schedule_assignment_v2", {
         target_organization_id: organizationId,
         target_user_ids: selectedUserIds,
@@ -406,6 +416,7 @@ export default function ScheduleManpowerPanel({
         target_label: label.trim(),
         target_crew_label: crewLabel.trim(),
         target_notes: notes.trim(),
+        target_tasks: parsedTasks.length > 0 ? parsedTasks : null,
       });
       if (rpcErr) {
         setError(rpcErr.message);
@@ -415,6 +426,8 @@ export default function ScheduleManpowerPanel({
       const conflictCount = Array.isArray(res.conflicts) ? res.conflicts.length : 0;
       setNotice(
         `Published ${res.created_count ?? 0} shift(s) and notified assigned crew.${
+          parsedTasks.length > 0 ? ` Attached ${parsedTasks.length} shared shift task(s).` : ""
+        }${
           conflictCount > 0 ? ` ${conflictCount} day(s) skipped due to approved time off.` : ""
         }`,
       );
@@ -422,6 +435,7 @@ export default function ScheduleManpowerPanel({
       setLabel("");
       setCrewLabel("");
       setNotes("");
+      setCreateTasksRaw("");
       await refreshSchedule();
     } finally {
       setBusy(false);
@@ -750,13 +764,16 @@ export default function ScheduleManpowerPanel({
                                 {cellShifts.map((s) => {
                                   const tone = colorForJob(s.work_order_code || s.assignment_type || "shift");
                                   const clockedNow = day === todayIso && Boolean(activeClock);
+                                  const sGroupId = (s as InteractiveShiftRow).assignment_group_id || s.id;
+                                  const sTasks = shiftTasks.filter((t) => t.assignment_group_id === sGroupId && !t.is_archived);
+                                  const sProgress = summarizeShiftTasks(sTasks);
                                   return (
                                     <div
                                       key={s.id}
                                       role="button"
                                       tabIndex={0}
                                       draggable
-                                      aria-label={`Edit or duplicate shift ${s.work_order_code || s.assignment_type} for ${emp.display_name} on ${day}`}
+                                      aria-label={`Edit or duplicate shift ${s.work_order_code || s.assignment_type} for ${emp.display_name} on ${day}${sProgress.total > 0 ? ` (${sProgress.label})` : ""}`}
                                       title="Click to review/edit/duplicate · Drag to move · Hold Alt (Windows) or Option (Mac) + Drag to duplicate"
                                       className={`sched-pill is-${tone}${s.confirmation_status === "tentative" ? " is-tentative" : ""}`}
                                       style={{ cursor: "grab", userSelect: "none", overflowWrap: "break-word" }}
@@ -784,6 +801,22 @@ export default function ScheduleManpowerPanel({
                                     >
                                       <strong>{formatTime12(s.start_time)}–{formatTime12(s.end_time)}</strong>
                                       <span>{s.work_order_code || s.assignment_type}</span>
+                                      {sProgress.total > 0 && (
+                                        <small
+                                          aria-label={sProgress.label}
+                                          style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 4,
+                                            fontSize: 10.5,
+                                            fontFamily: "var(--mono)",
+                                            opacity: 0.92,
+                                            marginTop: 2,
+                                          }}
+                                        >
+                                          ☑ {sProgress.compact} tasks
+                                        </small>
+                                      )}
                                       {clockedNow && <em className="sched-live-dot">● Clocked in</em>}
                                     </div>
                                   );
@@ -1073,6 +1106,21 @@ export default function ScheduleManpowerPanel({
                 <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Meet site supervisor at 7:00 AM, check in at front desk…" />
               </label>
 
+              <label className="onboarding-field">
+                <span>SHIFT TASKS CHECKLIST (OPTIONAL — ONE TASK PER LINE; PASTE FROM NOTES)</span>
+                <textarea
+                  rows={4}
+                  value={createTasksRaw}
+                  onChange={(e) => setCreateTasksRaw(e.target.value)}
+                  placeholder={"Pull cable C17 to DMARC Location\nTest & Label all cables\nGenerate Asbuilt, return to office\nMount 98\" TV in main conference room"}
+                />
+                {parseMultilineTaskPaste(createTasksRaw).length > 0 && (
+                  <small style={{ color: "var(--muted)", fontSize: 11.5 }}>
+                    {parseMultilineTaskPaste(createTasksRaw).length} shared crew task(s) will be attached to each scheduled day.
+                  </small>
+                )}
+              </label>
+
               <div className="pipeline-row-actions">
                 <button type="submit" className="inline-primary" disabled={busy}>
                   {busy ? "Publishing…" : confirmationStatus === "confirmed" ? "Publish & Notify Crew" : "Save Tentative Draft"}
@@ -1117,6 +1165,7 @@ export default function ScheduleManpowerPanel({
           organizationId={organizationId}
           shift={activeShift}
           allShifts={shifts as InteractiveShiftRow[]}
+          shiftTasks={shiftTasks}
           employees={employees}
           leaveRequests={leaveRequests}
           onClose={() => setActiveShift(null)}
