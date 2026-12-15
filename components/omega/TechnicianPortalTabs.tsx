@@ -3,6 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
+import ShiftTaskChecklist from "./ShiftTaskChecklist";
+import { formatCompletedTasksForDailyReport, type ShiftTaskRow } from "@/lib/shift-tasks";
 import { openDailyReportPdf } from "@/lib/daily-report-pdf";
 
 type WorkOrderOption = { id: string; code: string; site_name: string };
@@ -39,6 +41,8 @@ type MyShiftRow = {
   end_time: string;
   assignment_type: string;
   confirmation_status: string;
+  status?: string;
+  assignment_group_id?: string | null;
 };
 
 type MyLeaveRow = {
@@ -67,7 +71,9 @@ export default function TechnicianPortalTabs({
   const [timeEntries, setTimeEntries] = useState<TimeEntryRow[]>([]);
   const [reports, setReports] = useState<DailyReportRow[]>([]);
   const [shifts, setShifts] = useState<MyShiftRow[]>([]);
+  const [shiftTasks, setShiftTasks] = useState<ShiftTaskRow[]>([]);
   const [leaves, setLeaves] = useState<MyLeaveRow[]>([]);
+  const [workSummary, setWorkSummary] = useState("");
   const [entryType, setEntryType] = useState<"project" | "service_call" | "shop">("project");
   const [selectedOrderId, setSelectedOrderId] = useState(workOrders[0]?.id ?? "");
   const [locationConsent, setLocationConsent] = useState(false);
@@ -78,7 +84,7 @@ export default function TechnicianPortalTabs({
 
   async function loadPortalData() {
     const supabase = createSupabaseBrowserClient();
-    const [teQ, drQ, shQ, lvQ] = await Promise.all([
+    const [teQ, drQ, shQ, lvQ, taskQ] = await Promise.all([
       supabase
         .from("gts_os_time_entries")
         .select("id,entry_type,job_reference,work_date,clock_in_at,clock_out_at,computed_minutes,status")
@@ -95,7 +101,7 @@ export default function TechnicianPortalTabs({
         .limit(15),
       supabase
         .from("gts_os_shifts")
-        .select("id,work_order_code,shift_date,start_time,end_time,assignment_type,confirmation_status")
+        .select("id,work_order_code,shift_date,start_time,end_time,assignment_type,confirmation_status,status,assignment_group_id")
         .eq("organization_id", organizationId)
         .order("shift_date", { ascending: true })
         .limit(30),
@@ -105,11 +111,18 @@ export default function TechnicianPortalTabs({
         .eq("organization_id", organizationId)
         .order("created_at", { ascending: false })
         .limit(15),
+      supabase
+        .from("gts_os_shift_tasks")
+        .select("id,assignment_group_id,assigned_employee_id,description,sort_order,is_completed,completed_at,completed_by_user_id,completed_by_employee_id,completed_by_name,revision,is_archived,created_at,updated_at")
+        .eq("organization_id", organizationId)
+        .eq("is_archived", false)
+        .order("sort_order", { ascending: true }),
     ]);
     if (teQ.data) setTimeEntries(teQ.data as TimeEntryRow[]);
     if (drQ.data) setReports(drQ.data as DailyReportRow[]);
     if (shQ.data) setShifts(shQ.data as MyShiftRow[]);
     if (lvQ.data) setLeaves(lvQ.data as MyLeaveRow[]);
+    if (!taskQ.error && Array.isArray(taskQ.data)) setShiftTasks(taskQ.data as ShiftTaskRow[]);
   }
 
   useEffect(() => {
@@ -215,6 +228,7 @@ export default function TechnicianPortalTabs({
       if (insErr) throw insErr;
       await loadPortalData();
       setNotice("Signed Daily Job Report submitted and archived for management review.");
+      setWorkSummary("");
       formEl.reset();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit daily report.");
@@ -351,8 +365,32 @@ export default function TechnicianPortalTabs({
                 <input name="hours_worked" type="number" step="0.25" min="0.25" max="24" required defaultValue="8" />
               </label>
               <label className="onboarding-field field-wide">
-                <span>DESCRIPTION OF WORK PERFORMED</span>
-                <textarea name="work_summary" required minLength={5} maxLength={3000} placeholder="Summarize what you completed on site today." />
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span>DESCRIPTION OF WORK PERFORMED</span>
+                  {shiftTasks.some((t) => t.is_completed) && (
+                    <button
+                      type="button"
+                      className="secondary-inline-btn"
+                      style={{ width: "auto", padding: "0 10px", height: 28, minHeight: 28, fontSize: 11.5 }}
+                      onClick={() => {
+                        const summaryText = formatCompletedTasksForDailyReport(shiftTasks);
+                        if (!summaryText) return;
+                        setWorkSummary((prev) => (prev.trim() ? `${prev.trim()}\n\n${summaryText}` : summaryText));
+                      }}
+                    >
+                      + Insert Completed Shift Tasks
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  name="work_summary"
+                  required
+                  minLength={5}
+                  maxLength={3000}
+                  value={workSummary}
+                  onChange={(e) => setWorkSummary(e.target.value)}
+                  placeholder="Summarize what you completed on site today."
+                />
               </label>
               <label className="onboarding-field field-wide">
                 <span>OUTSTANDING ISSUES OR CONCERNS (OPTIONAL)</span>
@@ -407,15 +445,42 @@ export default function TechnicianPortalTabs({
 
       {activeTab === "schedule" && (
         <div className="manager-order-list">
-          {shifts.map((s) => (
-            <div className="pipeline-row" key={s.id}>
-              <div>
-                <strong>{s.shift_date} · {s.work_order_code}</strong>
-                <small>{s.start_time} – {s.end_time} · {s.assignment_type.replaceAll("_", " ")}</small>
+          {shifts.map((s) => {
+            const groupId = s.assignment_group_id || s.id;
+            const myShiftTasks = shiftTasks.filter((t) => t.assignment_group_id === groupId && !t.is_archived);
+            const isLocked = ["cancelled", "called_out", "completed"].includes(s.status ?? "");
+            return (
+              <div className="pipeline-card" key={s.id} style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                  <div>
+                    <strong>{s.shift_date} · {s.work_order_code}</strong>
+                    <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
+                      {s.start_time} – {s.end_time} · {s.assignment_type.replaceAll("_", " ")}
+                    </div>
+                  </div>
+                  <span className="step-count">
+                    {isLocked ? (s.status || "LOCKED").toUpperCase() : s.confirmation_status.toUpperCase()}
+                  </span>
+                </div>
+                {myShiftTasks.length > 0 && (
+                  <ShiftTaskChecklist
+                    mode="technician"
+                    organizationId={organizationId}
+                    assignmentGroupId={groupId}
+                    initialTasks={myShiftTasks}
+                    locked={isLocked}
+                    currentUserId={userId}
+                    onTasksChanged={(updated) => {
+                      setShiftTasks((prev) => [
+                        ...prev.filter((t) => t.assignment_group_id !== groupId),
+                        ...updated,
+                      ]);
+                    }}
+                  />
+                )}
               </div>
-              <span className="step-count">{s.confirmation_status.toUpperCase()}</span>
-            </div>
-          ))}
+            );
+          })}
           {shifts.length === 0 && (
             <div className="team-empty">
               <strong>No upcoming scheduled shifts yet.</strong>

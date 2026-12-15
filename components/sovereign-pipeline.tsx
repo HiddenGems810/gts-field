@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import type { NavDestination } from "@/lib/navigation";
 import ScheduleManpowerPanel, { type TimeEntrySummaryRow } from "@/components/omega/ScheduleManpowerPanel";
@@ -38,6 +38,8 @@ import {
   type ServiceTemplate,
 } from "@/lib/proposals";
 
+import type { ShiftTaskRow } from "@/lib/shift-tasks";
+
 type CustomerRow = {
   id: string;
   name: string;
@@ -46,6 +48,13 @@ type CustomerRow = {
   billing_address: string;
   payment_terms: string;
   tax_exempt: boolean;
+  account_tier?: string;
+  master_agreement_ref?: string;
+  status?: "active" | "archived" | "merged" | string;
+  archived_at?: string | null;
+  archive_reason?: string | null;
+  merged_into_customer_id?: string | null;
+  version?: number;
 };
 
 type ProposalRow = {
@@ -226,6 +235,7 @@ export default function SovereignPipeline({
   initialInventory = [],
   initialTimeEntries = [],
   initialLocations = [],
+  initialShiftTasks = [],
   fieldRecords,
   team,
 }: {
@@ -257,6 +267,7 @@ export default function SovereignPipeline({
   initialInventory?: InventoryItemRow[];
   initialTimeEntries?: TimeEntrySummaryRow[];
   initialLocations?: CustomerLocationRow[];
+  initialShiftTasks?: ShiftTaskRow[];
   fieldRecords: FieldRecordSummary[];
   team: TeamMember[];
 }) {
@@ -268,6 +279,10 @@ export default function SovereignPipeline({
   const [searchQuery, setSearchQuery] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [customers, setCustomers] = useState(initialCustomers);
+  const activeCustomers = useMemo(
+    () => customers.filter((c) => (c.status ?? "active") === "active"),
+    [customers],
+  );
   const [locations, setLocations] = useState<CustomerLocationRow[]>(initialLocations);
   const [proposals, setProposals] = useState(initialProposals);
   const [documents, setDocuments] = useState(initialDocuments);
@@ -434,12 +449,16 @@ export default function SovereignPipeline({
 
   async function refreshCommercialData() {
     const supabase = createSupabaseBrowserClient();
-    const [pQ, dQ, prQ, invQ] = await Promise.all([
-      supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+    const [cQ, locQ, pQ, dQ, prQ, invQ] = await Promise.all([
+      supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,master_agreement_ref,status,archived_at,archive_reason,merged_into_customer_id,version").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+      supabase.from("gts_os_customer_locations").select("id,customer_id,location_code,label,address,city,state,postal_code,billing_entity_name,billing_exception_notes,site_contact_name,site_contact_phone,site_contact_email,site_notes,is_primary,active").eq("organization_id", organizationId).order("location_code", { ascending: true }),
+      supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,primary_location_id,location_ids,created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
       supabase.from("gts_os_proposal_documents").select("id,estimate_id,revision_number,file_name,byte_size,sha256_hex,object_path,scan_status,is_accepted_revision,created_at").eq("organization_id", organizationId).order("revision_number", { ascending: false }),
-      supabase.from("gts_os_projects").select("id,customer_id,estimate_id,work_order_id,project_code,proposal_title,service_categories,revenue_classification,workflow_snapshot,accepted_document_id,status,contract_base_cents,tax_rate_bps,tax_treatment,tax_cents,milestones,operational_approved_at,billing_reviewed_at,created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+      supabase.from("gts_os_projects").select("id,customer_id,estimate_id,work_order_id,project_code,proposal_title,service_categories,revenue_classification,workflow_snapshot,accepted_document_id,status,contract_base_cents,tax_rate_bps,tax_treatment,tax_cents,milestones,operational_approved_at,billing_reviewed_at,primary_location_id,location_ids,created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
       supabase.from("gts_os_invoices").select("id,project_id,customer_id,invoice_number,milestone_id,status,subtotal_cents,tax_cents,total_cents,paid_cents,balance_cents,due_on,issued_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
     ]);
+    if (cQ.data) setCustomers(cQ.data as CustomerRow[]);
+    if (locQ.data) setLocations(locQ.data as CustomerLocationRow[]);
     if (pQ.data) setProposals(pQ.data as ProposalRow[]);
     if (dQ.data) setDocuments(dQ.data as ProposalDocRow[]);
     if (prQ.data) setProjects(prQ.data as ProjectRow[]);
@@ -1103,6 +1122,7 @@ export default function SovereignPipeline({
             serviceCalls={initialServiceCalls.map((s) => ({ id: s.id, ticket_number: s.ticket_number, title: s.title }))}
             locations={locations}
             initialShifts={initialShifts}
+            initialShiftTasks={initialShiftTasks}
             initialLeaveRequests={initialLeaveRequests}
             initialAvailability={initialAvailability}
             initialTimeEntries={initialTimeEntries}
@@ -1113,7 +1133,7 @@ export default function SovereignPipeline({
         {section === "service" && canManageProjects && (
           <ServiceCallsPanel
             organizationId={organizationId}
-            customers={customers.map((c) => ({ id: c.id, name: c.name, billing_address: c.billing_address }))}
+            customers={activeCustomers.map((c) => ({ id: c.id, name: c.name, billing_address: c.billing_address }))}
             technicians={technicians}
             initialCalls={initialServiceCalls}
           />
@@ -1180,7 +1200,7 @@ export default function SovereignPipeline({
                       }}
                     >
                       <option value="">Choose a customer…</option>
-                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {activeCustomers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                   </label>
                   <button
@@ -1712,6 +1732,7 @@ export default function SovereignPipeline({
         {section === "customers" && canManageProjects && (
           <CustomerProfilePanel
             organizationId={organizationId}
+            userRole={role}
             customers={customers}
             initialLocations={locations}
             proposals={proposals}
@@ -1720,6 +1741,7 @@ export default function SovereignPipeline({
             invoices={invoices}
             onCustomerCreated={(newCust) => setCustomers((prev) => [newCust as CustomerRow, ...prev])}
             onLocationsChanged={(nextLocs) => setLocations(nextLocs)}
+            onCustomersRefreshed={refreshCommercialData}
           />
         )}
 
@@ -1828,7 +1850,7 @@ export default function SovereignPipeline({
             displayName={displayName}
             isAdmin={role === "admin"}
             team={team}
-            customers={customers}
+            customers={activeCustomers}
             projects={projects}
             initialOpportunities={initialOpportunities}
             initialMilestones={initialMilestones}

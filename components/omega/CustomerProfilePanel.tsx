@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { parseBulkLocationsCsv } from "@/lib/omega-scheduling";
+import CustomerLifecycleModal, { type CustomerLifecycleMode, type CustomerLifecycleRecord } from "./CustomerLifecycleModal";
 
 export type CustomerLocationRow = {
   id: string;
@@ -23,17 +24,7 @@ export type CustomerLocationRow = {
   active: boolean;
 };
 
-type CustomerRecord = {
-  id: string;
-  name: string;
-  contact_name: string;
-  contact_email: string;
-  billing_address: string;
-  payment_terms: string;
-  tax_exempt: boolean;
-  account_tier?: string;
-  master_agreement_ref?: string;
-};
+type CustomerRecord = CustomerLifecycleRecord;
 
 type ProposalSummary = {
   id: string;
@@ -98,6 +89,7 @@ function money(cents: number): string {
 
 export default function CustomerProfilePanel({
   organizationId,
+  userRole = "admin",
   customers,
   initialLocations,
   proposals,
@@ -106,8 +98,10 @@ export default function CustomerProfilePanel({
   invoices,
   onCustomerCreated,
   onLocationsChanged,
+  onCustomersRefreshed,
 }: {
   organizationId: string;
+  userRole?: string;
   customers: CustomerRecord[];
   initialLocations: CustomerLocationRow[];
   proposals: ProposalSummary[];
@@ -116,11 +110,17 @@ export default function CustomerProfilePanel({
   invoices: InvoiceSummary[];
   onCustomerCreated: (c: CustomerRecord) => void;
   onLocationsChanged: (locs: CustomerLocationRow[]) => void;
+  onCustomersRefreshed?: () => Promise<void> | void;
 }) {
   const [locations, setLocations] = useState<CustomerLocationRow[]>(initialLocations);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"active" | "archived" | "merged">("active");
   const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [lifecycleModal, setLifecycleModal] = useState<CustomerLifecycleMode | null>(null);
+
+  const canAdminLifecycle = ["admin", "executive"].includes(userRole);
+  const canEditCustomer = ["admin", "executive", "project_manager", "billing_manager", "account_manager"].includes(userRole);
 
   // Profile sub-state
   const [profileTab, setProfileTab] = useState<"overview" | "locations" | "proposals" | "projects" | "service" | "billing">("overview");
@@ -329,9 +329,11 @@ export default function CustomerProfilePanel({
 
   const visibleCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
+    return customers.filter((c) => {
+      const cStatus = (c.status ?? "active") as "active" | "archived" | "merged";
+      if (cStatus !== statusFilter) return false;
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
         c.contact_name.toLowerCase().includes(q) ||
         locations.some(
@@ -340,9 +342,26 @@ export default function CustomerProfilePanel({
             (l.label.toLowerCase().includes(q) ||
               l.location_code.toLowerCase().includes(q) ||
               l.city.toLowerCase().includes(q)),
-        ),
-    );
-  }, [customers, locations, customerSearch]);
+        )
+      );
+    });
+  }, [customers, locations, customerSearch, statusFilter]);
+
+  const activeCount = useMemo(() => customers.filter((c) => (c.status ?? "active") === "active").length, [customers]);
+  const archivedCount = useMemo(() => customers.filter((c) => c.status === "archived").length, [customers]);
+  const mergedCount = useMemo(() => customers.filter((c) => c.status === "merged").length, [customers]);
+
+  async function refreshLocationsFromDb() {
+    const { data: refreshed } = await createSupabaseBrowserClient()
+      .from("gts_os_customer_locations")
+      .select("id,customer_id,location_code,label,address,city,state,postal_code,billing_entity_name,billing_exception_notes,site_contact_name,site_contact_phone,site_contact_email,site_notes,is_primary,active")
+      .eq("organization_id", organizationId)
+      .order("location_code", { ascending: true });
+    if (Array.isArray(refreshed)) {
+      setLocations(refreshed as CustomerLocationRow[]);
+      onLocationsChanged(refreshed as CustomerLocationRow[]);
+    }
+  }
 
   // === MASTER CUSTOMER PROFILE VIEW ===
   if (selectedCustomer) {
@@ -370,24 +389,98 @@ export default function CustomerProfilePanel({
             </button>
             <span className="team-kicker">
               {(selectedCustomer.account_tier || "standard").toUpperCase()} ACCOUNT · {customerLocations.length} LOCATION{customerLocations.length === 1 ? "" : "S"}
+              {selectedCustomer.status && selectedCustomer.status !== "active" ? ` · ${selectedCustomer.status.toUpperCase()}` : ""}
             </span>
             <h1>{selectedCustomer.name}</h1>
             <p>{selectedCustomer.contact_name} · {selectedCustomer.contact_email} · {selectedCustomer.payment_terms}</p>
+            {selectedCustomer.status === "merged" && selectedCustomer.merged_into_customer_id && (
+              <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--muted)" }}>
+                Consolidated into master account:{" "}
+                <button
+                  type="button"
+                  className="secondary-inline-btn"
+                  style={{ width: "auto", display: "inline-flex", padding: "2px 8px", height: "auto" }}
+                  onClick={() => setSelectedCustomerId(selectedCustomer.merged_into_customer_id ?? null)}
+                >
+                  {customers.find((c) => c.id === selectedCustomer.merged_into_customer_id)?.name ?? "Open Master Account"} →
+                </button>
+              </p>
+            )}
           </div>
-          {customerLocations.length > 0 && (
-            <label className="onboarding-field" style={{ minWidth: 240 }}>
-              <span>FILTER BY LOCATION</span>
-              <select value={filterLocationId} onChange={(e) => setFilterLocationId(e.target.value)}>
-                <option value="">All Locations ({customerLocations.length})</option>
-                {customerLocations.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.location_code ? `${l.location_code} — ` : ""}{l.label} ({l.city || l.address})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
+            {customerLocations.length > 0 && (
+              <label className="onboarding-field" style={{ minWidth: 220 }}>
+                <span>FILTER BY LOCATION</span>
+                <select value={filterLocationId} onChange={(e) => setFilterLocationId(e.target.value)}>
+                  <option value="">All Locations ({customerLocations.length})</option>
+                  {customerLocations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.location_code ? `${l.location_code} — ` : ""}{l.label} ({l.city || l.address})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="pipeline-row-actions" role="group" aria-label="Customer account actions" style={{ flexWrap: "wrap", gap: 6 }}>
+              {canEditCustomer && selectedCustomer.status !== "merged" && (
+                <button type="button" className="secondary-inline-btn" style={{ width: "auto" }} onClick={() => setLifecycleModal("edit")}>
+                  Edit Customer
+                </button>
+              )}
+              {selectedCustomer.status !== "merged" && (
+                <button type="button" className="secondary-inline-btn" style={{ width: "auto" }} onClick={() => setProfileTab("locations")}>
+                  Manage Locations
+                </button>
+              )}
+              {canAdminLifecycle && (selectedCustomer.status ?? "active") === "active" && (
+                <>
+                  <button type="button" className="secondary-inline-btn" style={{ width: "auto" }} onClick={() => setLifecycleModal("merge")}>
+                    Merge into Master
+                  </button>
+                  <button type="button" className="secondary-inline-btn" style={{ width: "auto" }} onClick={() => setLifecycleModal("archive")}>
+                    Archive
+                  </button>
+                </>
+              )}
+              {canAdminLifecycle && selectedCustomer.status === "archived" && (
+                <button type="button" className="inline-primary" style={{ width: "auto" }} onClick={() => setLifecycleModal("restore")}>
+                  Restore Customer
+                </button>
+              )}
+              {canAdminLifecycle && selectedCustomer.status !== "merged" && (
+                <button
+                  type="button"
+                  className="secondary-inline-btn"
+                  style={{ width: "auto", borderColor: "rgba(217, 100, 82, 0.55)", color: "#e57373" }}
+                  onClick={() => setLifecycleModal("delete")}
+                >
+                  Delete Unused
+                </button>
+              )}
+            </div>
+          </div>
         </header>
+
+        {lifecycleModal && (
+          <CustomerLifecycleModal
+            organizationId={organizationId}
+            mode={lifecycleModal}
+            customer={selectedCustomer}
+            allCustomers={customers}
+            allLocations={locations}
+            onSwitchMode={(next) => setLifecycleModal(next)}
+            onClose={() => setLifecycleModal(null)}
+            onCompleted={async (message, deletedId) => {
+              setStatusMsg(message);
+              setErrorMsg(null);
+              if (deletedId && deletedId === selectedCustomerId) {
+                setSelectedCustomerId(null);
+              }
+              await refreshLocationsFromDb();
+              if (onCustomersRefreshed) await onCustomersRefreshed();
+            }}
+          />
+        )}
 
         {errorMsg && <div className="team-error" role="alert"><span>{errorMsg}</span></div>}
         {statusMsg && <div className="team-success-note" role="status">{statusMsg}</div>}
@@ -617,14 +710,27 @@ export default function CustomerProfilePanel({
         </form>
       )}
 
-      <input
-        type="search"
-        className="sched-search-input"
-        value={customerSearch}
-        onChange={(e) => setCustomerSearch(e.target.value)}
-        placeholder="Search customer name, contact, or any physical location code/city…"
-        aria-label="Search customers and locations"
-      />
+      <div className="sched-toolbar" style={{ gap: 10 }}>
+        <div className="omega-subtabs" role="tablist" aria-label="Customer lifecycle filter" style={{ margin: 0 }}>
+          <button type="button" role="tab" aria-selected={statusFilter === "active"} className={`hub-nav-btn${statusFilter === "active" ? " is-active" : ""}`} onClick={() => setStatusFilter("active")}>
+            Active <em>{activeCount}</em>
+          </button>
+          <button type="button" role="tab" aria-selected={statusFilter === "archived"} className={`hub-nav-btn${statusFilter === "archived" ? " is-active" : ""}`} onClick={() => setStatusFilter("archived")}>
+            Archived <em>{archivedCount}</em>
+          </button>
+          <button type="button" role="tab" aria-selected={statusFilter === "merged"} className={`hub-nav-btn${statusFilter === "merged" ? " is-active" : ""}`} onClick={() => setStatusFilter("merged")}>
+            Merged <em>{mergedCount}</em>
+          </button>
+        </div>
+        <input
+          type="search"
+          className="sched-search-input"
+          value={customerSearch}
+          onChange={(e) => setCustomerSearch(e.target.value)}
+          placeholder="Search customer name, contact, or any physical location code/city…"
+          aria-label="Search customers and locations"
+        />
+      </div>
 
       <section className="pipeline-section">
         <div className="manager-order-list">
