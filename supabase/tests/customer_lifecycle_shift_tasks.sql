@@ -376,9 +376,21 @@ begin
   -- ==========================================================================
   -- P0 & P1 INTEGRITY CLOSURE TESTS (Migration #18)
   -- ==========================================================================
-  -- 1. Verify effective table-level privileges (DELETE revoked on customers; writes revoked on restructures & shift_tasks)
+  -- 1. Verify effective table-level & column-level privileges (unbypassable even with set_config)
   if has_table_privilege('authenticated', 'public.gts_os_customers', 'DELETE') then
     raise exception 'P0 FAILED: authenticated still has DELETE privilege on gts_os_customers';
+  end if;
+  if has_column_privilege('authenticated', 'public.gts_os_customers', 'status', 'UPDATE')
+     or has_column_privilege('authenticated', 'public.gts_os_customers', 'status', 'INSERT')
+     or has_column_privilege('authenticated', 'public.gts_os_customers', 'organization_id', 'UPDATE')
+     or has_column_privilege('authenticated', 'public.gts_os_customers', 'merged_into_customer_id', 'UPDATE')
+     or has_column_privilege('authenticated', 'public.gts_os_customers', 'archived_at', 'UPDATE')
+     or has_column_privilege('authenticated', 'public.gts_os_customers', 'version', 'UPDATE') then
+    raise exception 'P0 FAILED: authenticated still has column-level write privilege on protected customer lifecycle/identity columns';
+  end if;
+  if not has_column_privilege('authenticated', 'public.gts_os_customers', 'name', 'UPDATE')
+     or not has_column_privilege('authenticated', 'public.gts_os_customers', 'billing_address', 'UPDATE') then
+    raise exception 'P0 FAILED: authenticated lost legitimate profile edit column privileges';
   end if;
   if has_table_privilege('authenticated', 'public.gts_os_customer_restructures', 'INSERT')
      or has_table_privilege('authenticated', 'public.gts_os_customer_restructures', 'UPDATE')
@@ -391,23 +403,32 @@ begin
     raise exception 'P0 FAILED: authenticated has direct write privilege on gts_os_shift_tasks';
   end if;
 
-  -- 2. Verify direct INSERT cannot supply protected lifecycle columns
+  -- 2. Verify manipulating session config (set_config) CANNOT bypass lifecycle authorization
   perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+  perform set_config('gts.lifecycle_rpc', '1', true);
   begin
     insert into public.gts_os_customers (organization_id, name, status)
     values (v_org_a, 'Bypass Archived Insert', 'archived');
-    raise exception 'P0 FAILED: direct INSERT with status=archived should be rejected';
+    raise exception 'P0 FAILED: direct INSERT with status=archived should be rejected even with set_config';
   exception when insufficient_privilege then
-    null; -- Expected 42501 from guard_customer_lifecycle_columns
+    null; -- Expected 42501 from PostgreSQL column privileges + trigger
   end;
 
-  -- 3. Verify direct UPDATE cannot bypass lifecycle RPCs (even for admin or PM)
+  -- 3. Verify direct UPDATE cannot bypass lifecycle RPCs or mutate organization_id (even with set_config)
   begin
     update public.gts_os_customers set status = 'archived' where id = v_master_cust;
-    raise exception 'P0 FAILED: direct UPDATE to status=archived should be rejected';
+    raise exception 'P0 FAILED: direct UPDATE to status=archived should be rejected even with set_config';
   exception when insufficient_privilege then
     null;
   end;
+
+  begin
+    update public.gts_os_customers set organization_id = v_org_b where id = v_master_cust;
+    raise exception 'P0 FAILED: direct UPDATE to organization_id should be rejected';
+  exception when insufficient_privilege then
+    null;
+  end;
+  perform set_config('gts.lifecycle_rpc', '0', true);
 
   begin
     delete from public.gts_os_customers where id = v_master_cust;
@@ -483,6 +504,57 @@ begin
     v_org_a, v_dup_group,
     jsonb_build_array(jsonb_build_object('id', v_task_1, 'description', 'Reopened & Revised Task', 'sort_order', 0, 'expected_revision', 3))
   );
+
+  -- 9. Multi-level nested customer consolidation (Customer C -> Customer B -> Customer A)
+  declare
+    v_cust_a uuid;
+    v_cust_b uuid;
+    v_cust_c uuid;
+    v_proj_a uuid;
+    v_proj_b uuid;
+    v_proj_c uuid;
+    v_nested_summary jsonb;
+  begin
+    insert into public.gts_os_customers (organization_id, name, contact_name, contact_email, billing_address, payment_terms)
+    values (v_org_a, 'Nested Master A', 'Lead A', 'a@nested.local', '1 A St', 'Net 30') returning id into v_cust_a;
+    insert into public.gts_os_customers (organization_id, name, contact_name, contact_email, billing_address, payment_terms)
+    values (v_org_a, 'Nested Mid B', 'Lead B', 'b@nested.local', '2 B St', 'Net 30') returning id into v_cust_b;
+    insert into public.gts_os_customers (organization_id, name, contact_name, contact_email, billing_address, payment_terms)
+    values (v_org_a, 'Nested Leaf C', 'Lead C', 'c@nested.local', '3 C St', 'Net 30') returning id into v_cust_c;
+
+    insert into public.gts_os_projects (organization_id, customer_id, project_code, proposal_title, status, contract_base_cents, billing_reviewed_at, milestones)
+    values
+      (v_org_a, v_cust_a, 'PRJ-NEST-A', 'Proj A', 'in_field', 300000, now(), '[{"id":"m1","name":"M1","percent":100,"amount_cents":300000,"requires_ops_approval":false}]'::jsonb)
+    returning id into v_proj_a;
+    insert into public.gts_os_projects (organization_id, customer_id, project_code, proposal_title, status, contract_base_cents, billing_reviewed_at, milestones)
+    values
+      (v_org_a, v_cust_b, 'PRJ-NEST-B', 'Proj B', 'in_field', 200000, now(), '[{"id":"m1","name":"M1","percent":100,"amount_cents":200000,"requires_ops_approval":false}]'::jsonb)
+    returning id into v_proj_b;
+    insert into public.gts_os_projects (organization_id, customer_id, project_code, proposal_title, status, contract_base_cents, billing_reviewed_at, milestones)
+    values
+      (v_org_a, v_cust_c, 'PRJ-NEST-C', 'Proj C', 'in_field', 100000, now(), '[{"id":"m1","name":"M1","percent":100,"amount_cents":100000,"requires_ops_approval":false}]'::jsonb)
+    returning id into v_proj_c;
+
+    insert into public.gts_os_invoices (organization_id, project_id, customer_id, invoice_number, idempotency_key, milestone_id, status, subtotal_cents, tax_cents, total_cents, paid_cents, due_on, billing_approved_at)
+    values
+      (v_org_a, v_proj_a, v_cust_a, 'INV-NA', 'inv-na-1', 'm1', 'issued', 300000, 0, 300000, 0, current_date + 30, now()),
+      (v_org_a, v_proj_b, v_cust_b, 'INV-NB', 'inv-nb-1', 'm1', 'partial', 200000, 0, 200000, 100000, current_date + 30, now()),
+      (v_org_a, v_proj_c, v_cust_c, 'INV-NC', 'inv-nc-1', 'm1', 'partial', 100000, 0, 100000, 50000, current_date + 30, now());
+
+    -- Consolidate C -> B, then B -> A (preserving legal billing attribution on historical invoices)
+    perform public.gts_os_merge_customers(v_org_a, v_cust_c, v_cust_b, 'nested-c-to-b', '{}'::jsonb, false, 1, 1);
+    perform public.gts_os_merge_customers(v_org_a, v_cust_b, v_cust_a, 'nested-b-to-a', '{}'::jsonb, false, 2, 1);
+
+    v_nested_summary := public.gts_os_customer_account_summary(v_org_a, v_cust_a, null);
+    if (v_nested_summary->>'merged_child_count')::int <> 2
+       or (v_nested_summary->>'project_count')::int <> 3
+       or (v_nested_summary->>'revised_contract_cents')::int <> 600000
+       or (v_nested_summary->>'invoiced_cents')::int <> 600000
+       or (v_nested_summary->>'collected_cents')::int <> 150000
+       or (v_nested_summary->>'ar_balance_cents')::int <> 450000 then
+      raise exception 'NESTED CONSOLIDATION FAILED (C->B->A): %', v_nested_summary;
+    end if;
+  end;
 
   raise notice 'ALL REQ-CL-09 (C01-C10), REQ-CL-10 (T01-T16) & P0/P1 INTEGRITY CLOSURE TESTS PASSED';
 end $$;

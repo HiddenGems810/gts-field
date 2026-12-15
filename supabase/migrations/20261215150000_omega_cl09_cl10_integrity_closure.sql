@@ -8,12 +8,25 @@
 -- ============================================================================
 
 -- ============================================================================
--- 1. P0 — TABLE PRIVILEGES & PROTECTED LIFECYCLE COLUMN GUARD
+-- 1. P0 — COLUMN-LEVEL PRIVILEGES & UNSPOOFABLE LIFECYCLE COLUMN GUARD
 -- ============================================================================
 
--- Explicitly revoke direct DELETE on customers and direct writes on restructures & shift tasks
-revoke delete on public.gts_os_customers from public, anon, authenticated;
-grant select, insert, update on public.gts_os_customers to authenticated;
+-- Explicitly revoke table-level INSERT/UPDATE/DELETE on gts_os_customers and grant ONLY
+-- safe non-lifecycle columns to `authenticated`. Protected columns (id, organization_id,
+-- status, archived_*, merged_*, version, created_at, updated_at) are enforced directly by
+-- PostgreSQL's privilege engine BEFORE triggers or RLS — cannot be bypassed via set_config.
+revoke insert, update, delete on public.gts_os_customers from public, anon, authenticated;
+grant select on public.gts_os_customers to authenticated;
+grant insert (
+  organization_id, name, contact_name, contact_email, billing_address,
+  payment_terms, tax_exempt, account_tier, master_agreement_ref,
+  parent_customer_id, external_quickbooks_id, import_batch_id
+) on public.gts_os_customers to authenticated;
+grant update (
+  name, contact_name, contact_email, billing_address,
+  payment_terms, tax_exempt, account_tier, master_agreement_ref,
+  parent_customer_id
+) on public.gts_os_customers to authenticated;
 
 revoke insert, update, delete on public.gts_os_customer_restructures from public, anon, authenticated;
 grant select on public.gts_os_customer_restructures to authenticated;
@@ -21,16 +34,16 @@ grant select on public.gts_os_customer_restructures to authenticated;
 revoke insert, update, delete on public.gts_os_shift_tasks from public, anon, authenticated;
 grant select on public.gts_os_shift_tasks to authenticated;
 
--- Defense-in-depth trigger: block direct INSERT/UPDATE manipulation of protected lifecycle columns
--- unless invoked through an authoritative SECURITY DEFINER lifecycle RPC (gts.lifecycle_rpc = '1').
+-- Defense-in-depth trigger: checks unspoofable `current_user` (SECURITY DEFINER RPCs run as
+-- table owner, never as `authenticated`/`anon`). Manipulating session config cannot bypass this.
 create or replace function gts_field_private.guard_customer_lifecycle_columns()
 returns trigger
 language plpgsql
-security definer
 set search_path = ''
 as $$
 begin
-  if current_setting('gts.lifecycle_rpc', true) = '1' then
+  -- Authoritative SECURITY DEFINER RPCs execute as the function/table owner, never as authenticated/anon
+  if current_user not in ('authenticated', 'anon', 'public') then
     return new;
   end if;
 
@@ -49,7 +62,8 @@ begin
   end if;
 
   if tg_op = 'UPDATE' then
-    if new.status is distinct from old.status
+    if new.organization_id is distinct from old.organization_id
+       or new.status is distinct from old.status
        or new.archived_at is distinct from old.archived_at
        or new.archived_by is distinct from old.archived_by
        or new.archive_reason is distinct from old.archive_reason
@@ -121,8 +135,6 @@ begin
     raise exception 'Customer company name must be at least 2 characters' using errcode = '22023';
   end if;
 
-  perform set_config('gts.lifecycle_rpc', '1', true);
-
   update public.gts_os_customers
   set
     name = trim(target_name),
@@ -137,8 +149,6 @@ begin
     version = version + 1
   where id = target_customer_id and organization_id = target_organization_id
   returning * into v_updated;
-
-  perform set_config('gts.lifecycle_rpc', '0', true);
 
   insert into public.gts_field_audit_events (organization_id, entity_type, entity_id, actor_user_id, action, details)
   values (
@@ -197,8 +207,6 @@ begin
     raise exception 'Customer has active projects, open service calls, upcoming shifts, or unpaid invoices; review impact and confirm archival' using errcode = '23514';
   end if;
 
-  perform set_config('gts.lifecycle_rpc', '1', true);
-
   update public.gts_os_customers
   set
     status = 'archived',
@@ -209,8 +217,6 @@ begin
     version = version + 1
   where id = target_customer_id and organization_id = target_organization_id
   returning * into v_customer;
-
-  perform set_config('gts.lifecycle_rpc', '0', true);
 
   insert into public.gts_field_audit_events (organization_id, entity_type, entity_id, actor_user_id, action, details)
   values (
@@ -255,8 +261,6 @@ begin
     raise exception 'Only archived customers can be restored (current status: %)', v_customer.status using errcode = '23514';
   end if;
 
-  perform set_config('gts.lifecycle_rpc', '1', true);
-
   update public.gts_os_customers
   set
     status = 'active',
@@ -267,8 +271,6 @@ begin
     version = version + 1
   where id = target_customer_id and organization_id = target_organization_id
   returning * into v_customer;
-
-  perform set_config('gts.lifecycle_rpc', '0', true);
 
   insert into public.gts_field_audit_events (organization_id, entity_type, entity_id, actor_user_id, action, details)
   values (
@@ -536,8 +538,6 @@ begin
   v_portal_review_required := jsonb_array_length(v_portal_users_json) > 0;
 
   -- 5. Preserve source account as traceable merged record (authorized lifecycle RPC flag)
-  perform set_config('gts.lifecycle_rpc', '1', true);
-
   update public.gts_os_customers
   set
     status = 'merged',
@@ -562,8 +562,6 @@ begin
     updated_at = now(),
     version = version + 1
   where id = target_destination_customer_id and organization_id = target_organization_id;
-
-  perform set_config('gts.lifecycle_rpc', '0', true);
 
   v_summary := jsonb_build_object(
     'source_customer_id', target_source_customer_id,
@@ -662,17 +660,26 @@ begin
     raise exception 'Location does not belong to specified customer in active organization' using errcode = '42501';
   end if;
 
-  -- Include the master customer + any merged source accounts consolidated into it
+  -- Recursively include the master customer + all nested merged descendants (C -> B -> A) with cycle guard
+  with recursive account_tree as (
+    select c.id, array[c.id] as path, 0 as depth
+    from public.gts_os_customers c
+    where c.id = target_customer_id
+      and c.organization_id = target_organization_id
+    union all
+    select child.id, t.path || child.id, t.depth + 1
+    from public.gts_os_customers child
+    join account_tree t on child.merged_into_customer_id = t.id
+    where child.organization_id = target_organization_id
+      and child.status = 'merged'
+      and not (child.id = any(t.path))
+      and t.depth < 20
+  )
   select
-    array_agg(distinct c.id),
-    count(*) filter (where c.id <> target_customer_id)
+    array_agg(distinct id),
+    count(*) filter (where id <> target_customer_id)
   into v_account_ids, v_merged_child_count
-  from public.gts_os_customers c
-  where c.organization_id = target_organization_id
-    and (
-      c.id = target_customer_id
-      or (c.merged_into_customer_id = target_customer_id and c.status = 'merged')
-    );
+  from account_tree;
 
   select count(*) into v_location_count
   from public.gts_os_customer_locations l
