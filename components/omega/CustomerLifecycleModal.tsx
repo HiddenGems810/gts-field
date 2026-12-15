@@ -261,7 +261,8 @@ export default function CustomerLifecycleModal({
     setBusy(true);
     setError(null);
     try {
-      const idempotencyKey = `merge-${customer.id}-${destCustomerId}-v${customer.version ?? 1}`;
+      const destCustomer = allCustomers.find((c) => c.id === destCustomerId);
+      const idempotencyKey = `merge-${customer.id}-${destCustomerId}-v${customer.version ?? 1}-dv${destCustomer?.version ?? 1}`;
       const cleanMap: Record<string, string> = {};
       for (const [srcLocId, dstLocId] of Object.entries(locationResolution)) {
         if (dstLocId) cleanMap[srcLocId] = dstLocId;
@@ -274,6 +275,7 @@ export default function CustomerLifecycleModal({
         target_location_resolution: cleanMap,
         target_reassign_financials: reassignFinancials,
         target_expected_source_version: customer.version ?? null,
+        target_expected_destination_version: destCustomer?.version ?? null,
       });
       if (rpcErr) throw new Error(rpcErr.message);
       const res = (data ?? {}) as {
@@ -540,14 +542,16 @@ export default function CustomerLifecycleModal({
               </label>
 
               <div className="pipeline-subcard" style={{ display: "grid", gap: 8 }}>
-                <span className="team-kicker">RECORDS TO CONSOLIDATE FROM {customer.name.toUpperCase()}</span>
+                <span className="team-kicker">CONSOLIDATION PREVIEW · WHAT MOVES VS. WHAT REMAINS</span>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, fontSize: 12.5 }}>
-                  <span>Physical Locations: <strong>{impact.locations}</strong></span>
-                  <span>Contacts: <strong>{impact.contacts}</strong></span>
-                  <span>Projects: <strong>{impact.projects}</strong></span>
-                  <span>Proposals: <strong>{impact.proposals}</strong> ({impact.accepted_proposals} accepted)</span>
-                  <span>Service Calls: <strong>{impact.service_requests}</strong></span>
-                  <span>Invoices / Payments: <strong>{impact.invoices}</strong> / <strong>{impact.payments}</strong></span>
+                  <span>Moves — Physical Locations: <strong>{impact.locations}</strong></span>
+                  <span>Moves — Contacts: <strong>{impact.contacts}</strong></span>
+                  <span>Moves — Service Calls: <strong>{impact.service_requests}</strong></span>
+                  <span>Moves — Draft Proposals: <strong>{Math.max(0, impact.proposals - impact.accepted_proposals)}</strong></span>
+                  <span>{reassignFinancials ? "Moves" : "Remains on Source"} — Accepted Proposals: <strong>{impact.accepted_proposals}</strong></span>
+                  <span>{reassignFinancials ? "Moves" : "Follows Proposal"} — Projects: <strong>{impact.projects}</strong></span>
+                  <span>Remains on Source (Legal Audit) — Invoices: <strong>{impact.invoices}</strong></span>
+                  <span>Remains on Source (Legal Audit) — Payments: <strong>{impact.payments}</strong></span>
                 </div>
               </div>
 

@@ -126,6 +126,9 @@ if (existsSync(psqlExe)) {
     runGate("PG17 Parallel Financial Concurrency Stress Test", "node", ["supabase/tests/concurrency-stress.mjs"], {
       env: { ...process.env, GTS_PSQL_BIN: psqlExe, GTS_PG_PORT: "55433", GTS_PG_DB: "gts_sovereign" },
     });
+    runGate("PG17 True Multi-Connection CL-09 & CL-10 Concurrency Test", "node", ["supabase/tests/cl09-cl10-concurrency.mjs"], {
+      env: { ...process.env, GTS_PSQL_BIN: psqlExe, GTS_PG_PORT: "55433", GTS_PG_DB: "gts_sovereign" },
+    });
   } finally {
     try { execFileSync(pgCtl, ["-D", pgData, "-m", "fast", "stop"], { stdio: "ignore" }); } catch {}
     rmSync(pgData, { recursive: true, force: true });

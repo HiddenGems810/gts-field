@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
 import ShiftDetailsDrawer, { type InteractiveShiftRow } from "./ShiftDetailsDrawer";
@@ -197,6 +198,32 @@ export default function ScheduleManpowerPanel({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  const hasUnsavedAssignDraft = Boolean(label.trim() || crewLabel.trim() || notes.trim() || createTasksRaw.trim());
+
+  function requestCloseAssignDrawer() {
+    if (hasUnsavedAssignDraft && typeof window !== "undefined") {
+      if (!window.confirm("Discard unsaved shift assignment details?")) return;
+    }
+    setDrawerOpen(false);
+  }
+
+  useEffect(() => {
+    if (!drawerOpen || typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        requestCloseAssignDrawer();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [drawerOpen, hasUnsavedAssignDraft]);
 
   const horizonRange = useMemo(
     () => buildHorizonRange(weekStart, horizon, customEndDate),
@@ -987,21 +1014,22 @@ export default function ScheduleManpowerPanel({
         </section>
       )}
 
-      {/* === SLIDE-OVER SHIFT EDITOR DRAWER (Matches Client Video 2 Workflow) === */}
-      {drawerOpen && (
+      {/* === SLIDE-OVER SHIFT EDITOR DRAWER (Portaled via shared shift-drawer-backdrop architecture) === */}
+      {drawerOpen && typeof document !== "undefined" && createPortal(
         <div
-          className="gts-drawer-backdrop"
+          className="shift-drawer-backdrop"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerOpen(false);
+            if (e.target === e.currentTarget) requestCloseAssignDrawer();
           }}
         >
-          <div className="gts-drawer-panel sched-shift-drawer" role="dialog" aria-modal="true" aria-label="Assign shift">
-            <div className="gts-drawer-head">
-              <div className="gts-drawer-identity">
-                <strong>Schedule Shift & Notify Crew</strong>
-                <span>{drawerHours.toFixed(1)} hours per day</span>
+          <aside className="shift-drawer-panel" role="dialog" aria-modal="true" aria-label="Schedule Shift and Notify Crew">
+            <div className="shift-drawer-head">
+              <div>
+                <span className="team-kicker">MASTER SCHEDULE · ASSIGN CREW</span>
+                <h2 style={{ margin: "4px 0 0", fontSize: "1.15rem" }}>Schedule Shift &amp; Notify Crew</h2>
+                <p style={{ margin: "2px 0 0" }}>{drawerHours.toFixed(1)} hours per day</p>
               </div>
-              <button type="button" className="gts-drawer-close" aria-label="Close shift editor" onClick={() => setDrawerOpen(false)}>✕</button>
+              <button type="button" className="secondary-inline-btn" style={{ width: "auto" }} aria-label="Close shift editor" onClick={requestCloseAssignDrawer}>✕</button>
             </div>
 
             <form className="hub-stack" style={{ paddingTop: 14 }} onSubmit={handleCreateAssignment}>
@@ -1125,11 +1153,12 @@ export default function ScheduleManpowerPanel({
                 <button type="submit" className="inline-primary" disabled={busy}>
                   {busy ? "Publishing…" : confirmationStatus === "confirmed" ? "Publish & Notify Crew" : "Save Tentative Draft"}
                 </button>
-                <button type="button" className="secondary-inline-btn" onClick={() => setDrawerOpen(false)}>Cancel</button>
+                <button type="button" className="secondary-inline-btn" onClick={requestCloseAssignDrawer}>Cancel</button>
               </div>
             </form>
-          </div>
-        </div>
+          </aside>
+        </div>,
+        document.body,
       )}
 
       {undoBanner && (

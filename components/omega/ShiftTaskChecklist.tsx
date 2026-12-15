@@ -61,13 +61,14 @@ export default function ShiftTaskChecklist({
 
   const progress = summarizeShiftTasks(tasks);
 
-  async function persistManagerDrafts(drafts: ShiftTaskDraft[], successLabel: string) {
+  async function persistManagerDrafts(drafts: (ShiftTaskDraft & { expected_revision?: number })[], successLabel: string) {
     setSavingList(true);
     setSyncError(null);
     setSyncNotice(null);
     try {
       const payload = drafts.map((d, idx) => ({
         ...(d.id ? { id: d.id } : {}),
+        ...(d.expected_revision !== undefined ? { expected_revision: d.expected_revision } : {}),
         description: d.description.trim(),
         sort_order: idx,
         is_removed: Boolean(d.is_removed),
@@ -123,8 +124,8 @@ export default function ShiftTaskChecklist({
   async function handleAddSingle() {
     const parsed = parseMultilineTaskPaste(singleInput);
     if (parsed.length === 0) return;
-    const drafts: ShiftTaskDraft[] = [
-      ...tasks.map((t, idx) => ({ id: t.id, tempKey: t.id, description: t.description, sort_order: idx })),
+    const drafts = [
+      ...tasks.map((t, idx) => ({ id: t.id, tempKey: t.id, description: t.description, sort_order: idx, expected_revision: t.revision })),
       ...parsed.map((desc, idx) => ({
         tempKey: `new-${Date.now()}-${idx}`,
         description: desc,
@@ -141,8 +142,8 @@ export default function ShiftTaskChecklist({
       setSyncError("Paste at least one non-empty task line.");
       return;
     }
-    const drafts: ShiftTaskDraft[] = [
-      ...tasks.map((t, idx) => ({ id: t.id, tempKey: t.id, description: t.description, sort_order: idx })),
+    const drafts = [
+      ...tasks.map((t, idx) => ({ id: t.id, tempKey: t.id, description: t.description, sort_order: idx, expected_revision: t.revision })),
       ...parsed.map((desc, idx) => ({
         tempKey: `paste-${Date.now()}-${idx}`,
         description: desc,
@@ -160,11 +161,12 @@ export default function ShiftTaskChecklist({
     const reordered = [...tasks];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(targetIdx, 0, moved);
-    const drafts: ShiftTaskDraft[] = reordered.map((t, idx) => ({
+    const drafts = reordered.map((t, idx) => ({
       id: t.id,
       tempKey: t.id,
       description: t.description,
       sort_order: idx,
+      expected_revision: t.revision,
     }));
     await persistManagerDrafts(drafts, "Task order updated.");
   }
@@ -175,11 +177,12 @@ export default function ShiftTaskChecklist({
       setSyncError("Task description cannot be empty.");
       return;
     }
-    const drafts: ShiftTaskDraft[] = tasks.map((t, idx) => ({
+    const drafts = tasks.map((t, idx) => ({
       id: t.id,
       tempKey: t.id,
       description: t.id === taskId ? trimmed : t.description,
       sort_order: idx,
+      expected_revision: t.revision,
     }));
     setEditingTaskId(null);
     setEditingText("");
@@ -187,11 +190,12 @@ export default function ShiftTaskChecklist({
   }
 
   async function handleRemoveTask(task: ShiftTaskRow) {
-    const drafts: ShiftTaskDraft[] = tasks.map((t, idx) => ({
+    const drafts = tasks.map((t, idx) => ({
       id: t.id,
       tempKey: t.id,
       description: t.description,
       sort_order: idx,
+      expected_revision: t.revision,
       is_removed: t.id === task.id,
     }));
     await persistManagerDrafts(
@@ -379,7 +383,8 @@ export default function ShiftTaskChecklist({
                         setEditingTaskId(task.id);
                         setEditingText(task.description);
                       }}
-                      disabled={savingList}
+                      disabled={savingList || task.is_completed}
+                      title={task.is_completed ? "Reopen task first to revise completed description with audit history" : "Edit task description"}
                     >
                       Edit
                     </button>
