@@ -38,7 +38,9 @@ begin
   on conflict do nothing;
 
   insert into storage.objects (bucket_id, name, owner)
-  values ('gts-proposals', v_org_id::text || '/cl09a/rev1.pdf', v_admin_id)
+  values
+    ('gts-proposals', v_org_id::text || '/cl09a/rev1.pdf', v_admin_id),
+    ('gts-proposals', v_org_id::text || '/cl09a/bcms-rev1.pdf', v_admin_id)
   on conflict do nothing;
 end;
 $$;
@@ -90,6 +92,20 @@ declare
   v_proj_res jsonb;
   v_proj_row record;
   v_bulk_res jsonb;
+  v_bc_src uuid;
+  v_bc_est_id uuid;
+  v_bc_proj_id uuid;
+  v_bc_merge jsonb;
+  v_bc_loc_id uuid;
+  v_bc_summary jsonb;
+  v_sep_src1 uuid;
+  v_sep_est1 uuid;
+  v_sep_proj1 uuid;
+  v_sep_src2 uuid;
+  v_sep_loc2 uuid;
+  v_sep_est2 uuid;
+  v_sep_proj2 uuid;
+  v_cross_cust_leaks int;
   v_failed boolean;
 begin
   -- =========================================================================
@@ -442,7 +458,156 @@ begin
     raise exception 'P06 FAIL: technician must not be allowed to create proposals';
   end if;
 
-  raise notice 'ALL REQ-CL-09A, REQ-CL-11 & REQ-CL-12 SQL ACCEPTANCE GATES PASSED (B01-B07, C01-C05, P01-P06)';
+  -- =========================================================================
+  -- PART 4: EXACT BANKS COUNTY REPRODUCTION (C06) & SEPARATE LEGAL ENTITY GUARD (C07)
+  -- =========================================================================
+  perform set_config('request.jwt.claim.sub', v_admin_id::text, true);
+
+  -- C06: Banks County synthetic reproduction (0 locations, 1 converted proposal + PDF, 1 linked project, 0 invoices)
+  insert into public.gts_os_customers (
+    organization_id, name, contact_name, contact_email, billing_address, payment_terms, business_classification
+  ) values (
+    v_org_id, 'Synthetic BC Middle School', 'Jason Test', 'jason@synbc.local', 'PO Box 99, Homer GA', 'Net 30', 'end_user'
+  ) returning id into v_bc_src;
+
+  v_est_res := public.gts_os_create_proposal(
+    v_org_id, v_bc_src, 'PROP-SYN-BCMS', 'Banks County - Surveillance Upgrade (Synthetic)',
+    'Synthetic BC Middle School', '712 Thompson St, Homer, GA', 'Full campus upgrade',
+    'pdf_upload', array['surveillance']::text[], 'services', 'lump_sum',
+    6947200, 'tax_exempt', 0, 0, 'Single payment upon completion',
+    '[]'::jsonb, '[]'::jsonb, false, '', 'submitted', null, null
+  );
+  v_bc_est_id := (v_est_res->>'estimate_id')::uuid;
+
+  perform public.gts_os_register_proposal_document(
+    v_org_id, v_bc_est_id, 'GTS-Proposal-Synthetic-BCMS.pdf', 98000,
+    repeat('b', 64), v_org_id::text || '/cl09a/bcms-rev1.pdf'
+  );
+  perform public.gts_os_record_proposal_acceptance(v_org_id, v_bc_est_id, 'Jason Test', 'signed_pdf', 'PO-BC-1');
+  v_proj_res := public.gts_os_convert_estimate_to_project(v_org_id, v_bc_est_id, 'WO-SYN-BCMS', v_tech_id, current_date + 4);
+  v_bc_proj_id := (v_proj_res->>'project_id')::uuid;
+
+  -- Consolidate into Master with same legal billing entity + customer-to-location conversion
+  v_bc_merge := public.gts_os_merge_customers(
+    v_org_id, v_bc_src, v_master_id, 'merge-syn-bcms-exact',
+    '{}'::jsonb, true, null, null,
+    jsonb_build_object(
+      'enabled', true,
+      'label', 'Synthetic BC Middle School',
+      'location_code', 'BC-MS',
+      'address', '712 Thompson St',
+      'city', 'Homer',
+      'state', 'GA',
+      'postal_code', '30547'
+    )
+  );
+  v_bc_loc_id := (v_bc_merge->>'converted_location_id')::uuid;
+
+  select * into v_post_est from public.gts_os_estimates where id = v_bc_est_id;
+  select * into v_proj_row from public.gts_os_projects where id = v_bc_proj_id;
+
+  if v_post_est.customer_id <> v_master_id
+     or v_post_est.status <> 'converted'
+     or v_post_est.subtotal_cents <> 6947200
+     or v_post_est.primary_location_id <> v_bc_loc_id
+     or not (v_bc_loc_id = any(v_post_est.location_ids)) then
+    raise exception 'C06a FAIL: converted proposal identity/value/location not preserved: %', row_to_json(v_post_est);
+  end if;
+
+  if v_proj_row.customer_id <> v_master_id
+     or v_proj_row.contract_base_cents <> 6947200
+     or v_proj_row.primary_location_id <> v_bc_loc_id
+     or not (v_bc_loc_id = any(v_proj_row.location_ids)) then
+    raise exception 'C06b FAIL: linked project identity/value/location not preserved: %', row_to_json(v_proj_row);
+  end if;
+
+  if not exists (select 1 from public.gts_os_proposal_documents where estimate_id = v_bc_est_id and file_name = 'GTS-Proposal-Synthetic-BCMS.pdf') then
+    raise exception 'C06c FAIL: converted proposal PDF lost during consolidation';
+  end if;
+
+  v_bc_summary := public.gts_os_customer_account_summary(v_org_id, v_master_id, v_bc_loc_id);
+  if coalesce((v_bc_summary->>'revised_contract_cents')::bigint, 0) <> 6947200 then
+    raise exception 'C06d FAIL: location-scoped financial summary mismatch: %', v_bc_summary;
+  end if;
+
+  -- C07: Separate legal entity (target_reassign_financials = false) MUST NEVER leak destination locations onto retained proposals/projects!
+  -- Case 7a: Source with 0 locations + converted proposal + project + convert_source_to_location enabled
+  insert into public.gts_os_customers (organization_id, name, contact_name, contact_email, billing_address, payment_terms)
+  values (v_org_id, 'Separate Legal Entity A', 'CFO A', 'cfo@sepa.local', '1 Legal Way', 'Net 30')
+  returning id into v_sep_src1;
+
+  v_est_res := public.gts_os_create_proposal(
+    v_org_id, v_sep_src1, 'PROP-SYN-SEP1', 'Separate Entity Contract A',
+    'Separate Legal Entity A', '1 Legal Way', 'Contract A', 'manual',
+    array['general_service']::text[], 'services', 'lump_sum',
+    300000, 'tax_exempt', 0, 0, 'Single payment upon completion',
+    '[]'::jsonb, '[]'::jsonb, false, '', 'submitted', null, null
+  );
+  v_sep_est1 := (v_est_res->>'estimate_id')::uuid;
+  perform public.gts_os_record_proposal_acceptance(v_org_id, v_sep_est1, 'CFO A', 'signed_pdf', 'PO-SEP1');
+  v_proj_res := public.gts_os_convert_estimate_to_project(v_org_id, v_sep_est1, 'WO-SYN-SEP1', v_tech_id, current_date + 5);
+  v_sep_proj1 := (v_proj_res->>'project_id')::uuid;
+
+  perform public.gts_os_merge_customers(
+    v_org_id, v_sep_src1, v_master_id, 'merge-sep-legal-1',
+    '{}'::jsonb, false, null, null,
+    jsonb_build_object('enabled', true, 'label', 'Separate Entity Site A', 'address', '1 Legal Way')
+  );
+
+  select * into v_post_est from public.gts_os_estimates where id = v_sep_est1;
+  select * into v_proj_row from public.gts_os_projects where id = v_sep_proj1;
+  if v_post_est.customer_id <> v_sep_src1 or v_post_est.primary_location_id is not null then
+    raise exception 'C07a FAIL: retained proposal acquired destination location across legal entities: %', row_to_json(v_post_est);
+  end if;
+  if v_proj_row.customer_id <> v_sep_src1 or v_proj_row.primary_location_id is not null then
+    raise exception 'C07b FAIL: retained project acquired destination location across legal entities: %', row_to_json(v_proj_row);
+  end if;
+
+  -- Case 7b: Source with existing physical location referenced by converted proposal + project
+  insert into public.gts_os_customers (organization_id, name, contact_name, contact_email, billing_address, payment_terms)
+  values (v_org_id, 'Separate Legal Entity B', 'CFO B', 'cfo@sepb.local', '2 Legal Way', 'Net 30')
+  returning id into v_sep_src2;
+
+  insert into public.gts_os_customer_locations (organization_id, customer_id, location_code, label, address, city, state, postal_code, active)
+  values (v_org_id, v_sep_src2, 'SEPB-01', 'Separate Entity Site B', '2 Legal Way', 'Atlanta', 'GA', '30301', true)
+  returning id into v_sep_loc2;
+
+  v_est_res := public.gts_os_create_proposal(
+    v_org_id, v_sep_src2, 'PROP-SYN-SEP2', 'Separate Entity Contract B',
+    'Separate Entity Site B', '2 Legal Way', 'Contract B', 'manual',
+    array['general_service']::text[], 'services', 'lump_sum',
+    400000, 'tax_exempt', 0, 0, 'Single payment upon completion',
+    '[]'::jsonb, '[]'::jsonb, false, '', 'submitted', v_sep_loc2, array[v_sep_loc2]
+  );
+  v_sep_est2 := (v_est_res->>'estimate_id')::uuid;
+  perform public.gts_os_record_proposal_acceptance(v_org_id, v_sep_est2, 'CFO B', 'signed_pdf', 'PO-SEP2');
+  v_proj_res := public.gts_os_convert_estimate_to_project(v_org_id, v_sep_est2, 'WO-SYN-SEP2', v_tech_id, current_date + 6);
+  v_sep_proj2 := (v_proj_res->>'project_id')::uuid;
+
+  perform public.gts_os_merge_customers(
+    v_org_id, v_sep_src2, v_master_id, 'merge-sep-legal-2',
+    '{}'::jsonb, false, null, null, null
+  );
+
+  -- Global cross-customer location ownership invariant across ALL estimates & projects in org!
+  select count(*) into v_cross_cust_leaks
+  from (
+    select e.id
+    from public.gts_os_estimates e
+    join public.gts_os_customer_locations l on l.id = e.primary_location_id
+    where e.organization_id = v_org_id and l.customer_id <> e.customer_id
+    union all
+    select p.id
+    from public.gts_os_projects p
+    join public.gts_os_customer_locations l on l.id = p.primary_location_id
+    where p.organization_id = v_org_id and l.customer_id <> p.customer_id
+  ) leaks;
+
+  if v_cross_cust_leaks <> 0 then
+    raise exception 'C07c FAIL: detected % cross-customer location ownership leak(s) after restructuring!', v_cross_cust_leaks;
+  end if;
+
+  raise notice 'ALL REQ-CL-09A, REQ-CL-11 & REQ-CL-12 SQL ACCEPTANCE GATES PASSED (B01-B07, C01-C07, P01-P06)';
 end;
 $$;
 
