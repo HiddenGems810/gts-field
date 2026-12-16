@@ -105,6 +105,8 @@ declare
   v_sep_loc2 uuid;
   v_sep_est2 uuid;
   v_sep_proj2 uuid;
+  v_sep_moving_proj2 uuid;
+  v_moving_proj_row record;
   v_cross_cust_leaks int;
   v_failed boolean;
 begin
@@ -563,7 +565,8 @@ begin
     raise exception 'C07b FAIL: retained project acquired destination location across legal entities: %', row_to_json(v_proj_row);
   end if;
 
-  -- Case 7b: Source with existing physical location referenced by converted proposal + project
+  -- Case 7b + C08: Source with existing physical location referenced by BOTH a retained converted proposal+project
+  -- AND a standalone moving project (estimate_id is null) -> moving project MUST remap to cloned successor location!
   insert into public.gts_os_customers (organization_id, name, contact_name, contact_email, billing_address, payment_terms)
   values (v_org_id, 'Separate Legal Entity B', 'CFO B', 'cfo@sepb.local', '2 Legal Way', 'Net 30')
   returning id into v_sep_src2;
@@ -584,10 +587,35 @@ begin
   v_proj_res := public.gts_os_convert_estimate_to_project(v_org_id, v_sep_est2, 'WO-SYN-SEP2', v_tech_id, current_date + 6);
   v_sep_proj2 := (v_proj_res->>'project_id')::uuid;
 
+  -- Standalone moving project (estimate_id is null) referencing v_sep_loc2
+  insert into public.gts_os_projects (
+    organization_id, customer_id, estimate_id, project_code, proposal_title, status,
+    contract_base_cents, primary_location_id, location_ids
+  ) values (
+    v_org_id, v_sep_src2, null, 'PRJ-SYN-MOV-C08', 'Standalone Service Project at Site B', 'planning',
+    75000, v_sep_loc2, array[v_sep_loc2]
+  ) returning id into v_sep_moving_proj2;
+
   perform public.gts_os_merge_customers(
     v_org_id, v_sep_src2, v_master_id, 'merge-sep-legal-2',
     '{}'::jsonb, false, null, null, null
   );
+
+  -- C08: Moving standalone project must move to v_master_id AND remap primary_location_id + location_ids to cloned successor!
+  select * into v_moving_proj_row from public.gts_os_projects where id = v_sep_moving_proj2;
+  if v_moving_proj_row.customer_id <> v_master_id
+     or v_moving_proj_row.primary_location_id is null
+     or v_moving_proj_row.primary_location_id = v_sep_loc2
+     or not exists (
+       select 1 from public.gts_os_customer_locations l
+       where l.id = v_moving_proj_row.primary_location_id
+         and l.customer_id = v_master_id
+         and l.active = true
+     )
+     or (v_sep_loc2 = any(v_moving_proj_row.location_ids))
+     or not (v_moving_proj_row.primary_location_id = any(v_moving_proj_row.location_ids)) then
+    raise exception 'C08 FAIL: moving standalone project did not remap to active cloned successor location under master: %', row_to_json(v_moving_proj_row);
+  end if;
 
   -- Global cross-customer location ownership invariant across ALL estimates & projects in org!
   select count(*) into v_cross_cust_leaks

@@ -7,7 +7,7 @@ import {
   formatLocationAddress,
   getClassificationLabel,
   normalizeBusinessClassification,
-} from "../lib/customer-classifications";
+} from "../lib/customer-classifications.ts";
 
 describe("REQ-CL-11 Customer Business Classifications", () => {
   it("exposes the 5 canonical categories with Uncategorized fallback", () => {

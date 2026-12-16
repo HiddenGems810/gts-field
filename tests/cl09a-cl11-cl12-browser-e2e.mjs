@@ -5,7 +5,7 @@
  * local Supabase (http://127.0.0.1:54321) with synthetic records exclusively.
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
@@ -91,8 +91,18 @@ async function run() {
   const sepProjId = randomUUID();
   const portalRowId = randomUUID();
 
-  // Seed realistic synthetic Banks County reproduction + classification candidates + separate legal entity
+  // Upload a real synthetic PDF binary to private local Supabase Storage (gts-proposals) with verified SHA-256
   const pdfPath = `${orgId}/${bcmsEstId}/rev1.pdf`;
+  const samplePdfBytes = Buffer.from(
+    `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n% Synthetic GTS Proposal ${suffix}\n%%EOF\n`,
+    "utf8",
+  );
+  const expectedPdfSha256 = createHash("sha256").update(samplePdfBytes).digest("hex");
+  const { error: uploadErr } = await adminClient.storage
+    .from("gts-proposals")
+    .upload(pdfPath, samplePdfBytes, { contentType: "application/pdf", upsert: true });
+  assert.ifError(uploadErr);
+
   runLocalDbSql(`
     insert into public.gts_field_organizations (id, slug, name)
     values ('${orgId}', 'cl09a-${suffix}', 'CL09A Synthetic Org ${suffix}');
@@ -123,11 +133,8 @@ async function run() {
       ('${bcmsEstId}', '${orgId}', '${bcmsSourceId}', 'PROP-BCMS-${suffix}', 'Banks County - Surveillance Upgrade (Synth)', 'Synth BC Middle School', '712 Thompson St, Homer, GA', 'converted', 6947200, 0, 0, 6947200),
       ('${sepEstId}', '${orgId}', '${sepEntityId}', 'PROP-SEP-${suffix}', 'Separate Entity Converted Contract', 'Synth Separate Legal LLC', '300 Legal Blvd', 'converted', 250000, 0, 0, 250000);
 
-    insert into storage.objects (bucket_id, name, owner)
-    values ('gts-proposals', '${pdfPath}', '${adminUser.id}');
-
     insert into public.gts_os_proposal_documents (organization_id, estimate_id, revision_number, file_name, media_type, byte_size, sha256_hex, object_path, scan_status, is_accepted_revision, uploaded_by)
-    values ('${orgId}', '${bcmsEstId}', 1, 'GTS-Proposal-Synth-BCMS.pdf', 'application/pdf', 98400, repeat('c', 64), '${pdfPath}', 'clean', true, '${adminUser.id}');
+    values ('${orgId}', '${bcmsEstId}', 1, 'GTS-Proposal-Synth-BCMS.pdf', 'application/pdf', ${samplePdfBytes.byteLength}, '${expectedPdfSha256}', '${pdfPath}', 'clean', true, '${adminUser.id}');
 
     insert into public.gts_os_projects (id, organization_id, customer_id, estimate_id, work_order_id, project_code, proposal_title, status, contract_base_cents) values
       ('${bcmsProjId}', '${orgId}', '${bcmsSourceId}', '${bcmsEstId}', '${bcmsWoId}', 'PRJ-BCMS-${suffix}', 'Banks County - Surveillance Upgrade (Synth)', 'in_field', 6947200),
@@ -240,7 +247,26 @@ async function run() {
     assert.equal(parsed.proj_loc, parsed.est_loc, "Linked project must inherit exact converted location");
     assert.equal(parsed.pdf_count, 1, "Proposal PDF must remain preserved");
     assert.equal(parsed.portal_customer, bcmsSourceId, "Client Portal permissions must NEVER silently transfer");
-    console.log("PASS [4/6] REQ-CL-09A synthetic Banks County (converted proposal + project + PDF + portal safeguard) verified in Chromium + DB");
+
+    // Verify ACTUAL PDF binary retrieval & SHA-256 content preservation via authenticated signed URL (not just metadata!)
+    const authedClient = createClient(SUPABASE_URL, ANON_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${adminJwt}` } },
+    });
+    const { data: signedData, error: signErr } = await authedClient.storage
+      .from("gts-proposals")
+      .createSignedUrl(pdfPath, 120);
+    assert.ifError(signErr);
+    assert.ok(signedData?.signedUrl, "Authenticated admin must obtain a signed URL for the consolidated proposal PDF");
+    const pdfResp = await fetch(signedData.signedUrl);
+    assert.equal(pdfResp.status, 200, `Expected HTTP 200 fetching consolidated PDF, got ${pdfResp.status}`);
+    const retrievedBytes = Buffer.from(await pdfResp.arrayBuffer());
+    assert.equal(retrievedBytes.byteLength, samplePdfBytes.byteLength, "Retrieved PDF byte length must match original");
+    assert.ok(retrievedBytes.subarray(0, 8).toString("utf8").startsWith("%PDF-1.4"), "Retrieved file must preserve %PDF-1.4 header");
+    const retrievedSha256 = createHash("sha256").update(retrievedBytes).digest("hex");
+    assert.equal(retrievedSha256, expectedPdfSha256, "Retrieved PDF SHA-256 digest must match original byte-for-byte");
+
+    console.log("PASS [4/6] REQ-CL-09A synthetic Banks County (converted proposal + project + real PDF byte/SHA-256 retrieval + portal safeguard) verified");
 
     // 5. REQ-CL-12 Proposal Site Location Selection + Multi-Location Persistence + Project Carry-Forward
     await page.goto("/workspace/pipeline?section=proposals");

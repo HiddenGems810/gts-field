@@ -57,7 +57,69 @@ Captured from live Supabase `soyispnlyjaudagosvcv` (19/19 migrations):
 
 ---
 
-## 5. Rollback / Recovery Reference
+## 5. Targeted Customer Restructuring Recovery Procedure (Without Full DB Restore)
 
-- Source accounts are **never deleted**; every consolidation writes an immutable record to `gts_os_customer_restructures` and `gts_field_audit_events`.
-- If executed against the wrong destination account or legal-entity setting, restore `soyispnlyjaudagosvcv` to the pre-consolidation backup timestamp recorded in Section 2.
+Because source accounts are **never deleted** and every consolidation writes an authoritative record to `public.gts_os_customer_restructures` (with `source_customer_id`, `destination_customer_id`, `summary->>'converted_location_id'`, and timestamp), an accidental or misconfigured single-account consolidation can be reversed surgically without rolling back unrelated production work:
+
+1. **Locate the Restructure Audit Record (Read-Only):**
+   ```sql
+   select id, created_at, source_customer_id, destination_customer_id, status, summary
+   from public.gts_os_customer_restructures
+   where source_customer_id = '<source_customer_id>'
+   order by created_at desc
+   limit 5;
+   ```
+2. **Capture Pre-Recovery Snapshot:** Export the affected rows (`gts_os_customers`, `gts_os_customer_locations`, `gts_os_estimates`, `gts_os_projects`, `gts_os_service_requests`) for the specific `source_customer_id` and `converted_location_id` before executing recovery.
+3. **Execute Targeted Forward-Recovery Transaction (Admin / DBA Reviewed):**
+   ```sql
+   begin;
+     -- 1) Restore source customer to active (table owner / migration role; never weakens authenticated privileges)
+     update public.gts_os_customers
+     set status = 'active',
+         merged_into_customer_id = null,
+         merged_at = null,
+         merged_by = null,
+         archived_at = null,
+         archived_by = null,
+         archive_reason = '',
+         updated_at = now(),
+         version = version + 1
+     where id = '<source_customer_id>';
+
+     -- 2) Reassign moved proposals, projects, and service calls linked to the converted_location_id back to source
+     update public.gts_os_estimates
+     set customer_id = '<source_customer_id>',
+         primary_location_id = null,
+         location_ids = array_remove(coalesce(location_ids, '{}'::uuid[]), '<converted_location_id>'::uuid)
+     where customer_id = '<destination_customer_id>'
+       and primary_location_id = '<converted_location_id>'::uuid;
+
+     update public.gts_os_projects
+     set customer_id = '<source_customer_id>',
+         primary_location_id = null,
+         location_ids = array_remove(coalesce(location_ids, '{}'::uuid[]), '<converted_location_id>'::uuid)
+     where customer_id = '<destination_customer_id>'
+       and primary_location_id = '<converted_location_id>'::uuid;
+
+     update public.gts_os_service_requests
+     set customer_id = '<source_customer_id>',
+         location_id = null
+     where customer_id = '<destination_customer_id>'
+       and location_id = '<converted_location_id>'::uuid;
+
+     -- 3) Deactivate the temporary converted location row (preserving audit history, no hard delete)
+     update public.gts_os_customer_locations
+     set active = false,
+         site_notes = trim(coalesce(site_notes, '') || ' [Reversed via targeted restructure recovery]')
+     where id = '<converted_location_id>'::uuid;
+
+     -- 4) Record an explicit recovery audit event
+     insert into public.gts_field_audit_events (organization_id, entity_type, entity_id, action, details)
+     select organization_id, 'customer', id, 'customer_merge_reversed',
+            jsonb_build_object('restructure_id', '<restructure_id>', 'converted_location_id', '<converted_location_id>')
+     from public.gts_os_customers
+     where id = '<source_customer_id>';
+   commit;
+   ```
+4. **Post-Recovery Reconciliation:** Verify zero cross-customer location leaks (`gts_os_estimates` / `gts_os_projects` joining `gts_os_customer_locations` where `l.customer_id <> record.customer_id`) and confirm `gts_os_customer_account_summary()` matches pre-consolidation totals.
+5. **Full Database Restore Fallback:** Reserve full Supabase PITR / backup restoration (Section 2) only for multi-account or catastrophic data-integrity incidents where targeted reversal is insufficient.
