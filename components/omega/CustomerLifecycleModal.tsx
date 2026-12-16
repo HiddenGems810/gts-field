@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { CUSTOMER_CLASSIFICATIONS, normalizeBusinessClassification } from "@/lib/customer-classifications";
 import type { CustomerLocationRow } from "./CustomerProfilePanel";
 
 export type CustomerLifecycleRecord = {
@@ -14,6 +15,7 @@ export type CustomerLifecycleRecord = {
   payment_terms: string;
   tax_exempt: boolean;
   account_tier?: string;
+  business_classification?: string;
   master_agreement_ref?: string;
   status?: "active" | "archived" | "merged" | string;
   archived_at?: string | null;
@@ -83,6 +85,9 @@ export default function CustomerLifecycleModal({
   // Edit form state
   const [editName, setEditName] = useState(customer.name);
   const [editTier, setEditTier] = useState(customer.account_tier || "standard");
+  const [editClassification, setEditClassification] = useState(
+    normalizeBusinessClassification(customer.business_classification),
+  );
   const [editContact, setEditContact] = useState(customer.contact_name);
   const [editEmail, setEditEmail] = useState(customer.contact_email);
   const [editAddress, setEditAddress] = useState(customer.billing_address);
@@ -97,15 +102,30 @@ export default function CustomerLifecycleModal({
   // Delete state
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
 
-  // Merge state
-  const activeMasterCandidates = useMemo(
-    () =>
-      allCustomers.filter(
-        (c) => c.id !== customer.id && (c.status ?? "active") === "active",
-      ),
-    [allCustomers, customer.id],
-  );
+  // Merge state (REQ-CL-09A: inline master creation + customer-to-location conversion)
+  const [createdMasters, setCreatedMasters] = useState<CustomerLifecycleRecord[]>([]);
+  const activeMasterCandidates = useMemo(() => {
+    const mergedList = [...createdMasters, ...allCustomers];
+    const seen = new Set<string>();
+    return mergedList.filter((c) => {
+      if (c.id === customer.id || (c.status ?? "active") !== "active") return false;
+      if (seen.has(c.id)) return false;
+      seen.add(c.id);
+      return true;
+    });
+  }, [allCustomers, createdMasters, customer.id]);
+
   const [destCustomerId, setDestCustomerId] = useState(activeMasterCandidates[0]?.id ?? "");
+  const [showCreateMaster, setShowCreateMaster] = useState(false);
+  const [newMasterName, setNewMasterName] = useState("");
+  const [newMasterClassification, setNewMasterClassification] = useState(
+    normalizeBusinessClassification(customer.business_classification),
+  );
+  const [newMasterContact, setNewMasterContact] = useState(customer.contact_name || "");
+  const [newMasterEmail, setNewMasterEmail] = useState(customer.contact_email || "");
+  const [newMasterBillingAddress, setNewMasterBillingAddress] = useState(customer.billing_address || "");
+  const [creatingMaster, setCreatingMaster] = useState(false);
+
   const [locationResolution, setLocationResolution] = useState<Record<string, string>>({});
   const [reassignFinancials, setReassignFinancials] = useState(false);
   const [confirmMerge, setConfirmMerge] = useState(false);
@@ -118,6 +138,17 @@ export default function CustomerLifecycleModal({
     () => allLocations.filter((l) => l.customer_id === destCustomerId && l.active),
     [allLocations, destCustomerId],
   );
+
+  // Customer-to-location conversion state (auto-enabled when source has 0 physical locations)
+  const [convertToLocation, setConvertToLocation] = useState(sourceLocations.length === 0);
+  const [convLabel, setConvLabel] = useState(customer.name);
+  const [convCode, setConvCode] = useState("");
+  const [convAddress, setConvAddress] = useState("");
+  const [convCity, setConvCity] = useState("");
+  const [convState, setConvState] = useState("GA");
+  const [convZip, setConvZip] = useState("");
+  const [convContactName, setConvContactName] = useState(customer.contact_name || "");
+  const [convContactEmail, setConvContactEmail] = useState(customer.contact_email || "");
 
   useEffect(() => {
     if (mode === "edit" || mode === "restore") {
@@ -167,6 +198,7 @@ export default function CustomerLifecycleModal({
         target_account_tier: editTier,
         target_master_agreement_ref: editAgreementRef.trim(),
         target_expected_version: customer.version ?? null,
+        target_business_classification: editClassification,
       });
       if (rpcErr) throw new Error(rpcErr.message);
       await onCompleted(`Updated customer "${editName.trim()}". Historical contracts and invoices remain intact.`);
@@ -248,10 +280,50 @@ export default function CustomerLifecycleModal({
     }
   }
 
+  async function handleCreateInlineMaster() {
+    if (newMasterName.trim().length < 2) {
+      setError("Master account name must be at least 2 characters.");
+      return;
+    }
+    setCreatingMaster(true);
+    setError(null);
+    try {
+      const { data, error: insErr } = await createSupabaseBrowserClient()
+        .from("gts_os_customers")
+        .insert({
+          organization_id: organizationId,
+          name: newMasterName.trim(),
+          account_tier: "regional",
+          business_classification: newMasterClassification,
+          contact_name: newMasterContact.trim() || "Primary Contact",
+          contact_email: newMasterEmail.trim() || "billing@customer.local",
+          billing_address: newMasterBillingAddress.trim() || "Address pending",
+          payment_terms: customer.payment_terms || "Net 30",
+        })
+        .select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,business_classification,master_agreement_ref,status,version")
+        .single();
+      if (insErr || !data) throw new Error(insErr?.message ?? "Could not create master customer account.");
+      const created = data as CustomerLifecycleRecord;
+      setCreatedMasters((prev) => [created, ...prev]);
+      setDestCustomerId(created.id);
+      setLocationResolution({});
+      setShowCreateMaster(false);
+      setNewMasterName("");
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : "Could not create master account.");
+    } finally {
+      setCreatingMaster(false);
+    }
+  }
+
   async function handleMergeSubmit(e: FormEvent) {
     e.preventDefault();
     if (!destCustomerId) {
-      setError("Select an active destination master customer account.");
+      setError("Select or create an active destination master customer account.");
+      return;
+    }
+    if (convertToLocation && convAddress.trim().length < 3) {
+      setError("Enter the verified physical site address before converting this customer into a location.");
       return;
     }
     if (!confirmMerge) {
@@ -261,12 +333,26 @@ export default function CustomerLifecycleModal({
     setBusy(true);
     setError(null);
     try {
-      const destCustomer = allCustomers.find((c) => c.id === destCustomerId);
+      const destCustomer = activeMasterCandidates.find((c) => c.id === destCustomerId);
       const idempotencyKey = `merge-${customer.id}-${destCustomerId}-v${customer.version ?? 1}-dv${destCustomer?.version ?? 1}`;
       const cleanMap: Record<string, string> = {};
       for (const [srcLocId, dstLocId] of Object.entries(locationResolution)) {
         if (dstLocId) cleanMap[srcLocId] = dstLocId;
       }
+      const convertPayload = convertToLocation
+        ? {
+            enabled: true,
+            label: convLabel.trim() || customer.name,
+            location_code: convCode.trim(),
+            address: convAddress.trim(),
+            city: convCity.trim(),
+            state: convState.trim(),
+            postal_code: convZip.trim(),
+            site_contact_name: convContactName.trim(),
+            site_contact_email: convContactEmail.trim(),
+          }
+        : null;
+
       const { data, error: rpcErr } = await createSupabaseBrowserClient().rpc("gts_os_merge_customers", {
         target_organization_id: organizationId,
         target_source_customer_id: customer.id,
@@ -276,11 +362,13 @@ export default function CustomerLifecycleModal({
         target_reassign_financials: reassignFinancials,
         target_expected_source_version: customer.version ?? null,
         target_expected_destination_version: destCustomer?.version ?? null,
+        target_convert_source_to_location: convertPayload,
       });
       if (rpcErr) throw new Error(rpcErr.message);
       const res = (data ?? {}) as {
         status?: string;
         portal_review_required?: boolean;
+        converted_location_id?: string | null;
         summary?: {
           destination_name?: string;
           locations_moved?: number;
@@ -299,8 +387,9 @@ export default function CustomerLifecycleModal({
         (s.blocked_invoices ?? 0) > 0
           ? ` ${s.blocked_invoices} historical invoice(s) kept on preserved merged record for legal billing integrity.`
           : "";
+      const locNote = res.converted_location_id ? ` Converted "${convLabel.trim() || customer.name}" into a physical site location.` : "";
       await onCompleted(
-        `Consolidated "${customer.name}" into "${s.destination_name ?? "master account"}" (${s.locations_moved ?? 0} location(s) moved, ${s.locations_merged ?? 0} merged, ${s.projects_moved ?? 0} project(s), ${s.proposals_moved ?? 0} proposal(s), ${s.service_calls_moved ?? 0} service call(s)).${finNote}${portalNote}`,
+        `Consolidated "${customer.name}" into "${s.destination_name ?? destCustomer?.name ?? "master account"}" (${s.locations_moved ?? 0} location(s), ${s.projects_moved ?? 0} project(s), ${s.proposals_moved ?? 0} proposal(s), ${s.service_calls_moved ?? 0} service call(s)).${locNote}${finNote}${portalNote}`,
       );
       onClose();
     } catch (ex) {
@@ -360,22 +449,33 @@ export default function CustomerLifecycleModal({
               </label>
               <div className="onboarding-grid">
                 <label className="onboarding-field">
-                  <span>ACCOUNT CLASSIFICATION</span>
+                  <span>BUSINESS CLASSIFICATION</span>
+                  <select
+                    value={editClassification}
+                    onChange={(e) => setEditClassification(normalizeBusinessClassification(e.target.value))}
+                  >
+                    {CUSTOMER_CLASSIFICATIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>{opt.singular}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="onboarding-field">
+                  <span>ACCOUNT STRUCTURE</span>
                   <select value={editTier} onChange={(e) => setEditTier(e.target.value)}>
                     <option value="standard">Standard (Single Location)</option>
                     <option value="regional">Regional Multi-Site</option>
                     <option value="national">National Account (60+ Locations)</option>
                   </select>
                 </label>
-                <label className="onboarding-field">
-                  <span>PAYMENT TERMS</span>
-                  <select value={editTerms} onChange={(e) => setEditTerms(e.target.value)}>
-                    <option value="Due on receipt">Due on receipt</option>
-                    <option value="Net 15">Net 15</option>
-                    <option value="Net 30">Net 30</option>
-                  </select>
-                </label>
               </div>
+              <label className="onboarding-field">
+                <span>PAYMENT TERMS</span>
+                <select value={editTerms} onChange={(e) => setEditTerms(e.target.value)}>
+                  <option value="Due on receipt">Due on receipt</option>
+                  <option value="Net 15">Net 15</option>
+                  <option value="Net 30">Net 30</option>
+                </select>
+              </label>
               <div className="onboarding-grid">
                 <label className="onboarding-field">
                   <span>PRIMARY CONTACT</span>
@@ -477,11 +577,11 @@ export default function CustomerLifecycleModal({
                     Choose <strong>Consolidate into Master Account</strong> to move sites and jobs under a parent customer (e.g., reorganizing separate county sites under one master account), or <strong>Archive Customer</strong> to hide it while retaining full history.
                   </p>
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "flex-end", paddingTop: 8, borderTop: "1px solid var(--line)" }}>
-                    <button type="button" className="secondary-inline-btn" onClick={() => onSwitchMode("merge")} style={{ width: "auto" }}>
-                      Consolidate into Master →
-                    </button>
-                    <button type="button" className="inline-primary" onClick={() => onSwitchMode("archive")} style={{ width: "auto" }}>
+                    <button type="button" className="secondary-inline-btn" onClick={() => onSwitchMode("archive")} style={{ width: "auto" }}>
                       Archive Instead
+                    </button>
+                    <button type="button" className="inline-primary" onClick={() => onSwitchMode("merge")} style={{ width: "auto" }}>
+                      Consolidate into Master Account →
                     </button>
                   </div>
                 </>
@@ -529,17 +629,154 @@ export default function CustomerLifecycleModal({
                 Consolidate <strong>{customer.name}</strong> into an existing active Master Customer Account. The source account is preserved as a traceable <strong>Merged</strong> historical record rather than deleted.
               </p>
 
-              <label className="onboarding-field">
-                <span>DESTINATION MASTER CUSTOMER ACCOUNT</span>
-                <select value={destCustomerId} onChange={(e) => { setDestCustomerId(e.target.value); setLocationResolution({}); }} required>
-                  {activeMasterCandidates.length === 0 && <option value="">No other active customer accounts available</option>}
-                  {activeMasterCandidates.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({(c.account_tier || "standard").toUpperCase()})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div style={{ display: "grid", gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="team-kicker" style={{ margin: 0 }}>1. DESTINATION MASTER CUSTOMER ACCOUNT</span>
+                  <button
+                    type="button"
+                    className="secondary-inline-btn"
+                    onClick={() => setShowCreateMaster((v) => !v)}
+                    style={{ width: "auto", minHeight: 32, padding: "4px 10px", fontSize: 12 }}
+                  >
+                    {showCreateMaster ? "Cancel New Master" : "+ Create New Master Account"}
+                  </button>
+                </div>
+
+                {showCreateMaster ? (
+                  <div className="pipeline-subcard" style={{ display: "grid", gap: 10 }}>
+                    <span className="team-kicker">NEW MASTER CUSTOMER ACCOUNT</span>
+                    <div className="onboarding-grid">
+                      <label className="onboarding-field">
+                        <span>MASTER ACCOUNT NAME</span>
+                        <input
+                          value={newMasterName}
+                          onChange={(e) => setNewMasterName(e.target.value)}
+                          placeholder="e.g. Banks County Board of Education"
+                        />
+                      </label>
+                      <label className="onboarding-field">
+                        <span>BUSINESS CLASSIFICATION</span>
+                        <select
+                          value={newMasterClassification}
+                          onChange={(e) => setNewMasterClassification(normalizeBusinessClassification(e.target.value))}
+                        >
+                          {CUSTOMER_CLASSIFICATIONS.map((opt) => (
+                            <option key={opt.code} value={opt.code}>{opt.singular}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="onboarding-grid">
+                      <label className="onboarding-field">
+                        <span>PRIMARY CONTACT</span>
+                        <input value={newMasterContact} onChange={(e) => setNewMasterContact(e.target.value)} placeholder="District / Corporate Contact" />
+                      </label>
+                      <label className="onboarding-field">
+                        <span>CONTACT EMAIL</span>
+                        <input type="email" value={newMasterEmail} onChange={(e) => setNewMasterEmail(e.target.value)} placeholder="ap@organization.gov" />
+                      </label>
+                    </div>
+                    <label className="onboarding-field">
+                      <span>CORPORATE BILLING ADDRESS</span>
+                      <input value={newMasterBillingAddress} onChange={(e) => setNewMasterBillingAddress(e.target.value)} placeholder="Corporate headquarters / billing address" />
+                    </label>
+                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        className="inline-primary"
+                        disabled={creatingMaster || newMasterName.trim().length < 2}
+                        onClick={handleCreateInlineMaster}
+                        style={{ width: "auto" }}
+                      >
+                        {creatingMaster ? "Creating Master…" : "Create & Select Master Account"}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="onboarding-field">
+                    <select value={destCustomerId} onChange={(e) => { setDestCustomerId(e.target.value); setLocationResolution({}); }} required>
+                      {activeMasterCandidates.length === 0 && <option value="">No other active customer accounts — click &ldquo;+ Create New Master Account&rdquo;</option>}
+                      {activeMasterCandidates.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({(c.account_tier || "standard").toUpperCase()})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+
+              {/* REQ-CL-09A: Convert standalone site customer into a physical location under the master */}
+              <div className="pipeline-subcard" style={{ display: "grid", gap: 10 }}>
+                <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={convertToLocation}
+                    onChange={(e) => setConvertToLocation(e.target.checked)}
+                    style={{ width: 18, height: 18, marginTop: 2 }}
+                  />
+                  <span>
+                    <strong>Convert &ldquo;{customer.name}&rdquo; into a physical site location under the Master Account</strong>
+                    <span style={{ display: "block", fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                      {sourceLocations.length === 0
+                        ? "Recommended: this customer has no physical location records yet. Converting it creates a site under the master account and links its proposals, projects, and service calls."
+                        : "Optional: create an additional physical location under the master account for any unlocated proposals or projects."}
+                    </span>
+                  </span>
+                </label>
+
+                {convertToLocation && (
+                  <div style={{ display: "grid", gap: 10, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
+                    <div className="onboarding-grid">
+                      <label className="onboarding-field">
+                        <span>PHYSICAL SITE NAME</span>
+                        <input value={convLabel} onChange={(e) => setConvLabel(e.target.value)} required placeholder="e.g. Banks County Middle School" />
+                      </label>
+                      <label className="onboarding-field">
+                        <span>SITE CODE (OPTIONAL)</span>
+                        <input value={convCode} onChange={(e) => setConvCode(e.target.value)} placeholder="e.g. BC-MS" />
+                      </label>
+                    </div>
+                    <label className="onboarding-field">
+                      <span>PHYSICAL SITE STREET ADDRESS (REQUIRED)</span>
+                      <input
+                        value={convAddress}
+                        onChange={(e) => setConvAddress(e.target.value)}
+                        required
+                        placeholder="Enter verified physical job site address (do not assume billing address)"
+                      />
+                      {customer.billing_address && (
+                        <small style={{ color: "var(--muted)" }}>
+                          Source billing address on file: {customer.billing_address} — verify physical street address separately.
+                        </small>
+                      )}
+                    </label>
+                    <div className="onboarding-grid">
+                      <label className="onboarding-field">
+                        <span>CITY</span>
+                        <input value={convCity} onChange={(e) => setConvCity(e.target.value)} placeholder="Homer" />
+                      </label>
+                      <label className="onboarding-field">
+                        <span>STATE / ZIP</span>
+                        <div style={{ display: "grid", gridTemplateColumns: "80px 1fr", gap: 8 }}>
+                          <input value={convState} onChange={(e) => setConvState(e.target.value)} placeholder="GA" />
+                          <input value={convZip} onChange={(e) => setConvZip(e.target.value)} placeholder="30547" />
+                        </div>
+                      </label>
+                    </div>
+                    <div className="onboarding-grid">
+                      <label className="onboarding-field">
+                        <span>SITE CONTACT</span>
+                        <input value={convContactName} onChange={(e) => setConvContactName(e.target.value)} placeholder="On-site contact name" />
+                      </label>
+                      <label className="onboarding-field">
+                        <span>SITE CONTACT EMAIL</span>
+                        <input type="email" value={convContactEmail} onChange={(e) => setConvContactEmail(e.target.value)} placeholder="site@organization.gov" />
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className="pipeline-subcard" style={{ display: "grid", gap: 8 }}>
                 <span className="team-kicker">CONSOLIDATION PREVIEW · WHAT MOVES VS. WHAT REMAINS</span>
