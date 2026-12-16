@@ -3,6 +3,13 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { parseBulkLocationsCsv } from "@/lib/omega-scheduling";
+import {
+  CUSTOMER_CLASSIFICATIONS,
+  computeClassificationCounts,
+  getClassificationLabel,
+  normalizeBusinessClassification,
+  type CustomerBusinessClassification,
+} from "@/lib/customer-classifications";
 import CustomerLifecycleModal, { type CustomerLifecycleMode, type CustomerLifecycleRecord } from "./CustomerLifecycleModal";
 
 export type CustomerLocationRow = {
@@ -116,6 +123,10 @@ export default function CustomerProfilePanel({
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"active" | "archived" | "merged">("active");
+  const [classificationFilter, setClassificationFilter] = useState<"all" | CustomerBusinessClassification>("all");
+  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkTargetClass, setBulkTargetClass] = useState<CustomerBusinessClassification>("end_user");
   const [showAddCustomer, setShowAddCustomer] = useState(false);
   const [lifecycleModal, setLifecycleModal] = useState<CustomerLifecycleMode | null>(null);
 
@@ -135,6 +146,7 @@ export default function CustomerProfilePanel({
   // New customer form
   const [newName, setNewName] = useState("");
   const [newTier, setNewTier] = useState<"standard" | "regional" | "national">("standard");
+  const [newClassification, setNewClassification] = useState<CustomerBusinessClassification>("uncategorized");
   const [newContact, setNewContact] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newAddress, setNewAddress] = useState("");
@@ -221,22 +233,24 @@ export default function CustomerProfilePanel({
           organization_id: organizationId,
           name: newName.trim(),
           account_tier: newTier,
+          business_classification: newClassification,
           contact_name: newContact.trim() || "Primary Contact",
           contact_email: newEmail.trim() || "billing@customer.local",
           billing_address: newAddress.trim() || "Address on file",
           payment_terms: newTerms.trim() || "Net 30",
         })
-        .select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,master_agreement_ref")
+        .select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,business_classification,master_agreement_ref,status,version")
         .single();
       if (error || !data) throw new Error(error?.message || "Could not create customer.");
       onCustomerCreated(data as CustomerRecord);
       setNewName("");
+      setNewClassification("uncategorized");
       setNewContact("");
       setNewEmail("");
       setNewAddress("");
       setShowAddCustomer(false);
       setSelectedCustomerId(data.id);
-      setStatusMsg(`Customer "${data.name}" saved.`);
+      setStatusMsg(`Customer "${data.name}" saved (${getClassificationLabel(data.business_classification, true)}).`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not create customer.");
     } finally {
@@ -327,15 +341,23 @@ export default function CustomerProfilePanel({
     }
   }
 
+  const classificationCounts = useMemo(
+    () => computeClassificationCounts(customers, statusFilter),
+    [customers, statusFilter],
+  );
+
   const visibleCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
     return customers.filter((c) => {
       const cStatus = (c.status ?? "active") as "active" | "archived" | "merged";
       if (cStatus !== statusFilter) return false;
+      const cClass = normalizeBusinessClassification(c.business_classification);
+      if (classificationFilter !== "all" && cClass !== classificationFilter) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
         c.contact_name.toLowerCase().includes(q) ||
+        getClassificationLabel(c.business_classification, true).toLowerCase().includes(q) ||
         locations.some(
           (l) =>
             l.customer_id === c.id &&
@@ -345,7 +367,33 @@ export default function CustomerProfilePanel({
         )
       );
     });
-  }, [customers, locations, customerSearch, statusFilter]);
+  }, [customers, locations, customerSearch, statusFilter, classificationFilter]);
+
+  async function handleBulkClassify() {
+    if (selectedBulkIds.length === 0) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const { data, error } = await createSupabaseBrowserClient().rpc("gts_os_bulk_classify_customers", {
+        target_organization_id: organizationId,
+        target_customer_ids: selectedBulkIds,
+        target_classification: bulkTargetClass,
+      });
+      if (error) throw new Error(error.message);
+      const res = (data ?? {}) as { updated_count?: number };
+      setSelectedBulkIds([]);
+      setBulkMode(false);
+      if (onCustomersRefreshed) await onCustomersRefreshed();
+      setStatusMsg(
+        `Classified ${res.updated_count ?? selectedBulkIds.length} customer account(s) as ${getClassificationLabel(bulkTargetClass)}.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not bulk-classify customers.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const activeCount = useMemo(() => customers.filter((c) => (c.status ?? "active") === "active").length, [customers]);
   const archivedCount = useMemo(() => customers.filter((c) => c.status === "archived").length, [customers]);
@@ -388,7 +436,7 @@ export default function CustomerProfilePanel({
               ← All Customers
             </button>
             <span className="team-kicker">
-              {(selectedCustomer.account_tier || "standard").toUpperCase()} ACCOUNT · {customerLocations.length} LOCATION{customerLocations.length === 1 ? "" : "S"}
+              {getClassificationLabel(selectedCustomer.business_classification, true).toUpperCase()} · {(selectedCustomer.account_tier || "standard").toUpperCase()} ACCOUNT · {customerLocations.length} LOCATION{customerLocations.length === 1 ? "" : "S"}
               {selectedCustomer.status && selectedCustomer.status !== "active" ? ` · ${selectedCustomer.status.toUpperCase()}` : ""}
             </span>
             <h1>{selectedCustomer.name}</h1>
@@ -680,9 +728,24 @@ export default function CustomerProfilePanel({
           <h1>Customers</h1>
           <p>Manage single-location clients and national multi-site accounts (60+ physical locations) under one unified profile.</p>
         </div>
-        <button type="button" className="inline-primary" onClick={() => setShowAddCustomer((v) => !v)}>
-          {showAddCustomer ? "Close Form" : "+ Add Customer"}
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {canAdminLifecycle && statusFilter !== "merged" && (
+            <button
+              type="button"
+              className="secondary-inline-btn"
+              style={{ width: "auto" }}
+              onClick={() => {
+                setBulkMode((v) => !v);
+                setSelectedBulkIds([]);
+              }}
+            >
+              {bulkMode ? "Done Classifying" : "Bulk Classify"}
+            </button>
+          )}
+          <button type="button" className="inline-primary" onClick={() => setShowAddCustomer((v) => !v)}>
+            {showAddCustomer ? "Close Form" : "+ Add Customer"}
+          </button>
+        </div>
       </header>
 
       {errorMsg && <div className="team-error" role="alert"><span>{errorMsg}</span></div>}
@@ -694,7 +757,15 @@ export default function CustomerProfilePanel({
           <div className="onboarding-grid">
             <label className="onboarding-field"><span>COMPANY / ACCOUNT NAME</span><input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. National Retail Group" required /></label>
             <label className="onboarding-field">
-              <span>ACCOUNT TYPE</span>
+              <span>BUSINESS CLASSIFICATION</span>
+              <select value={newClassification} onChange={(e) => setNewClassification(normalizeBusinessClassification(e.target.value))}>
+                {CUSTOMER_CLASSIFICATIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>{opt.singular}</option>
+                ))}
+              </select>
+            </label>
+            <label className="onboarding-field">
+              <span>ACCOUNT STRUCTURE</span>
               <select value={newTier} onChange={(e) => setNewTier(e.target.value as typeof newTier)}>
                 <option value="standard">Standard (Single Location)</option>
                 <option value="regional">Regional Account</option>
@@ -710,15 +781,69 @@ export default function CustomerProfilePanel({
         </form>
       )}
 
+      {/* REQ-CL-11: Business Classification Filter Strip with Live Counts */}
+      <div className="omega-subtabs" role="tablist" aria-label="Customer business classification filter" style={{ flexWrap: "wrap", gap: 6, margin: 0 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={classificationFilter === "all"}
+          className={`hub-nav-btn${classificationFilter === "all" ? " is-active" : ""}`}
+          onClick={() => setClassificationFilter("all")}
+        >
+          All Customers <em>{classificationCounts.all}</em>
+        </button>
+        {CUSTOMER_CLASSIFICATIONS.map((opt) => (
+          <button
+            key={opt.code}
+            type="button"
+            role="tab"
+            aria-selected={classificationFilter === opt.code}
+            className={`hub-nav-btn${classificationFilter === opt.code ? " is-active" : ""}`}
+            onClick={() => setClassificationFilter(opt.code)}
+          >
+            {opt.label} <em>{classificationCounts[opt.code]}</em>
+          </button>
+        ))}
+      </div>
+
+      {bulkMode && canAdminLifecycle && (
+        <div className="pipeline-subcard" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ fontSize: 13 }}>
+            <strong>{selectedBulkIds.length}</strong> customer account{selectedBulkIds.length === 1 ? "" : "s"} selected
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <select
+              aria-label="Target business classification"
+              value={bulkTargetClass}
+              onChange={(e) => setBulkTargetClass(normalizeBusinessClassification(e.target.value))}
+              style={{ minHeight: 36 }}
+            >
+              {CUSTOMER_CLASSIFICATIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>{opt.label}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="inline-primary"
+              disabled={busy || selectedBulkIds.length === 0}
+              onClick={handleBulkClassify}
+              style={{ width: "auto" }}
+            >
+              {busy ? "Applying…" : "Apply Classification"}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="sched-toolbar" style={{ gap: 10 }}>
         <div className="omega-subtabs" role="tablist" aria-label="Customer lifecycle filter" style={{ margin: 0 }}>
-          <button type="button" role="tab" aria-selected={statusFilter === "active"} className={`hub-nav-btn${statusFilter === "active" ? " is-active" : ""}`} onClick={() => setStatusFilter("active")}>
+          <button type="button" role="tab" aria-selected={statusFilter === "active"} className={`hub-nav-btn${statusFilter === "active" ? " is-active" : ""}`} onClick={() => { setStatusFilter("active"); setSelectedBulkIds([]); }}>
             Active <em>{activeCount}</em>
           </button>
-          <button type="button" role="tab" aria-selected={statusFilter === "archived"} className={`hub-nav-btn${statusFilter === "archived" ? " is-active" : ""}`} onClick={() => setStatusFilter("archived")}>
+          <button type="button" role="tab" aria-selected={statusFilter === "archived"} className={`hub-nav-btn${statusFilter === "archived" ? " is-active" : ""}`} onClick={() => { setStatusFilter("archived"); setSelectedBulkIds([]); }}>
             Archived <em>{archivedCount}</em>
           </button>
-          <button type="button" role="tab" aria-selected={statusFilter === "merged"} className={`hub-nav-btn${statusFilter === "merged" ? " is-active" : ""}`} onClick={() => setStatusFilter("merged")}>
+          <button type="button" role="tab" aria-selected={statusFilter === "merged"} className={`hub-nav-btn${statusFilter === "merged" ? " is-active" : ""}`} onClick={() => { setStatusFilter("merged"); setBulkMode(false); setSelectedBulkIds([]); }}>
             Merged <em>{mergedCount}</em>
           </button>
         </div>
@@ -727,7 +852,7 @@ export default function CustomerProfilePanel({
           className="sched-search-input"
           value={customerSearch}
           onChange={(e) => setCustomerSearch(e.target.value)}
-          placeholder="Search customer name, contact, or any physical location code/city…"
+          placeholder="Search customer name, classification, contact, or location code/city…"
           aria-label="Search customers and locations"
         />
       </div>
@@ -736,27 +861,51 @@ export default function CustomerProfilePanel({
         <div className="manager-order-list">
           {visibleCustomers.map((c) => {
             const locCount = locations.filter((l) => l.customer_id === c.id && l.active).length;
+            const classLabel = getClassificationLabel(c.business_classification, true);
+            const isChecked = selectedBulkIds.includes(c.id);
             return (
-              <button
-                key={c.id}
-                type="button"
-                className="hub-attention-row"
-                onClick={() => {
-                  setSelectedCustomerId(c.id);
-                  setFilterLocationId("");
-                  setProfileTab("overview");
-                }}
-              >
-                <div>
-                  <strong>{c.name}</strong>
-                  <small>
-                    {c.contact_name} · {c.payment_terms}
-                    {locCount > 0 ? ` · ${locCount} physical location${locCount === 1 ? "" : "s"}` : ""}
-                    {c.account_tier && c.account_tier !== "standard" ? ` · ${c.account_tier.toUpperCase()}` : ""}
-                  </small>
-                </div>
-                <span>Open Profile →</span>
-              </button>
+              <div key={c.id} style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
+                {bulkMode && canAdminLifecycle && (
+                  <label style={{ display: "flex", alignItems: "center", padding: "0 4px", cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${c.name} for bulk classification`}
+                      checked={isChecked}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedBulkIds((prev) => [...prev, c.id]);
+                        } else {
+                          setSelectedBulkIds((prev) => prev.filter((id) => id !== c.id));
+                        }
+                      }}
+                      style={{ width: 18, height: 18 }}
+                    />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  className="hub-attention-row"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setSelectedCustomerId(c.id);
+                    setFilterLocationId("");
+                    setProfileTab("overview");
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong>{c.name}</strong>
+                      <span className="step-count">{classLabel.toUpperCase()}</span>
+                    </div>
+                    <small>
+                      {c.contact_name} · {c.payment_terms}
+                      {locCount > 0 ? ` · ${locCount} physical location${locCount === 1 ? "" : "s"}` : ""}
+                      {c.account_tier && c.account_tier !== "standard" ? ` · ${c.account_tier.toUpperCase()}` : ""}
+                    </small>
+                  </div>
+                  <span>Open Profile →</span>
+                </button>
+              </div>
             );
           })}
           {visibleCustomers.length === 0 && (

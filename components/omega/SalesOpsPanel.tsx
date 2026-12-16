@@ -3,6 +3,11 @@
 import { FormEvent, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { PROJECT_JOB_FOLDERS } from "@/lib/omega-scheduling";
+import {
+  CUSTOMER_CLASSIFICATIONS,
+  normalizeBusinessClassification,
+  type CustomerBusinessClassification,
+} from "@/lib/customer-classifications";
 
 export type OpportunityRow = {
   id: string;
@@ -147,6 +152,7 @@ export default function SalesOpsPanel({
   const [prospectEmail, setProspectEmail] = useState("");
   const [prospectPhone, setProspectPhone] = useState("");
   const [prospectAddress, setProspectAddress] = useState("");
+  const [prospectClassification, setProspectClassification] = useState<CustomerBusinessClassification>("uncategorized");
   const [oppTitle, setOppTitle] = useState("");
   const [oppValueDollars, setOppValueDollars] = useState("");
   const [oppAwardDate, setOppAwardDate] = useState("");
@@ -308,6 +314,7 @@ export default function SalesOpsPanel({
               prospect_email: prospectEmail.trim(),
               prospect_phone: prospectPhone.trim(),
               prospect_address: prospectAddress.trim(),
+              prospect_business_classification: prospectClassification,
               title: oppTitle.trim(),
               estimated_value_cents: cents,
               anticipated_award_date: oppAwardDate || null,
@@ -328,6 +335,7 @@ export default function SalesOpsPanel({
       setProspectEmail("");
       setProspectPhone("");
       setProspectAddress("");
+      setProspectClassification("uncategorized");
       setStatusMsg(
         oppMode === "prospect"
           ? "Prospect opportunity added. It will automatically import into Customers when awarded."
@@ -688,6 +696,17 @@ export default function SalesOpsPanel({
                   <label className="onboarding-field">
                     <span>PROSPECT COMPANY NAME</span>
                     <input value={prospectCompany} onChange={(e) => setProspectCompany(e.target.value)} placeholder="e.g. Banks County School District" required />
+                  </label>
+                  <label className="onboarding-field">
+                    <span>BUSINESS CLASSIFICATION</span>
+                    <select
+                      value={prospectClassification}
+                      onChange={(e) => setProspectClassification(normalizeBusinessClassification(e.target.value))}
+                    >
+                      {CUSTOMER_CLASSIFICATIONS.map((opt) => (
+                        <option key={opt.code} value={opt.code}>{opt.singular}</option>
+                      ))}
+                    </select>
                   </label>
                   <label className="onboarding-field">
                     <span>PROSPECT CONTACT NAME</span>

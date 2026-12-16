@@ -26,6 +26,11 @@ import type {
 } from "@/lib/omega-scheduling";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
+  CUSTOMER_CLASSIFICATIONS,
+  filterCustomerLocations,
+  formatLocationAddress,
+} from "@/lib/customer-classifications";
+import {
   ACCEPTANCE_SOURCES,
   buildMilestonesFromPreset,
   mergeWorkflowRequirements,
@@ -49,6 +54,7 @@ type CustomerRow = {
   payment_terms: string;
   tax_exempt: boolean;
   account_tier?: string;
+  business_classification?: string;
   master_agreement_ref?: string;
   status?: "active" | "archived" | "merged" | string;
   archived_at?: string | null;
@@ -82,6 +88,8 @@ type ProposalRow = {
   accepted_document_id: string | null;
   approved_by_customer: string | null;
   acceptance_source: string | null;
+  primary_location_id?: string | null;
+  location_ids?: string[];
   created_at: string;
 };
 
@@ -294,6 +302,28 @@ export default function SovereignPipeline({
   const [entryMode, setEntryMode] = useState<ProposalEntryMode>("pdf_upload");
   const [showNewCustomerInline, setShowNewCustomerInline] = useState(initialCustomers.length === 0);
   const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomers[0]?.id ?? "");
+  // REQ-CL-12: Customer site location selection state
+  const [selectedPrimaryLocationId, setSelectedPrimaryLocationId] = useState<string>(() => {
+    const firstId = initialCustomers[0]?.id ?? "";
+    const matching = initialLocations.filter((l) => l.customer_id === firstId && l.active);
+    return matching.length === 1 ? matching[0].id : "";
+  });
+  const [selectedExtraLocationIds, setSelectedExtraLocationIds] = useState<string[]>([]);
+  const [locationPickerSearch, setLocationPickerSearch] = useState("");
+  const [siteLocationInput, setSiteLocationInput] = useState<string>(() => {
+    const firstId = initialCustomers[0]?.id ?? "";
+    const matching = initialLocations.filter((l) => l.customer_id === firstId && l.active);
+    return matching.length === 1 ? formatLocationAddress(matching[0]) : "";
+  });
+  const [showAddLocationInline, setShowAddLocationInline] = useState(false);
+  const [inlineLocCode, setInlineLocCode] = useState("");
+  const [inlineLocLabel, setInlineLocLabel] = useState("");
+  const [inlineLocAddress, setInlineLocAddress] = useState("");
+  const [inlineLocCity, setInlineLocCity] = useState("");
+  const [inlineLocState, setInlineLocState] = useState("GA");
+  const [inlineLocZip, setInlineLocZip] = useState("");
+  const [inlineLocContact, setInlineLocContact] = useState("");
+  const [savingInlineLoc, setSavingInlineLoc] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(["general_service"]);
   const [revenueClassification, setRevenueClassification] = useState("services");
   const [pricingMode, setPricingMode] = useState<ProposalPricingMode>("lump_sum");
@@ -450,7 +480,7 @@ export default function SovereignPipeline({
   async function refreshCommercialData() {
     const supabase = createSupabaseBrowserClient();
     const [cQ, locQ, pQ, dQ, prQ, invQ] = await Promise.all([
-      supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,master_agreement_ref,status,archived_at,archive_reason,merged_into_customer_id,version").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+      supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,business_classification,master_agreement_ref,status,archived_at,archive_reason,merged_into_customer_id,version").eq("organization_id", organizationId).order("created_at", { ascending: false }),
       supabase.from("gts_os_customer_locations").select("id,customer_id,location_code,label,address,city,state,postal_code,billing_entity_name,billing_exception_notes,site_contact_name,site_contact_phone,site_contact_email,site_notes,is_primary,active").eq("organization_id", organizationId).order("location_code", { ascending: true }),
       supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,primary_location_id,location_ids,created_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
       supabase.from("gts_os_proposal_documents").select("id,estimate_id,revision_number,file_name,byte_size,sha256_hex,object_path,scan_status,is_accepted_revision,created_at").eq("organization_id", organizationId).order("revision_number", { ascending: false }),
@@ -477,6 +507,7 @@ export default function SovereignPipeline({
       const payload = {
         organization_id: organizationId,
         name: String(form.get("name") || "").trim(),
+        business_classification: String(form.get("business_classification") || "uncategorized"),
         contact_name: String(form.get("contact_name") || "").trim(),
         contact_email: String(form.get("contact_email") || "").trim(),
         billing_address: String(form.get("billing_address") || "").trim(),
@@ -487,7 +518,7 @@ export default function SovereignPipeline({
       if (error || !data) throw error ?? new Error("Customer could not be saved.");
       const created = data as CustomerRow;
       setCustomers((current) => [created, ...current]);
-      setSelectedCustomerId(created.id);
+      handleCustomerSelectionChange(created.id);
       if (created.tax_exempt) setTaxTreatment("tax_exempt");
       setShowNewCustomerInline(false);
       setStatusMessage(`Customer "${created.name}" saved.`);
@@ -496,6 +527,90 @@ export default function SovereignPipeline({
       setErrorMessage(err instanceof Error ? err.message : "Could not save customer.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  const activeLocationsForSelectedCustomer = useMemo(
+    () => locations.filter((l) => l.customer_id === selectedCustomerId && l.active),
+    [locations, selectedCustomerId],
+  );
+
+  const filteredLocationsForSelectedCustomer = useMemo(
+    () => filterCustomerLocations(locations, selectedCustomerId, locationPickerSearch),
+    [locations, selectedCustomerId, locationPickerSearch],
+  );
+
+  const selectedPrimaryLocation = useMemo(
+    () => activeLocationsForSelectedCustomer.find((l) => l.id === selectedPrimaryLocationId) ?? null,
+    [activeLocationsForSelectedCustomer, selectedPrimaryLocationId],
+  );
+
+  function handleCustomerSelectionChange(nextCustomerId: string) {
+    setSelectedCustomerId(nextCustomerId);
+    setLocationPickerSearch("");
+    setSelectedExtraLocationIds([]);
+    setShowAddLocationInline(false);
+    const found = customers.find((c) => c.id === nextCustomerId);
+    if (found?.tax_exempt) setTaxTreatment("tax_exempt");
+    const custLocs = locations.filter((l) => l.customer_id === nextCustomerId && l.active);
+    if (custLocs.length === 1) {
+      setSelectedPrimaryLocationId(custLocs[0].id);
+      setSiteLocationInput(formatLocationAddress(custLocs[0]));
+    } else {
+      setSelectedPrimaryLocationId("");
+      setSiteLocationInput("");
+    }
+  }
+
+  function handlePrimaryLocationSelect(nextLocId: string) {
+    setSelectedPrimaryLocationId(nextLocId);
+    setSelectedExtraLocationIds((prev) => prev.filter((id) => id !== nextLocId));
+    const loc = activeLocationsForSelectedCustomer.find((l) => l.id === nextLocId);
+    if (loc) {
+      setSiteLocationInput(formatLocationAddress(loc));
+    }
+  }
+
+  async function handleCreateInlineLocation() {
+    if (!selectedCustomerId || inlineLocLabel.trim().length < 2 || inlineLocAddress.trim().length < 3) {
+      setErrorMessage("Enter a site name and physical street address to add a site location.");
+      return;
+    }
+    setSavingInlineLoc(true);
+    setErrorMessage("");
+    try {
+      const { data, error } = await createSupabaseBrowserClient()
+        .from("gts_os_customer_locations")
+        .insert({
+          organization_id: organizationId,
+          customer_id: selectedCustomerId,
+          location_code: inlineLocCode.trim(),
+          label: inlineLocLabel.trim(),
+          address: inlineLocAddress.trim(),
+          city: inlineLocCity.trim(),
+          state: inlineLocState.trim(),
+          postal_code: inlineLocZip.trim(),
+          site_contact_name: inlineLocContact.trim(),
+        })
+        .select("id,customer_id,location_code,label,address,city,state,postal_code,billing_entity_name,billing_exception_notes,site_contact_name,site_contact_phone,site_contact_email,site_notes,is_primary,active")
+        .single();
+      if (error || !data) throw new Error(error?.message || "Could not add site location.");
+      const created = data as CustomerLocationRow;
+      setLocations((prev) => [created, ...prev]);
+      setSelectedPrimaryLocationId(created.id);
+      setSiteLocationInput(formatLocationAddress(created));
+      setInlineLocCode("");
+      setInlineLocLabel("");
+      setInlineLocAddress("");
+      setInlineLocCity("");
+      setInlineLocZip("");
+      setInlineLocContact("");
+      setShowAddLocationInline(false);
+      setStatusMessage(`Site location "${created.label}" added and selected for this proposal.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not add site location.");
+    } finally {
+      setSavingInlineLoc(false);
     }
   }
 
@@ -637,14 +752,26 @@ export default function SovereignPipeline({
         return;
       }
 
+      const effectiveLocationIds = Array.from(
+        new Set(
+          [selectedPrimaryLocationId, ...selectedExtraLocationIds].filter(
+            (id) => Boolean(id) && activeLocationsForSelectedCustomer.some((l) => l.id === id),
+          ),
+        ),
+      );
+      const effectivePrimaryLocationId =
+        selectedPrimaryLocationId && activeLocationsForSelectedCustomer.some((l) => l.id === selectedPrimaryLocationId)
+          ? selectedPrimaryLocationId
+          : null;
+
       const supabase = createSupabaseBrowserClient();
       const { data: created, error: createErr } = await supabase.rpc("gts_os_create_proposal", {
         target_organization_id: organizationId,
         target_customer_id: selectedCustomerId,
         target_estimate_number: estimateNumber,
         target_title: title,
-        target_site_name: title,
-        target_site_location: siteLocation,
+        target_site_name: selectedPrimaryLocation?.label || title,
+        target_site_location: siteLocationInput.trim() || siteLocation,
         target_scope: scope,
         target_entry_mode: entryMode,
         target_service_categories: selectedCategories,
@@ -660,6 +787,8 @@ export default function SovereignPipeline({
         target_site_plan_required: sitePlanRequired,
         target_internal_notes: internalNotes,
         target_initial_status: initialStatus,
+        target_primary_location_id: effectivePrimaryLocationId,
+        target_location_ids: effectiveLocationIds,
       });
       if (createErr || !created) throw createErr ?? new Error("Proposal could not be saved.");
 
@@ -1188,16 +1317,11 @@ export default function SovereignPipeline({
 
                 <div className="pipeline-customer-bar">
                   <label className="onboarding-field">
-                    <span>1. CUSTOMER</span>
+                    <span>1. CUSTOMER ACCOUNT</span>
                     <select
                       name="selected_customer"
                       value={selectedCustomerId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        setSelectedCustomerId(nextId);
-                        const found = customers.find((c) => c.id === nextId);
-                        if (found?.tax_exempt) setTaxTreatment("tax_exempt");
-                      }}
+                      onChange={(e) => handleCustomerSelectionChange(e.target.value)}
                     >
                       <option value="">Choose a customer…</option>
                       {activeCustomers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -1217,20 +1341,161 @@ export default function SovereignPipeline({
                     <span className="team-kicker">ADD NEW CUSTOMER</span>
                     <div className="form-grid">
                       <label className="onboarding-field"><span>COMPANY NAME</span><input name="name" required minLength={2} maxLength={200} placeholder="Acme Commercial Group" /></label>
+                      <label className="onboarding-field">
+                        <span>BUSINESS CLASSIFICATION</span>
+                        <select name="business_classification" defaultValue="uncategorized">
+                          {CUSTOMER_CLASSIFICATIONS.map((opt) => (
+                            <option key={opt.code} value={opt.code}>{opt.singular}</option>
+                          ))}
+                        </select>
+                      </label>
                       <label className="onboarding-field"><span>CONTACT PERSON</span><input name="contact_name" required maxLength={120} placeholder="Jordan Taylor" /></label>
                       <label className="onboarding-field"><span>EMAIL</span><input name="contact_email" type="email" required maxLength={200} placeholder="contact@company.com" /></label>
-                      <label className="onboarding-field"><span>ADDRESS</span><input name="billing_address" required maxLength={240} placeholder="Street address, city, state" /></label>
+                      <label className="onboarding-field"><span>BILLING ADDRESS</span><input name="billing_address" required maxLength={240} placeholder="Street address, city, state" /></label>
                     </div>
                     <label className="site-plan-required-toggle"><input type="checkbox" name="tax_exempt" /><span>Tax-exempt customer</span></label>
                     <button className="inline-primary" type="submit" disabled={busy}>Save customer <span>→</span></button>
                   </form>
                 )}
 
+                {/* REQ-CL-12: Contextual Site Location Selector (supports 60+ locations, search, inline add, multi-location) */}
+                {selectedCustomerId && (
+                  <div className="pipeline-subcard" style={{ display: "grid", gap: 10 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span className="team-kicker" style={{ margin: 0 }}>
+                        2. SITE LOCATION ({activeLocationsForSelectedCustomer.length} SAVED FOR THIS CUSTOMER)
+                      </span>
+                      <button
+                        type="button"
+                        className="secondary-inline-btn"
+                        style={{ width: "auto", minHeight: 32, padding: "4px 10px", fontSize: 12 }}
+                        onClick={() => setShowAddLocationInline((v) => !v)}
+                      >
+                        {showAddLocationInline ? "Cancel New Site" : "+ Add Site Location"}
+                      </button>
+                    </div>
+
+                    {showAddLocationInline ? (
+                      <div style={{ display: "grid", gap: 10, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
+                        <div className="form-grid">
+                          <label className="onboarding-field">
+                            <span>SITE NAME</span>
+                            <input value={inlineLocLabel} onChange={(e) => setInlineLocLabel(e.target.value)} placeholder="e.g. Banks County Middle School" />
+                          </label>
+                          <label className="onboarding-field">
+                            <span>SITE CODE (OPTIONAL)</span>
+                            <input value={inlineLocCode} onChange={(e) => setInlineLocCode(e.target.value)} placeholder="e.g. BC-MS" />
+                          </label>
+                          <label className="onboarding-field">
+                            <span>PHYSICAL STREET ADDRESS</span>
+                            <input value={inlineLocAddress} onChange={(e) => setInlineLocAddress(e.target.value)} placeholder="712 Thompson St" />
+                          </label>
+                          <label className="onboarding-field">
+                            <span>CITY</span>
+                            <input value={inlineLocCity} onChange={(e) => setInlineLocCity(e.target.value)} placeholder="Homer" />
+                          </label>
+                          <label className="onboarding-field">
+                            <span>STATE / ZIP</span>
+                            <div style={{ display: "grid", gridTemplateColumns: "72px 1fr", gap: 8 }}>
+                              <input value={inlineLocState} onChange={(e) => setInlineLocState(e.target.value)} placeholder="GA" />
+                              <input value={inlineLocZip} onChange={(e) => setInlineLocZip(e.target.value)} placeholder="30547" />
+                            </div>
+                          </label>
+                          <label className="onboarding-field">
+                            <span>SITE CONTACT (OPTIONAL)</span>
+                            <input value={inlineLocContact} onChange={(e) => setInlineLocContact(e.target.value)} placeholder="Site coordinator" />
+                          </label>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className="inline-primary"
+                            disabled={savingInlineLoc || inlineLocLabel.trim().length < 2 || inlineLocAddress.trim().length < 3}
+                            onClick={handleCreateInlineLocation}
+                            style={{ width: "auto" }}
+                          >
+                            {savingInlineLoc ? "Saving Site…" : "Save & Select Site Location"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : activeLocationsForSelectedCustomer.length > 0 ? (
+                      <div style={{ display: "grid", gap: 8 }}>
+                        {activeLocationsForSelectedCustomer.length > 6 && (
+                          <input
+                            type="search"
+                            value={locationPickerSearch}
+                            onChange={(e) => setLocationPickerSearch(e.target.value)}
+                            placeholder="Filter customer locations by name, code, city, or address…"
+                            aria-label="Search customer site locations"
+                          />
+                        )}
+                        <label className="onboarding-field">
+                          <span>PRIMARY PHYSICAL SITE</span>
+                          <select
+                            name="primary_location_id"
+                            value={selectedPrimaryLocationId}
+                            onChange={(e) => handlePrimaryLocationSelect(e.target.value)}
+                          >
+                            <option value="">Manual site address (no linked customer site)</option>
+                            {filteredLocationsForSelectedCustomer.map((loc) => (
+                              <option key={loc.id} value={loc.id}>
+                                {loc.location_code ? `${loc.location_code} — ` : ""}
+                                {loc.label} ({formatLocationAddress(loc) || loc.address})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {selectedPrimaryLocation && (
+                          <p className="workflow-activation-hint" style={{ margin: 0 }}>
+                            <strong>Selected Site:</strong> {selectedPrimaryLocation.label} · {formatLocationAddress(selectedPrimaryLocation)}
+                            {selectedPrimaryLocation.site_contact_name ? ` · Site Contact: ${selectedPrimaryLocation.site_contact_name}` : ""}
+                            {selectedPrimaryLocation.site_contact_phone ? ` (${selectedPrimaryLocation.site_contact_phone})` : ""}
+                          </p>
+                        )}
+                        {activeLocationsForSelectedCustomer.length > 1 && (
+                          <details>
+                            <summary style={{ cursor: "pointer", fontSize: 12.5, color: "var(--muted)" }}>
+                              Include additional site locations in this proposal ({selectedExtraLocationIds.length} extra selected)
+                            </summary>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6, marginTop: 8, maxHeight: 160, overflowY: "auto" }}>
+                              {filteredLocationsForSelectedCustomer
+                                .filter((loc) => loc.id !== selectedPrimaryLocationId)
+                                .map((loc) => {
+                                  const checked = selectedExtraLocationIds.includes(loc.id);
+                                  return (
+                                    <label key={loc.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, cursor: "pointer" }}>
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={(e) => {
+                                          if (e.target.checked) {
+                                            setSelectedExtraLocationIds((prev) => [...prev, loc.id]);
+                                          } else {
+                                            setSelectedExtraLocationIds((prev) => prev.filter((id) => id !== loc.id));
+                                          }
+                                        }}
+                                      />
+                                      <span>{loc.location_code ? `${loc.location_code} · ` : ""}{loc.label}</span>
+                                    </label>
+                                  );
+                                })}
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    ) : (
+                      <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
+                        No saved physical locations for this customer yet. Click <strong>+ Add Site Location</strong> above to save a reusable site, or enter a manual job site address below.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <form className="onboarding-form" onSubmit={handleRegisterProposal}>
                   {entryMode === "pdf_upload" && (
                     <div className="proposal-pdf-dropzone">
                       <label className="onboarding-field">
-                        <span>2. UPLOAD PROPOSAL PDF</span>
+                        <span>3. UPLOAD PROPOSAL PDF</span>
                         <input
                           type="file"
                           accept="application/pdf,.pdf"
@@ -1245,12 +1510,19 @@ export default function SovereignPipeline({
 
                   <div className="form-grid">
                     <label className="onboarding-field">
-                      <span>{entryMode === "pdf_upload" ? "3. PROJECT / PROPOSAL NAME" : "2. PROJECT / PROPOSAL NAME"}</span>
+                      <span>{entryMode === "pdf_upload" ? "4. PROJECT / PROPOSAL NAME" : "3. PROJECT / PROPOSAL NAME"}</span>
                       <input name="title" required minLength={2} maxLength={160} placeholder="Office Wi-Fi & Network Upgrade" />
                     </label>
                     <label className="onboarding-field">
-                      <span>LOCATION</span>
-                      <input name="site_location" required maxLength={240} placeholder="Suite 400, Atlanta, GA" />
+                      <span>PHYSICAL SITE ADDRESS</span>
+                      <input
+                        name="site_location"
+                        required
+                        maxLength={240}
+                        value={siteLocationInput}
+                        onChange={(e) => setSiteLocationInput(e.target.value)}
+                        placeholder="Auto-filled from selected site or enter manually"
+                      />
                     </label>
                     {pricingMode === "lump_sum" && (
                       <label className="onboarding-field">
@@ -1505,6 +1777,20 @@ export default function SovereignPipeline({
                         </div>
                         <div className="proposal-card-meta">
                           <span>{cust?.name ?? "Customer"}</span>
+                          {prop.primary_location_id && (() => {
+                            const loc = locations.find((l) => l.id === prop.primary_location_id);
+                            if (!loc) return null;
+                            const extraCount = Math.max(0, (prop.location_ids?.length ?? 1) - 1);
+                            return (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  Site: {loc.location_code ? `${loc.location_code} — ` : ""}{loc.label}
+                                  {extraCount > 0 ? ` (+${extraCount} more)` : ""}
+                                </span>
+                              </>
+                            );
+                          })()}
                           <span aria-hidden="true">·</span>
                           <span className="proposal-ref-code">{prop.estimate_number}</span>
                           {prop.approved_by_customer && (
