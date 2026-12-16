@@ -128,6 +128,7 @@ export default async function WorkspacePipelinePage({
     timeEntriesQ,
     locationsQ,
     shiftTasksQ,
+    custAuthDocsQ,
   ] = await Promise.all([
     supabase.from("gts_os_customers").select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,business_classification,master_agreement_ref,status,archived_at,archive_reason,merged_into_customer_id,version").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_estimates").select("id,customer_id,estimate_number,title,site_name,site_location,scope,site_plan_required,status,entry_mode,service_categories,revenue_classification,pricing_mode,subtotal_cents,tax_rate_bps,tax_cents,total_cents,tax_treatment,billing_terms,milestones,revision_number,accepted_document_id,approved_by_customer,acceptance_source,primary_location_id,location_ids,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
@@ -154,6 +155,7 @@ export default async function WorkspacePipelinePage({
     supabase.from("gts_os_time_entries").select("id,employee_id,user_id,project_id,work_order_id,service_request_id,entry_type,job_reference,work_date,clock_in_at,clock_out_at,computed_minutes,status,location_consent_recorded").eq("organization_id", orgId).order("clock_in_at", { ascending: false }).limit(250),
     supabase.from("gts_os_customer_locations").select("id,customer_id,location_code,label,address,city,state,postal_code,billing_entity_name,billing_exception_notes,site_contact_name,site_contact_phone,site_contact_email,site_notes,is_primary,active").eq("organization_id", orgId).order("location_code", { ascending: true }),
     supabase.from("gts_os_shift_tasks").select("id,assignment_group_id,assigned_employee_id,description,sort_order,is_completed,completed_at,completed_by_user_id,completed_by_employee_id,completed_by_name,revision,is_archived,created_at,updated_at").eq("organization_id", orgId).eq("is_archived", false).order("sort_order", { ascending: true }),
+    supabase.from("gts_os_customer_auth_docs").select("id,estimate_id,project_id,doc_type,po_number,contract_ref,date_received,revision_number,object_path,file_name,byte_size,sha256_hex,notes,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
   ]);
 
   if (customersQ.error || estimatesQ.error || projectsQ.error || invoicesQ.error) {
@@ -223,6 +225,7 @@ export default async function WorkspacePipelinePage({
       initialTimeEntries={((timeEntriesQ.data ?? []) as Array<Record<string, unknown>>).map((t) => ({ ...t, user_id: t.user_id ?? userByEmp.get(String(t.employee_id)) ?? null })) as never[]}
       initialLocations={(locationsQ.data ?? []) as never[]}
       initialShiftTasks={(shiftTasksQ.error ? [] : (shiftTasksQ.data ?? [])) as never[]}
+      initialCustomerAuthDocs={(custAuthDocsQ.error ? [] : (custAuthDocsQ.data ?? [])) as never[]}
       fieldRecords={(recordsQ.data ?? []) as never[]}
       team={((teamQ.data ?? []) as Array<{ user_id: string; role: string; display_name: string }>).map((m) => ({ ...m, employee_id: empByUser.get(m.user_id) ?? null })) as never[]}
     />

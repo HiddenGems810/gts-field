@@ -166,6 +166,46 @@ export default function SalesOpsPanel({
   const [poDesc, setPoDesc] = useState("");
   const [poTotalDollars, setPoTotalDollars] = useState("");
 
+  // PO-linked supplier invoice drawer state (REQ-CL-06A: zero redundant re-entry)
+  const [invoicingPoId, setInvoicingPoId] = useState<string | null>(null);
+  const [poInvRef, setPoInvRef] = useState("");
+  const [poInvAmountDollars, setPoInvAmountDollars] = useState("");
+  const [poInvDueDate, setPoInvDueDate] = useState("");
+
+  async function handleRecordPoInvoice(po: PurchaseOrderRow) {
+    const cents = Math.round((Number.parseFloat(poInvAmountDollars) || 0) * 100);
+    if (cents === 0) {
+      setErrorMsg("Enter a non-zero supplier invoice or credit amount.");
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const idempKey = `po-inv-${po.id}-${(poInvRef.trim() || "std").toLowerCase()}-${cents}`;
+      const { error } = await createSupabaseBrowserClient().rpc("gts_os_record_po_expense", {
+        target_organization_id: organizationId,
+        target_purchase_order_id: po.id,
+        target_amount_cents: cents,
+        target_invoice_ref: poInvRef.trim(),
+        target_due_date: poInvDueDate || null,
+        target_idempotency_key: idempKey,
+      });
+      if (error) throw new Error(error.message);
+      setInvoicingPoId(null);
+      setPoInvRef("");
+      setPoInvAmountDollars("");
+      setPoInvDueDate("");
+      setStatusMsg(
+        `Recorded supplier invoice (${money(cents)}) against ${po.po_number}. Provisional received PO cost is automatically reconciled with zero double-counting.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not record supplier invoice.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Material request form
   const [matItem, setMatItem] = useState("");
   const [matQty, setMatQty] = useState("1");
@@ -478,14 +518,41 @@ export default function SalesOpsPanel({
   }
 
   async function handleUpdatePOStatus(poId: string, nextStatus: string) {
+    const po = purchaseOrders.find((p) => p.id === poId);
     setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
     try {
-      const supabase = createSupabaseBrowserClient();
-      const { error } = await supabase.from("gts_os_purchase_orders").update({ status: nextStatus }).eq("id", poId);
+      let partialCents: number | null = null;
+      if (nextStatus === "partially_received" && po) {
+        const entered = window.prompt(
+          `Enter received dollar amount for ${po.po_number} (PO total ${money(po.total_cents)}):`,
+          ((po.total_cents / 2) / 100).toFixed(2),
+        );
+        if (entered === null) {
+          setBusy(false);
+          return;
+        }
+        partialCents = Math.round((Number.parseFloat(entered) || 0) * 100);
+        if (partialCents <= 0) throw new Error("Received amount must be greater than $0.");
+      }
+      const { error } = await createSupabaseBrowserClient().rpc("gts_os_record_po_receipt", {
+        target_organization_id: organizationId,
+        target_purchase_order_id: poId,
+        target_status: nextStatus,
+        target_received_cents: partialCents,
+      });
       if (error) throw new Error(error.message);
       setPurchaseOrders((prev) => prev.map((p) => (p.id === poId ? { ...p, status: nextStatus } : p)));
-      setStatusMsg(`PO marked as ${nextStatus.replaceAll("_", " ")}.`);
+      const effectNote =
+        nextStatus === "received" && po
+          ? ` — ${money(po.total_cents)} is now recognized in project job costing pending supplier invoice reconciliation.`
+          : nextStatus === "partially_received" && partialCents
+            ? ` — ${money(partialCents)} is now recognized in project job costing; remaining balance stays in open commitments.`
+            : nextStatus === "canceled"
+              ? " — removed from open commitments and recognized costs."
+              : " — active in open purchasing commitments.";
+      setStatusMsg(`PO ${po?.po_number ?? ""} marked as ${nextStatus.replaceAll("_", " ")}${effectNote}`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not update PO status.");
     } finally {
@@ -875,18 +942,66 @@ export default function SalesOpsPanel({
             <div className="step-panel-heading"><span className="team-kicker">PURCHASE ORDERS</span></div>
             <div className="manager-order-list">
               {purchaseOrders.map((po) => (
-                <div className="pipeline-row" key={po.id}>
-                  <div>
-                    <strong>{po.po_number} · {po.vendor_name}</strong>
-                    <small>{money(po.total_cents)} · {po.description || "Materials"} · Ordered {po.order_date}</small>
+                <div key={po.id} style={{ display: "grid", gap: 8 }}>
+                  <div className="pipeline-row">
+                    <div>
+                      <strong>{po.po_number} · {po.vendor_name}</strong>
+                      <small>{money(po.total_cents)} · {po.description || "Materials"} · Ordered {po.order_date}</small>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      {po.status !== "canceled" && (
+                        <button
+                          type="button"
+                          className="secondary-inline-btn"
+                          style={{ width: "auto" }}
+                          disabled={busy}
+                          onClick={() => {
+                            if (invoicingPoId === po.id) {
+                              setInvoicingPoId(null);
+                            } else {
+                              setInvoicingPoId(po.id);
+                              setPoInvAmountDollars((po.total_cents / 100).toFixed(2));
+                              setPoInvRef("");
+                              setPoInvDueDate("");
+                            }
+                          }}
+                        >
+                          {invoicingPoId === po.id ? "Cancel Invoice" : "Record Supplier Invoice"}
+                        </button>
+                      )}
+                      <select aria-label={`Status for ${po.po_number}`} value={po.status} disabled={busy} onChange={(e) => void handleUpdatePOStatus(po.id, e.target.value)}>
+                        <option value="ordered">Ordered</option>
+                        <option value="partially_received">Partially Received</option>
+                        <option value="received">Received</option>
+                        <option value="backordered">Backordered</option>
+                        <option value="canceled">Canceled</option>
+                      </select>
+                    </div>
                   </div>
-                  <select aria-label={`Status for ${po.po_number}`} value={po.status} disabled={busy} onChange={(e) => void handleUpdatePOStatus(po.id, e.target.value)}>
-                    <option value="ordered">Ordered</option>
-                    <option value="partially_received">Partially Received</option>
-                    <option value="received">Received</option>
-                    <option value="backordered">Backordered</option>
-                    <option value="canceled">Canceled</option>
-                  </select>
+                  {invoicingPoId === po.id && (
+                    <div className="pipeline-subcard" style={{ display: "grid", gap: 10 }}>
+                      <span className="team-kicker">RECONCILE SUPPLIER INVOICE FOR {po.po_number} · {po.vendor_name}</span>
+                      <div className="onboarding-grid">
+                        <label className="onboarding-field">
+                          <span>INVOICE AMOUNT ($) — NEGATIVE FOR CREDIT</span>
+                          <input type="number" step="0.01" value={poInvAmountDollars} onChange={(e) => setPoInvAmountDollars(e.target.value)} />
+                        </label>
+                        <label className="onboarding-field">
+                          <span>SUPPLIER INVOICE #</span>
+                          <input value={poInvRef} onChange={(e) => setPoInvRef(e.target.value)} placeholder="INV-10492" />
+                        </label>
+                        <label className="onboarding-field">
+                          <span>DUE DATE (OPTIONAL)</span>
+                          <input type="date" value={poInvDueDate} onChange={(e) => setPoInvDueDate(e.target.value)} />
+                        </label>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <button type="button" className="inline-primary" style={{ width: "auto" }} disabled={busy} onClick={() => void handleRecordPoInvoice(po)}>
+                          Save Linked Supplier Invoice
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
               {materialRequests.map((mr) => (

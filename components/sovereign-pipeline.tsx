@@ -5,6 +5,7 @@ import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import type { NavDestination } from "@/lib/navigation";
 import ScheduleManpowerPanel, { type TimeEntrySummaryRow } from "@/components/omega/ScheduleManpowerPanel";
 import CustomerProfilePanel, { type CustomerLocationRow } from "@/components/omega/CustomerProfilePanel";
+import CustomerAuthDocsSection, { type CustomerAuthDocRow } from "@/components/omega/CustomerAuthDocsSection";
 import ServiceCallsPanel, { type ServiceCallRow } from "@/components/omega/ServiceCallsPanel";
 import SalesOpsPanel, {
   type ChangeOrderRow,
@@ -244,6 +245,7 @@ export default function SovereignPipeline({
   initialTimeEntries = [],
   initialLocations = [],
   initialShiftTasks = [],
+  initialCustomerAuthDocs = [],
   fieldRecords,
   team,
 }: {
@@ -276,6 +278,7 @@ export default function SovereignPipeline({
   initialTimeEntries?: TimeEntrySummaryRow[];
   initialLocations?: CustomerLocationRow[];
   initialShiftTasks?: ShiftTaskRow[];
+  initialCustomerAuthDocs?: CustomerAuthDocRow[];
   fieldRecords: FieldRecordSummary[];
   team: TeamMember[];
 }) {
@@ -294,6 +297,7 @@ export default function SovereignPipeline({
   const [locations, setLocations] = useState<CustomerLocationRow[]>(initialLocations);
   const [proposals, setProposals] = useState(initialProposals);
   const [documents, setDocuments] = useState(initialDocuments);
+  const [customerAuthDocs, setCustomerAuthDocs] = useState<CustomerAuthDocRow[]>(initialCustomerAuthDocs);
   const [projects, setProjects] = useState(initialProjects);
   const [invoices, setInvoices] = useState(initialInvoices);
 
@@ -1948,6 +1952,16 @@ export default function SovereignPipeline({
                         </button>
                       </div>
                     )}
+
+                    {/* REQ-CL-02A: Post-creation Contracts & Customer POs (works on draft, submitted, accepted, converted without re-approving) */}
+                    <CustomerAuthDocsSection
+                      organizationId={organizationId}
+                      estimateId={prop.id}
+                      docs={customerAuthDocs}
+                      onDocRegistered={(doc) =>
+                        setCustomerAuthDocs((prev) => [doc, ...prev.filter((d) => d.id !== doc.id)])
+                      }
+                    />
                   </article>
                 );
               })}
@@ -1979,18 +1993,29 @@ export default function SovereignPipeline({
                 const linkedRecord = fieldRecords.find((r) => r.work_order_id === proj.work_order_id);
                 const wf = proj.workflow_snapshot ?? {};
                 return (
-                  <div className="pipeline-row" key={proj.id}>
-                    <div>
-                      <strong>{proj.proposal_title || proj.project_code}</strong>
+                  <div className="proposal-card" key={proj.id}>
+                    <div className="pipeline-row" style={{ border: "none", padding: 0 }}>
+                      <div>
+                        <strong>{proj.proposal_title || proj.project_code}</strong>
                       <small>
                         {cust?.name ?? "Customer"} · {proj.project_code} · {formatMoney(proj.contract_base_cents)} ·{" "}
                         {wf.requires_devices || wf.requires_coverage_photos ? "Equipment & Photo Checks" : "Standard Service Deliverables"}
                       </small>
                     </div>
-                    <div className="pipeline-row-actions">
-                      <span className="step-count">{friendlyJobStatus(proj, linkedRecord)}</span>
-                      <a className="secondary-inline-btn" href="/workspace">Open job →</a>
+                      <div className="pipeline-row-actions">
+                        <span className="step-count">{friendlyJobStatus(proj, linkedRecord)}</span>
+                        <a className="secondary-inline-btn" href="/workspace">Open job →</a>
+                      </div>
                     </div>
+                    <CustomerAuthDocsSection
+                      organizationId={organizationId}
+                      estimateId={proj.estimate_id}
+                      projectId={proj.id}
+                      docs={customerAuthDocs}
+                      onDocRegistered={(doc) =>
+                        setCustomerAuthDocs((prev) => [doc, ...prev.filter((d) => d.id !== doc.id)])
+                      }
+                    />
                   </div>
                 );
               })}

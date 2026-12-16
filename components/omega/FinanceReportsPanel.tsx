@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { buildCsvDocument } from "@/lib/omega-finance";
 
@@ -56,6 +56,31 @@ type InvoiceOption = {
 type ProjectOption = { id: string; project_code: string; proposal_title: string; contract_base_cents: number };
 type CustomerOption = { id: string; name: string };
 
+type ContributingPo = {
+  id: string;
+  po_number: string;
+  vendor_name: string;
+  status: string;
+  total_cents: number;
+  effective_received_cents: number;
+  invoiced_cents: number;
+  pending_reconciliation_cents: number;
+  open_commitment_cents: number;
+};
+
+type ContributingExpense = {
+  id: string;
+  vendor: string;
+  invoice_ref: string;
+  purchase_order_id: string | null;
+  category: string;
+  description: string;
+  amount_cents: number;
+  amount_paid_cents: number;
+  payment_status: string;
+  incurred_on: string;
+};
+
 type FinancialSummaryResult = {
   project_id: string;
   project_code: string;
@@ -67,14 +92,23 @@ type FinancialSummaryResult = {
   ar_balance_cents: number;
   unbilled_contract_cents: number;
   labor_cost_cents: number;
+  received_pending_reconciliation_cents?: number;
+  reconciled_po_invoice_cents?: number;
+  other_expenses_cents?: number;
   expense_cost_cents: number;
+  total_recognized_cost_cents?: number;
   committed_po_cents: number;
   est_remaining_cents: number;
   actual_cost_cents: number;
   projected_final_cost_cents: number;
   projected_profit_cents: number;
   projected_margin_pct: number;
+  supplier_liabilities_cents?: number;
   cost_data_recorded: boolean;
+  is_provisional?: boolean;
+  cost_completeness_flags?: string[];
+  contributing_pos?: ContributingPo[];
+  contributing_expenses?: ContributingExpense[];
 };
 
 function money(cents: number): string {
@@ -106,6 +140,37 @@ export default function FinanceReportsPanel({
   const [inventory, setInventory] = useState<InventoryItemRow[]>(initialInventory);
   const [summary, setSummary] = useState<FinancialSummaryResult | null>(null);
   const [summaryProjectId, setSummaryProjectId] = useState(projects[0]?.id ?? "");
+  const summaryReqRef = useRef(0);
+
+  const loadProfitability = useCallback(async (projectId: string) => {
+    if (!projectId) {
+      setSummary(null);
+      return;
+    }
+    const reqId = ++summaryReqRef.current;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await createSupabaseBrowserClient().rpc("gts_os_project_financial_summary", {
+        target_organization_id: organizationId,
+        target_project_id: projectId,
+      });
+      if (reqId !== summaryReqRef.current) return;
+      if (error || !data) throw new Error(error?.message || "Could not load project profitability.");
+      setSummary(data as FinancialSummaryResult);
+    } catch (err) {
+      if (reqId !== summaryReqRef.current) return;
+      setErrorMsg(err instanceof Error ? err.message : "Could not load project profitability.");
+    } finally {
+      if (reqId === summaryReqRef.current) setBusy(false);
+    }
+  }, [organizationId]);
+
+  useEffect(() => {
+    if (subTab === "profitability" && summaryProjectId) {
+      void loadProfitability(summaryProjectId);
+    }
+  }, [subTab, summaryProjectId, loadProfitability]);
 
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -574,36 +639,128 @@ export default function FinanceReportsPanel({
               </select>
             </label>
             <div className="onboarding-field" style={{ justifyContent: "flex-end" }}>
-              <button type="button" className="inline-primary" disabled={busy || !summaryProjectId} onClick={() => void handleLoadProfitability(summaryProjectId)}>
-                Calculate Live Profitability
+              <button type="button" className="inline-primary" disabled={busy || !summaryProjectId} onClick={() => void loadProfitability(summaryProjectId)}>
+                {busy ? "Refreshing…" : "Refresh Profitability"}
               </button>
             </div>
           </div>
 
-          {summary && (
-            <section className="pipeline-section">
+          {summary && summary.project_id === summaryProjectId && (
+            <section className="pipeline-section" style={{ display: "grid", gap: 16 }}>
               <div className="step-panel-heading">
-                <span className="team-kicker">VERIFIED JOB PROFITABILITY · {summary.project_code}</span>
+                <span className="team-kicker">LIVE JOB COST LEDGER · {summary.project_code}</span>
                 <span className="step-count">
-                  {summary.cost_data_recorded ? `${summary.projected_margin_pct}% PROVISIONAL MARGIN` : "COSTS NOT YET RECORDED"}
+                  {summary.cost_data_recorded
+                    ? `${summary.projected_margin_pct}% ${summary.is_provisional ? "PROVISIONAL" : "FINAL"} MARGIN`
+                    : "COSTS NOT YET RECORDED"}
                 </span>
               </div>
+
               {!summary.cost_data_recorded && (
                 <div className="team-conflict-backup">
-                  <span>No labor, expense, or committed PO costs are logged for this job yet. GTS OS will never display an artificial 100% profit margin.</span>
+                  <span>No labor, expense, received PO, or committed PO costs are logged for this job yet. GTS OS will never display an artificial 100% profit margin.</span>
                 </div>
               )}
-              <div className="omega-kpi-strip">
-                <div className="omega-kpi"><span>REVISED CONTRACT</span><strong>{money(summary.revised_contract_cents)}</strong></div>
-                <div className="omega-kpi"><span>INVOICED / AR</span><strong>{money(summary.invoiced_cents)}</strong></div>
-                <div className="omega-kpi"><span>COLLECTED</span><strong>{money(summary.collected_cents)}</strong></div>
-                <div className="omega-kpi"><span>ACTUAL COST</span><strong>{money(summary.actual_cost_cents)}</strong></div>
-                <div className="omega-kpi"><span>COMMITTED POs</span><strong>{money(summary.committed_po_cents)}</strong></div>
-                <div className="omega-kpi">
-                  <span>PROJECTED PROFIT</span>
-                  <strong>{summary.cost_data_recorded ? money(summary.projected_profit_cents) : "Pending costs"}</strong>
+
+              {summary.cost_data_recorded && summary.is_provisional && (summary.cost_completeness_flags?.length ?? 0) > 0 && (
+                <div className="workflow-activation-hint" role="status">
+                  <strong>Provisional Margin Notice:</strong>{" "}
+                  {(summary.cost_completeness_flags ?? [])
+                    .map((flag) =>
+                      flag === "pending_supplier_invoices"
+                        ? "Received PO materials pending supplier invoice reconciliation"
+                        : flag === "open_po_commitments"
+                          ? "Open PO commitments not yet received"
+                          : flag === "no_labor_recorded"
+                            ? "No approved technician labor recorded yet"
+                            : flag,
+                    )
+                    .join(" · ")}
+                </div>
+              )}
+
+              <div style={{ display: "grid", gap: 12 }}>
+                <div>
+                  <span className="team-kicker" style={{ display: "block", marginBottom: 6 }}>CONTRACT</span>
+                  <div className="omega-kpi-strip">
+                    <div className="omega-kpi"><span>ORIGINAL CONTRACT</span><strong>{money(summary.original_contract_cents)}</strong></div>
+                    <div className="omega-kpi"><span>APPROVED CHANGE ORDERS</span><strong>{money(summary.approved_change_orders_cents)}</strong></div>
+                    <div className="omega-kpi"><span>REVISED CONTRACT</span><strong>{money(summary.revised_contract_cents)}</strong></div>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="team-kicker" style={{ display: "block", marginBottom: 6 }}>ACTUAL &amp; RECOGNIZED JOB COSTS</span>
+                  <div className="omega-kpi-strip">
+                    <div className="omega-kpi"><span>APPROVED LABOR</span><strong>{money(summary.labor_cost_cents)}</strong></div>
+                    <div className="omega-kpi"><span>RECEIVED POs (PENDING INVOICE)</span><strong>{money(summary.received_pending_reconciliation_cents ?? 0)}</strong></div>
+                    <div className="omega-kpi"><span>RECONCILED PO INVOICES</span><strong>{money(summary.reconciled_po_invoice_cents ?? 0)}</strong></div>
+                    <div className="omega-kpi"><span>OTHER EXPENSES</span><strong>{money(summary.other_expenses_cents ?? summary.expense_cost_cents)}</strong></div>
+                    <div className="omega-kpi"><span>TOTAL RECOGNIZED COST</span><strong>{money(summary.total_recognized_cost_cents ?? summary.actual_cost_cents)}</strong></div>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="team-kicker" style={{ display: "block", marginBottom: 6 }}>FUTURE COSTS &amp; PROFITABILITY</span>
+                  <div className="omega-kpi-strip">
+                    <div className="omega-kpi"><span>OPEN PO COMMITMENTS</span><strong>{money(summary.committed_po_cents)}</strong></div>
+                    <div className="omega-kpi"><span>EST. REMAINING COST</span><strong>{money(summary.est_remaining_cents)}</strong></div>
+                    <div className="omega-kpi"><span>PROJECTED FINAL COST</span><strong>{money(summary.projected_final_cost_cents)}</strong></div>
+                    <div className="omega-kpi">
+                      <span>PROJECTED GROSS PROFIT</span>
+                      <strong>{summary.cost_data_recorded ? money(summary.projected_profit_cents) : "Pending costs"}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="team-kicker" style={{ display: "block", marginBottom: 6 }}>CASH FLOW &amp; LIABILITIES (DISTINCT FROM JOB COST)</span>
+                  <div className="omega-kpi-strip">
+                    <div className="omega-kpi"><span>CUSTOMER INVOICED</span><strong>{money(summary.invoiced_cents)}</strong></div>
+                    <div className="omega-kpi"><span>CUSTOMER COLLECTED</span><strong>{money(summary.collected_cents)}</strong></div>
+                    <div className="omega-kpi"><span>ACCOUNTS RECEIVABLE</span><strong>{money(summary.ar_balance_cents)}</strong></div>
+                    <div className="omega-kpi"><span>SUPPLIER LIABILITIES</span><strong>{money(summary.supplier_liabilities_cents ?? 0)}</strong></div>
+                  </div>
                 </div>
               </div>
+
+              {((summary.contributing_pos?.length ?? 0) > 0 || (summary.contributing_expenses?.length ?? 0) > 0) && (
+                <details className="pipeline-advanced">
+                  <summary>
+                    Drill-down: Contributing Purchase Orders ({summary.contributing_pos?.length ?? 0}) &amp; Expenses ({summary.contributing_expenses?.length ?? 0})
+                  </summary>
+                  <div className="manager-order-list" style={{ marginTop: 10 }}>
+                    {(summary.contributing_pos ?? []).map((po) => (
+                      <div className="pipeline-row" key={po.id}>
+                        <div>
+                          <strong>PO {po.po_number} · {po.vendor_name}</strong>
+                          <small>
+                            Status: {po.status.toUpperCase()} · PO Total {money(po.total_cents)} · Received {money(po.effective_received_cents)} · Invoiced {money(po.invoiced_cents)}
+                          </small>
+                        </div>
+                        <span className="step-count">
+                          {po.pending_reconciliation_cents > 0
+                            ? `${money(po.pending_reconciliation_cents)} PENDING INV`
+                            : po.open_commitment_cents > 0
+                              ? `${money(po.open_commitment_cents)} COMMITTED`
+                              : "RECONCILED"}
+                        </span>
+                      </div>
+                    ))}
+                    {(summary.contributing_expenses ?? []).map((ex) => (
+                      <div className="pipeline-row" key={ex.id}>
+                        <div>
+                          <strong>{ex.vendor} · {ex.description}{ex.invoice_ref ? ` (${ex.invoice_ref})` : ""}</strong>
+                          <small>
+                            {ex.purchase_order_id ? "Linked to PO" : "Standalone Expense"} · {ex.incurred_on} · {ex.payment_status.toUpperCase()} (Paid {money(ex.amount_paid_cents)})
+                          </small>
+                        </div>
+                        <span className="step-count">{money(ex.amount_cents)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
             </section>
           )}
         </div>
