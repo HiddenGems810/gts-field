@@ -74,3 +74,42 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:3000/os >/dev/null && break || sleep 1; done
           GTS_FIELD_SMOKE_URL=http://127.0.0.1:3000 npm run test:browser
           kill $SRV_PID || true
+
+  native-acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Clean dependency install
+        run: npm ci
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start isolated native Supabase & replay all migrations
+        run: |
+          supabase start -x studio,mailpit,edge-runtime,logflare,vector,imgproxy
+          supabase status -o env > /tmp/supabase.env
+
+      - name: Build Next.js against isolated local Supabase & run authenticated Playwright E2E (REQ-CL-09A, CL-11, CL-12)
+        run: |
+          set -a
+          source /tmp/supabase.env
+          set +a
+          export NEXT_PUBLIC_SUPABASE_URL="$API_URL"
+          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
+          export GTS_LOCAL_SERVICE_KEY="$SERVICE_ROLE_KEY"
+          export E2E_BASE_URL="http://127.0.0.1:3097"
+          npm run build
+          npx playwright install --with-deps chromium
+          npx next start --hostname 127.0.0.1 --port 3097 &
+          SRV_PID=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3097/login >/dev/null && break || sleep 1; done
+          npm run test:e2e:cl09a
+          kill $SRV_PID || true
+          supabase stop --no-backup || true
