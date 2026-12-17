@@ -393,7 +393,7 @@ async function run() {
       .from("gts_os_employees")
       .select("id")
       .eq("organization_id", orgId)
-      .eq("user_id", techAId)
+      .eq("user_id", techA.id)
       .single();
     assert.ok(techAEmp?.id, "Tech A employee row must exist");
 
