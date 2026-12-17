@@ -482,6 +482,13 @@ export default function CustomerProfilePanel({
               )}
               {canAdminLifecycle && (selectedCustomer.status ?? "active") === "active" && (
                 <>
+                  <a
+                    className="secondary-inline-btn"
+                    style={{ width: "auto" }}
+                    href={`/portal?customerId=${selectedCustomer.id}`}
+                  >
+                    Client Portal ↗
+                  </a>
                   <button type="button" className="secondary-inline-btn" style={{ width: "auto" }} onClick={() => setLifecycleModal("merge")}>
                     Merge into Master
                   </button>
