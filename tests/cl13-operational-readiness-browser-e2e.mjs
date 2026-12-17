@@ -220,7 +220,8 @@ async function run() {
     const createTicketBtn = adminPage.getByRole("button", { name: /Create Service Ticket/i });
     assert.equal(await createTicketBtn.isDisabled(), true, "Incomplete service ticket submit must be disabled");
 
-    // Select saved site location -> auto-fills address & location POC
+    // Select phoneCust first, then its saved site location -> auto-fills address & location POC
+    await adminPage.getByLabel(/^CUSTOMER \*/i).selectOption(phoneCust.id);
     await adminPage.getByLabel(/SAVED SITE LOCATION/i).selectOption(locRow.id);
     await adminPage.getByLabel(/ISSUE SUMMARY \/ SERVICE TITLE/i).fill("Main Lobby Reader Offline");
     await adminPage.getByLabel(/ACTIONABLE TASKS CHECKLIST/i).fill("Test reader voltage at panel\nReplace faulty proximity reader");
