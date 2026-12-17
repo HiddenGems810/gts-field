@@ -101,6 +101,10 @@ export type ResolvedContact = {
  * 2. Applicable service-ticket or work-order contact
  * 3. Saved physical location contact
  * 4. Explicitly confirmed customer-level contact
+ *
+ * Contact identity integrity rule: NEVER mix a name from one person/layer with
+ * a phone or email from a different person/layer. Partial fields may only be
+ * combined when the normalized names match (same authoritative person).
  */
 export function resolveContactHierarchy(layers: {
   explicit?: ContactCandidate | null;
@@ -115,48 +119,72 @@ export function resolveContactHierarchy(layers: {
     ["customer", layers.customer],
   ];
 
-  // First pass: pick highest-priority layer with BOTH valid name and valid contact method
-  for (const [source, c] of ordered) {
-    if (!c) continue;
-    const name = (c.name ?? "").trim();
-    const phone = (c.phone ?? "").trim();
-    const email = (c.email ?? "").trim();
-    if (isMeaningfulText(name, 2) && hasValidContactMethod(phone, email)) {
-      return { name, phone, email, source, complete: true };
+  const normalized = ordered
+    .filter((entry): entry is [ResolvedContact["source"], ContactCandidate] => Boolean(entry[1]))
+    .map(([source, c]) => ({
+      source,
+      name: (c.name ?? "").trim(),
+      phone: (c.phone ?? "").trim(),
+      email: (c.email ?? "").trim(),
+    }));
+
+  // If the highest-priority layer specifies an explicit person name, treat THAT person as authoritative.
+  // Only merge phone/email from lower layers if their normalized name matches the same person.
+  const firstNamed = normalized.find((layer) => isMeaningfulText(layer.name, 2));
+  if (firstNamed) {
+    let phone = isValidPhone(firstNamed.phone) ? firstNamed.phone : "";
+    let email = isValidEmail(firstNamed.email) ? firstNamed.email : "";
+    const targetNameKey = firstNamed.name.toLowerCase();
+
+    for (const layer of normalized) {
+      if (layer === firstNamed) continue;
+      if (layer.name.toLowerCase() !== targetNameKey) continue;
+      if (!phone && isValidPhone(layer.phone)) phone = layer.phone;
+      if (!email && isValidEmail(layer.email)) email = layer.email;
+    }
+
+    if (hasValidContactMethod(phone, email)) {
+      return {
+        name: firstNamed.name,
+        phone,
+        email,
+        source: firstNamed.source,
+        complete: true,
+      };
+    }
+
+    // If the explicit/assignment layer named a specific person without contact details,
+    // do NOT silently fall back to a different person (e.g., corporate billing) — require completion!
+    if (firstNamed.source === "assignment") {
+      return {
+        name: firstNamed.name,
+        phone,
+        email,
+        source: firstNamed.source,
+        complete: false,
+      };
     }
   }
 
-  // Second pass: combine partial fields from highest-priority layers without fabricating data
-  let bestName = "";
-  let bestPhone = "";
-  let bestEmail = "";
-  let bestSource: ResolvedContact["source"] = "missing";
-
-  for (const [source, c] of ordered) {
-    if (!c) continue;
-    const name = (c.name ?? "").trim();
-    const phone = (c.phone ?? "").trim();
-    const email = (c.email ?? "").trim();
-    if (!bestName && isMeaningfulText(name, 2)) {
-      bestName = name;
-      if (bestSource === "missing") bestSource = source;
-    }
-    if (!bestPhone && isValidPhone(phone)) {
-      bestPhone = phone;
-      if (bestSource === "missing") bestSource = source;
-    }
-    if (!bestEmail && isValidEmail(email)) {
-      bestEmail = email;
-      if (bestSource === "missing") bestSource = source;
+  // Otherwise, select the highest-priority layer that has a complete coherent contact identity
+  for (const layer of normalized) {
+    if (isMeaningfulText(layer.name, 2) && hasValidContactMethod(layer.phone, layer.email)) {
+      return {
+        name: layer.name,
+        phone: isValidPhone(layer.phone) ? layer.phone : "",
+        email: isValidEmail(layer.email) ? layer.email : "",
+        source: layer.source,
+        complete: true,
+      };
     }
   }
 
   return {
-    name: bestName,
-    phone: bestPhone,
-    email: bestEmail,
-    source: bestSource,
-    complete: isMeaningfulText(bestName, 2) && hasValidContactMethod(bestPhone, bestEmail),
+    name: firstNamed?.name ?? "",
+    phone: firstNamed && isValidPhone(firstNamed.phone) ? firstNamed.phone : "",
+    email: firstNamed && isValidEmail(firstNamed.email) ? firstNamed.email : "",
+    source: firstNamed ? firstNamed.source : "missing",
+    complete: false,
   };
 }
 

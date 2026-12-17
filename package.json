@@ -15,6 +15,7 @@
     "test:sim": "node tests/omega-company-simulation.mjs",
     "test:6role": "node tests/omega-6role-browser-e2e.mjs",
     "test:e2e:cl09a": "node tests/cl09a-cl11-cl12-browser-e2e.mjs",
+    "test:e2e:cl13": "node tests/cl13-operational-readiness-browser-e2e.mjs",
     "seed:demo": "node scripts/seed-demo-org.mjs",
     "verify:sovereign": "node scripts/verify-sovereign.mjs"
   },

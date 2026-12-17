@@ -34,7 +34,30 @@
 | **REQ-CL-13C** | Publication Readiness Gate (All Pathways) | `trg_guard_shift_operational_readiness` on `gts_os_shifts` + `gts_os_schedule_assignment_v2` + `gts_os_update_shift_assignment` + `gts_os_bulk_duplicate_shifts` + tightened `os_shifts_select` RLS | `ScheduleManpowerPanel.tsx` (Pre-Publication Readiness Checklist, internal activity types, tentative drafts) | `D01-D14` |
 | **REQ-CL-13D** | Technician Dispatch Experience & Notification Integrity | `gts_os_technician_dispatch_feed()` (published shifts only, zero financial leakage) + notifications gated strictly to published confirmed shifts after readiness passes | `TechnicianPortalTabs.tsx` (Address + Maps Directions ↗, POC Call/Email, Scope, Access Instructions, ShiftTaskChecklist) | `D03`, `D06`, `D13`, `R01` |
 
-## 4. Remaining Client Decisions
+## 4. Read-Only Production Compatibility Assessment (`soyispnlyjaudagosvcv`)
+
+Executed read-only aggregate inspection (zero writes, zero PII):
+
+| Metric | Production Count | Impact of Migration #25 |
+|---|---:|---|
+| `migrations_recorded` | **24** | Confirmed Migration #25 is unapplied and safe to deploy additively |
+| `active_customers_total` | 7 | All preserved intact |
+| `active_customers_missing_contact` | **0** | 100% of existing active customers already have contact info |
+| `active_proposals_total` | 5 | Preserved verbatim (accepted/historical docs never rewritten) |
+| `active_proposals_missing_site_or_scope` | 5 | Historical PDF-first proposals preserved; future formal proposals enforced |
+| `active_projects_total` | 1 | Preserved intact |
+| `service_tickets_total` | 1 | `SVC-2026-1001` preserved intact |
+| `service_tickets_missing_addr_or_desc` | 1 | Surfaces non-destructive `INFORMATION NEEDED` pill + inline `Complete Missing Info` editor |
+| `active_shifts_total` | 2 | Preserved intact |
+| `confirmed_shifts_missing_linkage` | **0** | Zero existing confirmed shifts lack project/service/location linkage |
+
+### Coordinated Deployment & Recovery Plan
+1. Apply strictly additive Migration #25 (`20261217180000_omega_operational_readiness.sql`) to live Supabase (`soyispnlyjaudagosvcv`) and record version `20261217180000` in `supabase_migrations.schema_migrations`.
+2. Verify `migrations_recorded = 25`, `anon_secdef_count = 0`, and `gts_os_technician_dispatch_feed` fail-closed privileges.
+3. Merge PR #44 to `main` (Vercel deploys application code immediately after DB columns/RPCs are live).
+4. **Recovery Prerequisite:** All schema changes are strictly additive (`ADD COLUMN IF NOT EXISTS` with defaults); application rollback to `e9ebe8a` remains 100% backward-compatible with the extended columns, and trigger/RPC rollback can be executed via forward-recovery migration without any data loss.
+
+## 5. Remaining Client Decisions
 
 1. Confirm whether **phone OR email** (current default, phone preferred) is sufficient for all active customers/tickets, or whether **both** phone and email should be required on specific account tiers.
 2. Authorize production promotion of PR #44 and execution of additive Migration #25 against live Supabase (`soyispnlyjaudagosvcv`).

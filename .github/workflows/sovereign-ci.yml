@@ -121,5 +121,6 @@ jobs:
           SRV_PID=$!
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:3097/login >/dev/null && break || sleep 1; done
           npm run test:e2e:cl09a
+          npm run test:e2e:cl13
           kill $SRV_PID || true
           supabase stop --no-backup || true

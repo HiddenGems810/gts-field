@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatUsdCents as formatMoney } from "@/lib/format";
+import { evaluateCustomerReadiness } from "@/lib/operational-readiness";
 import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import type { NavDestination } from "@/lib/navigation";
 import ScheduleManpowerPanel, { type TimeEntrySummaryRow } from "@/components/omega/ScheduleManpowerPanel";
@@ -52,6 +53,7 @@ type CustomerRow = {
   id: string;
   name: string;
   contact_name: string;
+  contact_phone?: string;
   contact_email: string;
   billing_address: string;
   payment_terms: string;
@@ -500,19 +502,34 @@ export default function SovereignPipeline({
 
   async function handleCreateCustomer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
     setErrorMessage("");
     setStatusMessage("");
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const nameVal = String(form.get("name") || "").trim();
+    const contactNameVal = String(form.get("contact_name") || "").trim();
+    const contactPhoneVal = String(form.get("contact_phone") || "").trim();
+    const contactEmailVal = String(form.get("contact_email") || "").trim();
+    const check = evaluateCustomerReadiness({
+      name: nameVal,
+      contactName: contactNameVal,
+      contactPhone: contactPhoneVal,
+      contactEmail: contactEmailVal,
+    });
+    if (!check.ready) {
+      setErrorMessage(`Complete required customer details: ${check.missing.join(", ")}.`);
+      return;
+    }
+    setBusy(true);
     try {
       const supabase = createSupabaseBrowserClient();
       const payload = {
         organization_id: organizationId,
-        name: String(form.get("name") || "").trim(),
+        name: nameVal,
         business_classification: String(form.get("business_classification") || "uncategorized"),
-        contact_name: String(form.get("contact_name") || "").trim(),
-        contact_email: String(form.get("contact_email") || "").trim(),
+        contact_name: contactNameVal,
+        contact_phone: contactPhoneVal,
+        contact_email: contactEmailVal,
         billing_address: String(form.get("billing_address") || "").trim(),
         payment_terms: String(form.get("payment_terms") || "Net 30"),
         tax_exempt: form.get("tax_exempt") === "on",
@@ -1270,6 +1287,7 @@ export default function SovereignPipeline({
               name: c.name,
               billing_address: c.billing_address,
               contact_name: c.contact_name,
+              contact_phone: c.contact_phone,
               contact_email: c.contact_email,
             }))}
             locations={locations}
@@ -1359,9 +1377,10 @@ export default function SovereignPipeline({
                           ))}
                         </select>
                       </label>
-                      <label className="onboarding-field"><span>CONTACT PERSON</span><input name="contact_name" required maxLength={120} placeholder="Jordan Taylor" /></label>
-                      <label className="onboarding-field"><span>EMAIL</span><input name="contact_email" type="email" required maxLength={200} placeholder="contact@company.com" /></label>
-                      <label className="onboarding-field"><span>BILLING ADDRESS</span><input name="billing_address" required maxLength={240} placeholder="Street address, city, state" /></label>
+                      <label className="onboarding-field"><span>CONTACT PERSON *</span><input name="contact_name" required maxLength={120} placeholder="Jordan Taylor" /></label>
+                      <label className="onboarding-field"><span>PHONE (PHONE OR EMAIL REQUIRED) *</span><input name="contact_phone" type="tel" maxLength={40} placeholder="706-555-0142" /></label>
+                      <label className="onboarding-field"><span>EMAIL (PHONE OR EMAIL REQUIRED) *</span><input name="contact_email" type="email" maxLength={200} placeholder="contact@company.com" /></label>
+                      <label className="onboarding-field"><span>BILLING ADDRESS</span><input name="billing_address" maxLength={240} placeholder="Street address, city, state" /></label>
                     </div>
                     <label className="site-plan-required-toggle"><input type="checkbox" name="tax_exempt" /><span>Tax-exempt customer</span></label>
                     <button className="inline-primary" type="submit" disabled={busy}>Save customer <span>→</span></button>

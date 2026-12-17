@@ -12,11 +12,14 @@ declare
   v_admin_a uuid := 'c1300000-0000-4000-8000-000000000011';
   v_tech_a uuid := 'c1300000-0000-4000-8000-000000000012';
   v_tech_b uuid := 'c1300000-0000-4000-8000-000000000013';
+  v_tech_unlinked uuid := 'c1300000-0000-4000-8000-000000000014';
+  v_tech_deactivated uuid := 'c1300000-0000-4000-8000-000000000015';
   v_admin_b uuid := 'c1300000-0000-4000-8000-000000000021';
 
   v_cust_a uuid;
   v_cust_national uuid;
   v_loc_a uuid;
+  v_loc_national uuid;
   v_opp_incomplete uuid;
   v_opp_complete uuid;
   v_prop_res jsonb;
@@ -26,10 +29,13 @@ declare
   v_dup_res jsonb;
   v_feed jsonb;
   v_shift_id uuid;
+  v_shift_group_id uuid;
   v_tentative_id uuid;
+  v_emp_b uuid;
   v_notif_before integer;
   v_notif_after integer;
   v_tech_visible integer;
+  v_seeded_tasks integer;
   v_failed boolean;
 begin
   -- Seed two isolated organizations and users
@@ -41,12 +47,16 @@ begin
     (v_admin_a, 'admin-a@readiness.test'),
     (v_tech_a, 'tech-a@readiness.test'),
     (v_tech_b, 'tech-b@readiness.test'),
+    (v_tech_unlinked, 'tech-unlinked@readiness.test'),
+    (v_tech_deactivated, 'tech-deactivated@readiness.test'),
     (v_admin_b, 'admin-b@readiness.test');
 
   insert into public.gts_field_members (organization_id, user_id, role, display_name, active) values
     (v_org_a, v_admin_a, 'admin', 'Admin Alpha', true),
     (v_org_a, v_tech_a, 'technician', 'Tech One', true),
     (v_org_a, v_tech_b, 'technician', 'Tech Two', true),
+    (v_org_a, v_tech_unlinked, 'technician', 'Tech No Employee Row', true),
+    (v_org_a, v_tech_deactivated, 'technician', 'Tech Deactivated', false),
     (v_org_b, v_admin_b, 'admin', 'Admin Bravo', true);
 
   perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
@@ -307,7 +317,132 @@ begin
     raise exception 'R01 FAILED: Cross-org dispatch feed access was allowed';
   end if;
 
-  raise notice 'PASS: REQ-CL-13 Operational Readiness SQL Acceptance Suite (C01-C06, P01-P05, S01-S08, D01-D14, R01)';
+  -- ==========================================================================
+  -- FINAL INTEGRITY CLOSURE TESTS (P0 #1-#4, P1 #6-#7)
+  -- ==========================================================================
+  -- P0 #1a: Unlinked technician (no active gts_os_employees row) MUST FAIL CLOSED
+  perform set_config('request.jwt.claim.sub', v_tech_unlinked::text, true);
+  v_failed := false;
+  begin
+    perform public.gts_os_technician_dispatch_feed(v_org_a);
+  exception when insufficient_privilege then v_failed := true; end;
+  if not v_failed then
+    raise exception 'P0 #1a FAILED: Technician without employee record accessed dispatch feed';
+  end if;
+  select count(*) into v_tech_visible from public.gts_os_shifts where organization_id = v_org_a;
+  if v_tech_visible <> 0 then
+    raise exception 'P0 #1b FAILED: Unlinked technician read % rows from gts_os_shifts', v_tech_visible;
+  end if;
+
+  -- P0 #1c: Deactivated technician MUST FAIL CLOSED
+  perform set_config('request.jwt.claim.sub', v_tech_deactivated::text, true);
+  v_failed := false;
+  begin
+    perform public.gts_os_technician_dispatch_feed(v_org_a);
+  exception when insufficient_privilege then v_failed := true; end;
+  if not v_failed then
+    raise exception 'P0 #1c FAILED: Deactivated technician accessed dispatch feed';
+  end if;
+
+  -- Switch back to Admin A for P0 #2, #3, #4, P1 #6, #7
+  perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+
+  -- P0 #3: Contact identity integrity — explicit onsite name without phone/email must NOT inherit customer email
+  v_failed := false;
+  begin
+    perform public.gts_os_create_service_call(
+      v_org_a, v_cust_a, 'Incomplete Explicit POC Test', 'Check camera power', 'routine',
+      '712 Thompson St, Homer, GA', null, null, null, false, true,
+      'Foreman Bob', '', '', '', '', null
+    );
+  exception when check_violation then v_failed := true; end;
+  if not v_failed then
+    raise exception 'P0 #3 FAILED: Incomplete explicit POC silently inherited unrelated customer contact';
+  end if;
+
+  -- P0 #4: Same-org customer-location mismatch on shift MUST BE REJECTED
+  insert into public.gts_os_customer_locations (
+    organization_id, customer_id, location_code, label, address, city, state, postal_code,
+    site_contact_name, site_contact_phone, active
+  ) values (
+    v_org_a, v_cust_national, 'NAT-99', 'National Warehouse', '999 Peachtree St', 'Atlanta', 'GA', '30309',
+    'National Site Lead', '404-555-0199', true
+  ) returning id into v_loc_national;
+
+  v_failed := false;
+  begin
+    perform public.gts_os_schedule_assignment_v2(
+      v_org_a, array[v_tech_a], current_date + 9, current_date + 9,
+      '08:00', '16:00', 'project', 'confirmed', (v_conv_res->>'project_id')::uuid, null, v_loc_national,
+      'MISMATCH-LOC', '', 'Check cabling', null, null
+    );
+  exception when check_violation then v_failed := true; end;
+  if not v_failed then
+    raise exception 'P0 #4 FAILED: Shift accepted another customer location within same org';
+  end if;
+
+  -- P1 #6 & P1 #7: Service-ticket tasks auto-seed gts_os_shift_tasks AND tech on approved PTO gets 0 notifications!
+  select id into v_emp_b from public.gts_os_employees where organization_id = v_org_a and user_id = v_tech_b limit 1;
+  insert into public.gts_os_leave_requests (organization_id, employee_id, start_date, end_date, reason, status)
+  values (v_org_a, v_emp_b, current_date + 10, current_date + 10, 'Approved PTO', 'approved');
+
+  select count(*) into v_notif_before from public.gts_os_notifications where organization_id = v_org_a and user_id = v_tech_b;
+  v_sched_res := public.gts_os_schedule_assignment_v2(
+    v_org_a, array[v_tech_a, v_tech_b], current_date + 10, current_date + 10,
+    '08:00', '16:00', 'service_call', 'confirmed', null, (v_svc_res->>'service_request_id')::uuid, v_loc_a,
+    'SVC-AUTO-TASKS', '', '', null, null
+  );
+  if (v_sched_res->>'created_count')::integer <> 1 then
+    raise exception 'P1 #7a FAILED: Expected 1 shift created (Tech B on PTO), got %', v_sched_res;
+  end if;
+  select count(*) into v_notif_after from public.gts_os_notifications where organization_id = v_org_a and user_id = v_tech_b;
+  if v_notif_after <> v_notif_before then
+    raise exception 'P1 #7b FAILED: Tech B on approved PTO received a misleading dispatch notification!';
+  end if;
+
+  v_shift_group_id := (v_sched_res->>'assignment_group_id')::uuid;
+  select count(*) into v_seeded_tasks
+  from public.gts_os_shift_tasks
+  where organization_id = v_org_a and assignment_group_id = v_shift_group_id and not is_archived;
+  if v_seeded_tasks <> 2 then
+    raise exception 'P1 #6 FAILED: Expected 2 tasks auto-seeded from service ticket, got %', v_seeded_tasks;
+  end if;
+
+  -- P0 #1d: Tech B cannot see Tech A's shift on current_date + 10 via RLS or dispatch feed
+  perform set_config('request.jwt.claim.sub', v_tech_b::text, true);
+  select count(*) into v_tech_visible
+  from public.gts_os_shifts
+  where organization_id = v_org_a and assignment_group_id = v_shift_group_id;
+  if v_tech_visible <> 0 then
+    raise exception 'P0 #1d FAILED: Tech B could read Tech A assigned shift via RLS!';
+  end if;
+
+  -- P0 #2: Removing the final qualifying task via gts_os_upsert_shift_tasks on a tasks-only published shift MUST FAIL
+  perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+  v_failed := false;
+  begin
+    perform public.gts_os_upsert_shift_tasks(
+      v_org_a,
+      v_shift_group_id,
+      (
+        select jsonb_agg(jsonb_build_object(
+          'id', t.id,
+          'description', t.description,
+          'sort_order', t.sort_order,
+          'expected_revision', t.revision,
+          'is_removed', true
+        ))
+        from public.gts_os_shift_tasks t
+        where t.organization_id = v_org_a and t.assignment_group_id = v_shift_group_id and not t.is_archived
+      )
+    );
+    set constraints public.trg_guard_shift_task_removal immediate;
+  exception when check_violation then v_failed := true; end;
+  if not v_failed then
+    raise exception 'P0 #2 FAILED: Archiving final qualifying task on a tasks-only published shift was allowed!';
+  end if;
+
+  raise notice 'PASS: REQ-CL-13 Operational Readiness SQL Acceptance Suite (All P0/P1 Integrity Closure Checks Verified)';
 end $$;
 
 rollback;

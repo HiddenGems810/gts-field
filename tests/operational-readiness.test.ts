@@ -40,7 +40,7 @@ describe("REQ-CL-13 — Centralized Operational Readiness Policy", () => {
     assert.equal(evaluateCustomerReadiness({ name: "Banks County BOE", contactName: "Jason McNabb", contactEmail: "jmcnabb@banks.k12.ga.us" }).ready, true);
   });
 
-  it("REQ-CL-13A: resolves 4-tier contact hierarchy without silently losing overrides", () => {
+  it("REQ-CL-13A: resolves 4-tier contact hierarchy without mixing unrelated people", () => {
     const resolved = resolveContactHierarchy({
       explicit: { name: "Site Override", phone: "706-555-9999" },
       location: { name: "Location Lead", phone: "706-555-2222" },
@@ -49,6 +49,25 @@ describe("REQ-CL-13 — Centralized Operational Readiness Policy", () => {
     assert.equal(resolved.source, "assignment");
     assert.equal(resolved.name, "Site Override");
     assert.equal(resolved.phone, "706-555-9999");
+    assert.equal(resolved.email, "");
+
+    // Incomplete explicit onsite contact must NOT inherit corporate billing's email!
+    const incompleteExplicit = resolveContactHierarchy({
+      explicit: { name: "Bob the Foreman", phone: "", email: "" },
+      customer: { name: "Corporate Billing", email: "ap@corp.com" },
+    });
+    assert.equal(incompleteExplicit.complete, false);
+    assert.equal(incompleteExplicit.name, "Bob the Foreman");
+    assert.equal(incompleteExplicit.email, "");
+
+    // Same person across layers MAY combine phone + email
+    const samePerson = resolveContactHierarchy({
+      explicit: { name: "Principal Smith", phone: "706-555-3333" },
+      location: { name: "Principal Smith", email: "smith@school.edu" },
+    });
+    assert.equal(samePerson.complete, true);
+    assert.equal(samePerson.phone, "706-555-3333");
+    assert.equal(samePerson.email, "smith@school.edu");
 
     const fromLoc = resolveContactHierarchy({
       location: { name: "Principal Smith", phone: "706-555-3333" },
@@ -56,6 +75,7 @@ describe("REQ-CL-13 — Centralized Operational Readiness Policy", () => {
     });
     assert.equal(fromLoc.source, "location");
     assert.equal(fromLoc.name, "Principal Smith");
+    assert.equal(fromLoc.email, "");
   });
 
   it("S01-S06: service tickets accept structured tasks as actionable work and reject incomplete tickets", () => {

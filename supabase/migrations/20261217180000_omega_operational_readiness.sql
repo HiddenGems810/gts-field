@@ -70,7 +70,7 @@ begin
     check (assignment_type in ('project', 'service_call', 'shop', 'training', 'warehouse', 'office', 'pto', 'tentative'));
 end $$;
 
--- 2. CENTRALIZED PRIVATE VALIDATION HELPERS
+-- 2. CENTRALIZED PRIVATE VALIDATION & COHERENT CONTACT HELPERS
 create or replace function gts_field_private.is_meaningful_text(val text, min_len integer default 2)
 returns boolean
 language plpgsql
@@ -126,7 +126,6 @@ begin
   if length(digits) < 7 or length(digits) > 15 then
     return false;
   end if;
-  -- Reject repeating identical digits (e.g. 0000000, 1111111111)
   if digits ~ '^([0-9])\1+$' then
     return false;
   end if;
@@ -152,11 +151,125 @@ as $$
   select lower(trim(coalesce(atype, ''))) in ('shop', 'training', 'warehouse', 'office', 'pto');
 $$;
 
+-- Coherent contact identity resolver (REQ-CL-13A):
+-- Evaluates ordered contact layers without ever mixing a name from one person with
+-- a phone/email from a different person. Partial fields only combine when normalized
+-- names match (same authoritative person).
+create or replace function gts_field_private.resolve_coherent_contact(p_layers jsonb)
+returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_item jsonb;
+  v_other jsonb;
+  v_first_named jsonb := null;
+  v_name text := '';
+  v_phone text := '';
+  v_email text := '';
+  v_source text := 'missing';
+begin
+  if jsonb_typeof(p_layers) <> 'array' then
+    return jsonb_build_object('name', '', 'phone', '', 'email', '', 'source', 'missing', 'complete', false);
+  end if;
+
+  for v_item in select * from jsonb_array_elements(p_layers) loop
+    if gts_field_private.is_meaningful_text(v_item->>'name', 2) then
+      v_first_named := v_item;
+      exit;
+    end if;
+  end loop;
+
+  if v_first_named is not null then
+    v_name := trim(v_first_named->>'name');
+    v_source := coalesce(v_first_named->>'source', 'explicit');
+    if gts_field_private.is_valid_phone(v_first_named->>'phone') then
+      v_phone := trim(v_first_named->>'phone');
+    end if;
+    if gts_field_private.is_valid_email(v_first_named->>'email') then
+      v_email := trim(v_first_named->>'email');
+    end if;
+
+    -- Only combine partial contact methods from other layers if they refer to the SAME person
+    for v_other in select * from jsonb_array_elements(p_layers) loop
+      if lower(trim(coalesce(v_other->>'name', ''))) = lower(v_name) then
+        if v_phone = '' and gts_field_private.is_valid_phone(v_other->>'phone') then
+          v_phone := trim(v_other->>'phone');
+        end if;
+        if v_email = '' and gts_field_private.is_valid_email(v_other->>'email') then
+          v_email := trim(v_other->>'email');
+        end if;
+      end if;
+    end loop;
+
+    if gts_field_private.has_valid_contact_method(v_phone, v_email) then
+      return jsonb_build_object('name', v_name, 'phone', v_phone, 'email', v_email, 'source', v_source, 'complete', true);
+    end if;
+
+    -- If an explicit override named a specific person without a valid phone/email,
+    -- fail incomplete instead of silently substituting corporate billing!
+    if v_source = 'explicit' then
+      return jsonb_build_object('name', v_name, 'phone', v_phone, 'email', v_email, 'source', v_source, 'complete', false);
+    end if;
+  end if;
+
+  -- Fall back to the highest-priority layer with a complete coherent contact identity
+  for v_item in select * from jsonb_array_elements(p_layers) loop
+    if gts_field_private.is_meaningful_text(v_item->>'name', 2)
+       and gts_field_private.has_valid_contact_method(v_item->>'phone', v_item->>'email') then
+      return jsonb_build_object(
+        'name', trim(v_item->>'name'),
+        'phone', case when gts_field_private.is_valid_phone(v_item->>'phone') then trim(v_item->>'phone') else '' end,
+        'email', case when gts_field_private.is_valid_email(v_item->>'email') then trim(v_item->>'email') else '' end,
+        'source', coalesce(v_item->>'source', 'inherited'),
+        'complete', true
+      );
+    end if;
+  end loop;
+
+  return jsonb_build_object('name', v_name, 'phone', v_phone, 'email', v_email, 'source', v_source, 'complete', false);
+end;
+$$;
+
+-- Helper: check whether two customer IDs are identical or linked via merge/parent lineage in the same org
+create or replace function gts_field_private.customers_are_compatible(
+  p_org_id uuid,
+  p_customer_a uuid,
+  p_customer_b uuid
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_customer_a is null or p_customer_b is null then
+    return true;
+  end if;
+  if p_customer_a = p_customer_b then
+    return true;
+  end if;
+  return exists (
+    select 1
+    from public.gts_os_customers c
+    where c.organization_id = p_org_id
+      and (
+        (c.id = p_customer_a and (c.merged_into_customer_id = p_customer_b or c.parent_customer_id = p_customer_b))
+        or (c.id = p_customer_b and (c.merged_into_customer_id = p_customer_a or c.parent_customer_id = p_customer_a))
+      )
+  );
+end;
+$$;
+
 revoke all on function gts_field_private.is_meaningful_text(text, integer) from public, anon, authenticated;
 revoke all on function gts_field_private.is_valid_email(text) from public, anon, authenticated;
 revoke all on function gts_field_private.is_valid_phone(text) from public, anon, authenticated;
 revoke all on function gts_field_private.has_valid_contact_method(text, text) from public, anon, authenticated;
 revoke all on function gts_field_private.is_internal_assignment_type(text) from public, anon, authenticated;
+revoke all on function gts_field_private.resolve_coherent_contact(jsonb) from public, anon, authenticated;
+revoke all on function gts_field_private.customers_are_compatible(uuid, uuid, uuid) from public, anon, authenticated;
 
 -- 3. AUTHORITATIVE CUSTOMER READINESS TRIGGER (NEW ACTIVE CUSTOMERS ONLY; HISTORICAL SAFE)
 create or replace function gts_field_private.guard_customer_operational_readiness()
@@ -186,8 +299,8 @@ create trigger trg_guard_customer_operational_readiness
   before insert on public.gts_os_customers
   for each row execute function gts_field_private.guard_customer_operational_readiness();
 
--- 4. AUTHORITATIVE SHIFT PUBLICATION READINESS TRIGGER (BLOCKS INCOMPLETE DISPATCHES AT DB BOUNDARY)
-create or replace function gts_field_private.guard_shift_operational_readiness()
+-- 4. SHIFT CONSISTENCY + SNAPSHOT TRIGGER (BEFORE INSERT/UPDATE) & DEFERRED READINESS TRIGGER (NO SESSION FLAGS)
+create or replace function gts_field_private.guard_shift_consistency_and_snapshot()
 returns trigger
 language plpgsql
 security definer
@@ -195,28 +308,30 @@ set search_path = ''
 as $$
 declare
   v_type text := lower(trim(coalesce(new.assignment_type, 'project')));
-  v_conf text := lower(trim(coalesce(new.confirmation_status, 'confirmed')));
-  v_status text := lower(trim(coalesce(new.status, 'scheduled')));
-  v_check_needed boolean := false;
-  v_eff_address text := trim(coalesce(new.site_address, ''));
-  v_eff_poc_name text := trim(coalesce(new.poc_name, ''));
-  v_eff_poc_phone text := trim(coalesce(new.poc_phone, ''));
-  v_eff_poc_email text := trim(coalesce(new.poc_email, ''));
-  v_eff_scope text := trim(coalesce(nullif(trim(new.scope_summary), ''), new.notes, ''));
-  v_has_tasks boolean := false;
-  v_cust_id uuid;
-  v_loc_id uuid := new.location_id;
-  v_wo_id uuid;
-  v_est_id uuid;
   v_sr public.gts_os_service_requests%rowtype;
-  v_loc public.gts_os_customer_locations%rowtype;
-  v_cust public.gts_os_customers%rowtype;
   v_proj public.gts_os_projects%rowtype;
   v_wo public.gts_field_work_orders%rowtype;
   v_est public.gts_os_estimates%rowtype;
-  v_missing text[] := '{}'::text[];
+  v_loc public.gts_os_customer_locations%rowtype;
+  v_cust public.gts_os_customers%rowtype;
+  v_cust_id uuid;
+  v_eff_loc_id uuid := new.location_id;
+  v_eff_address text := trim(coalesce(new.site_address, ''));
+  v_eff_scope text := trim(coalesce(nullif(trim(new.scope_summary), ''), new.notes, ''));
+  v_layers jsonb := '[]'::jsonb;
+  v_poc jsonb;
 begin
-  -- Always prevent misusing internal activity types to bypass customer field-work readiness
+  -- Verify assigned employee belongs to the same organization
+  if new.employee_id is not null and not exists (
+    select 1 from public.gts_os_employees e
+    where e.id = new.employee_id
+      and e.organization_id = new.organization_id
+      and (tg_op = 'UPDATE' and new.employee_id = old.employee_id or e.active = true)
+  ) then
+    raise exception 'Assigned employee must be an active member of the shift organization' using errcode = '23514';
+  end if;
+
+  -- Prevent internal activity types from disguising customer-facing field work
   if gts_field_private.is_internal_assignment_type(v_type) then
     if new.project_id is not null or new.service_request_id is not null then
       raise exception 'Internal activity types (shop, training, warehouse, office, pto) cannot be linked to a customer project or service ticket'
@@ -225,194 +340,241 @@ begin
     return new;
   end if;
 
-  -- Unpublished tentative planning drafts and cancelled/called-out shifts are allowed
-  if v_conf <> 'confirmed' or v_type = 'tentative' or v_status in ('called_out', 'cancelled') then
-    return new;
-  end if;
-
-  -- On INSERT, always enforce. On UPDATE, enforce when transitioning into published state or editing dispatch fields.
-  if tg_op = 'INSERT' then
-    v_check_needed := true;
-  elsif tg_op = 'UPDATE' then
-    if coalesce(old.confirmation_status, '') <> 'confirmed'
-       or coalesce(old.assignment_type, '') is distinct from coalesce(new.assignment_type, '')
-       or coalesce(old.site_address, '') is distinct from coalesce(new.site_address, '')
-       or coalesce(old.poc_name, '') is distinct from coalesce(new.poc_name, '')
-       or coalesce(old.poc_phone, '') is distinct from coalesce(new.poc_phone, '')
-       or coalesce(old.poc_email, '') is distinct from coalesce(new.poc_email, '')
-       or coalesce(old.scope_summary, '') is distinct from coalesce(new.scope_summary, '')
-       or old.project_id is distinct from new.project_id
-       or old.service_request_id is distinct from new.service_request_id
-       or old.location_id is distinct from new.location_id then
-      v_check_needed := true;
-    end if;
-  end if;
-
-  if not v_check_needed then
-    return new;
-  end if;
-
-  -- Resolve linked service ticket context (tier 2)
+  -- Validate linked service request ownership
   if new.service_request_id is not null then
     select * into v_sr
     from public.gts_os_service_requests
     where id = new.service_request_id and organization_id = new.organization_id;
-    if found then
-      v_cust_id := coalesce(v_cust_id, v_sr.customer_id);
-      v_loc_id := coalesce(v_loc_id, v_sr.location_id);
-      if not gts_field_private.is_meaningful_text(v_eff_address, 4) then
-        v_eff_address := trim(coalesce(v_sr.site_address, ''));
-      end if;
-      if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-        v_eff_poc_name := trim(coalesce(v_sr.poc_name, ''));
-      end if;
-      if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-        v_eff_poc_phone := trim(coalesce(v_sr.poc_phone, ''));
-      end if;
-      if not gts_field_private.is_valid_email(v_eff_poc_email) then
-        v_eff_poc_email := trim(coalesce(v_sr.poc_email, ''));
-      end if;
-      if not gts_field_private.is_meaningful_text(v_eff_scope, 4) then
-        v_eff_scope := trim(coalesce(v_sr.description, ''));
-      end if;
-      if jsonb_typeof(v_sr.tasks) = 'array' and jsonb_array_length(v_sr.tasks) > 0 then
-        v_has_tasks := true;
-      end if;
+    if not found then
+      raise exception 'Linked service ticket does not belong to the active organization' using errcode = '42501';
     end if;
+    v_cust_id := v_sr.customer_id;
+    v_eff_loc_id := coalesce(v_eff_loc_id, v_sr.location_id);
   end if;
 
-  -- Resolve linked project / work order / estimate context (tier 2)
+  -- Validate linked project ownership & prevent arbitrary project + unrelated service-ticket combination
   if new.project_id is not null then
     select * into v_proj
     from public.gts_os_projects
     where id = new.project_id and organization_id = new.organization_id;
-    if found then
-      v_cust_id := coalesce(v_cust_id, v_proj.customer_id);
-      v_loc_id := coalesce(v_loc_id, v_proj.primary_location_id);
-      v_wo_id := v_proj.work_order_id;
-      v_est_id := v_proj.estimate_id;
+    if not found then
+      raise exception 'Linked project does not belong to the active organization' using errcode = '42501';
+    end if;
+    if new.service_request_id is not null then
+      if v_sr.project_id is not null and v_sr.project_id <> new.project_id then
+        raise exception 'Service ticket is linked to a different project' using errcode = '23514';
+      end if;
+      if not gts_field_private.customers_are_compatible(new.organization_id, v_sr.customer_id, v_proj.customer_id) then
+        raise exception 'Project and service ticket belong to different customers' using errcode = '23514';
+      end if;
+    end if;
+    v_cust_id := coalesce(v_cust_id, v_proj.customer_id);
+    v_eff_loc_id := coalesce(v_eff_loc_id, v_proj.primary_location_id);
+  end if;
 
-      if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-        v_eff_poc_name := trim(coalesce(v_proj.poc_name, ''));
-      end if;
-      if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-        v_eff_poc_phone := trim(coalesce(v_proj.poc_phone, ''));
-      end if;
-      if not gts_field_private.is_valid_email(v_eff_poc_email) then
-        v_eff_poc_email := trim(coalesce(v_proj.poc_email, ''));
-      end if;
+  -- Validate location ownership & customer compatibility (prevents same-org customer-location mismatch)
+  if v_eff_loc_id is not null then
+    select * into v_loc
+    from public.gts_os_customer_locations
+    where id = v_eff_loc_id and organization_id = new.organization_id;
+    if not found then
+      raise exception 'Selected physical location does not belong to the active organization' using errcode = '42501';
+    end if;
+    if v_cust_id is not null and not gts_field_private.customers_are_compatible(new.organization_id, v_cust_id, v_loc.customer_id) then
+      raise exception 'Selected physical location does not belong to the shift customer account' using errcode = '23514';
+    end if;
+    v_cust_id := coalesce(v_cust_id, v_loc.customer_id);
+  end if;
 
-      if v_wo_id is not null then
-        select * into v_wo from public.gts_field_work_orders where id = v_wo_id;
+  -- Snapshot resolved coherent address, POC & scope when publishing
+  if lower(trim(coalesce(new.confirmation_status, 'confirmed'))) = 'confirmed'
+     and v_type <> 'tentative'
+     and lower(trim(coalesce(new.status, 'scheduled'))) not in ('called_out', 'cancelled', 'completed') then
+
+    v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+      'name', coalesce(new.poc_name, ''),
+      'phone', coalesce(new.poc_phone, ''),
+      'email', coalesce(new.poc_email, ''),
+      'source', 'explicit'
+    ));
+
+    if new.service_request_id is not null then
+      if not gts_field_private.is_meaningful_text(v_eff_address, 4) then
+        v_eff_address := trim(coalesce(v_sr.site_address, ''));
+      end if;
+      if not gts_field_private.is_meaningful_text(v_eff_scope, 4) then
+        v_eff_scope := trim(coalesce(v_sr.description, ''));
+      end if;
+      v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+        'name', coalesce(v_sr.poc_name, ''),
+        'phone', coalesce(v_sr.poc_phone, ''),
+        'email', coalesce(v_sr.poc_email, ''),
+        'source', 'ticket_or_order'
+      ));
+    end if;
+
+    if new.project_id is not null then
+      if v_proj.work_order_id is not null then
+        select * into v_wo from public.gts_field_work_orders where id = v_proj.work_order_id and organization_id = new.organization_id;
         if found then
           if not gts_field_private.is_meaningful_text(v_eff_address, 4) then
             v_eff_address := trim(coalesce(v_wo.site_location, ''));
           end if;
-          if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-            v_eff_poc_name := trim(coalesce(v_wo.poc_name, ''));
-          end if;
-          if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-            v_eff_poc_phone := trim(coalesce(v_wo.poc_phone, ''));
-          end if;
-          if not gts_field_private.is_valid_email(v_eff_poc_email) then
-            v_eff_poc_email := trim(coalesce(v_wo.poc_email, ''));
-          end if;
           if not gts_field_private.is_meaningful_text(v_eff_scope, 4) then
             v_eff_scope := trim(coalesce(v_wo.scope, ''));
           end if;
+          v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+            'name', coalesce(v_wo.poc_name, ''),
+            'phone', coalesce(v_wo.poc_phone, ''),
+            'email', coalesce(v_wo.poc_email, ''),
+            'source', 'ticket_or_order'
+          ));
         end if;
       end if;
-
-      if v_est_id is not null then
-        select * into v_est from public.gts_os_estimates where id = v_est_id;
+      if v_proj.estimate_id is not null then
+        select * into v_est from public.gts_os_estimates where id = v_proj.estimate_id and organization_id = new.organization_id;
         if found then
           if not gts_field_private.is_meaningful_text(v_eff_address, 4) then
             v_eff_address := trim(coalesce(v_est.site_location, ''));
           end if;
-          if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-            v_eff_poc_name := trim(coalesce(v_est.poc_name, ''));
-          end if;
-          if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-            v_eff_poc_phone := trim(coalesce(v_est.poc_phone, ''));
-          end if;
-          if not gts_field_private.is_valid_email(v_eff_poc_email) then
-            v_eff_poc_email := trim(coalesce(v_est.poc_email, ''));
-          end if;
           if not gts_field_private.is_meaningful_text(v_eff_scope, 4) then
             v_eff_scope := trim(coalesce(v_est.scope, ''));
           end if;
+          v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+            'name', coalesce(v_est.poc_name, ''),
+            'phone', coalesce(v_est.poc_phone, ''),
+            'email', coalesce(v_est.poc_email, ''),
+            'source', 'ticket_or_order'
+          ));
         end if;
       end if;
+      v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+        'name', coalesce(v_proj.poc_name, ''),
+        'phone', coalesce(v_proj.poc_phone, ''),
+        'email', coalesce(v_proj.poc_email, ''),
+        'source', 'ticket_or_order'
+      ));
     end if;
-  end if;
 
-  -- Resolve saved physical location context (tier 3)
-  if v_loc_id is not null then
-    select * into v_loc
-    from public.gts_os_customer_locations
-    where id = v_loc_id and organization_id = new.organization_id;
-    if found then
-      v_cust_id := coalesce(v_cust_id, v_loc.customer_id);
+    if v_eff_loc_id is not null and v_loc.id is not null then
       if not gts_field_private.is_meaningful_text(v_eff_address, 4) then
         v_eff_address := trim(concat_ws(', ', nullif(trim(v_loc.address), ''), nullif(trim(v_loc.city), ''), nullif(trim(v_loc.state), ''), nullif(trim(v_loc.postal_code), '')));
       end if;
-      if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-        v_eff_poc_name := trim(coalesce(v_loc.site_contact_name, ''));
+      v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+        'name', coalesce(v_loc.site_contact_name, ''),
+        'phone', coalesce(v_loc.site_contact_phone, ''),
+        'email', coalesce(v_loc.site_contact_email, ''),
+        'source', 'location'
+      ));
+    end if;
+
+    if v_cust_id is not null then
+      select * into v_cust from public.gts_os_customers where id = v_cust_id and organization_id = new.organization_id;
+      if found then
+        v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+          'name', coalesce(v_cust.contact_name, ''),
+          'phone', coalesce(v_cust.contact_phone, ''),
+          'email', coalesce(v_cust.contact_email, ''),
+          'source', 'customer'
+        ));
       end if;
-      if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-        v_eff_poc_phone := trim(coalesce(v_loc.site_contact_phone, ''));
-      end if;
-      if not gts_field_private.is_valid_email(v_eff_poc_email) then
-        v_eff_poc_email := trim(coalesce(v_loc.site_contact_email, ''));
-      end if;
+    end if;
+
+    v_poc := gts_field_private.resolve_coherent_contact(v_layers);
+
+    if not gts_field_private.is_meaningful_text(new.site_address, 4) and gts_field_private.is_meaningful_text(v_eff_address, 4) then
+      new.site_address := v_eff_address;
+    end if;
+    if coalesce((v_poc->>'complete')::boolean, false) then
+      new.poc_name := v_poc->>'name';
+      new.poc_phone := v_poc->>'phone';
+      new.poc_email := v_poc->>'email';
+    end if;
+    if not gts_field_private.is_meaningful_text(new.scope_summary, 4) and gts_field_private.is_meaningful_text(v_eff_scope, 4) then
+      new.scope_summary := v_eff_scope;
     end if;
   end if;
 
-  -- Resolve customer-level contact fallback (tier 4)
-  if v_cust_id is not null then
-    select * into v_cust
-    from public.gts_os_customers
-    where id = v_cust_id and organization_id = new.organization_id;
-    if found then
-      if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-        v_eff_poc_name := trim(coalesce(v_cust.contact_name, ''));
-      end if;
-      if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-        v_eff_poc_phone := trim(coalesce(v_cust.contact_phone, ''));
-      end if;
-      if not gts_field_private.is_valid_email(v_eff_poc_email) then
-        v_eff_poc_email := trim(coalesce(v_cust.contact_email, ''));
-      end if;
-    end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_guard_shift_operational_readiness on public.gts_os_shifts;
+drop trigger if exists trg_guard_shift_consistency_and_snapshot on public.gts_os_shifts;
+create trigger trg_guard_shift_consistency_and_snapshot
+  before insert or update on public.gts_os_shifts
+  for each row execute function gts_field_private.guard_shift_consistency_and_snapshot();
+
+-- Deferred constraint trigger: verifies persisted shift readiness (including actual persisted
+-- gts_os_shift_tasks rows in the same transaction — ZERO session GUC flags!)
+create or replace function gts_field_private.guard_shift_readiness_deferred()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.gts_os_shifts%rowtype;
+  v_type text;
+  v_conf text;
+  v_status text;
+  v_has_tasks boolean := false;
+  v_has_scope boolean := false;
+  v_missing text[] := '{}'::text[];
+begin
+  -- Re-read latest row state at end of transaction
+  select * into v_row from public.gts_os_shifts where id = new.id;
+  if not found then
+    return null;
   end if;
 
-  -- Check shift tasks (existing persisted tasks for this assignment_group_id or staged by schedule RPC)
-  if not v_has_tasks and new.assignment_group_id is not null then
-    if exists (
+  v_type := lower(trim(coalesce(v_row.assignment_type, 'project')));
+  v_conf := lower(trim(coalesce(v_row.confirmation_status, 'confirmed')));
+  v_status := lower(trim(coalesce(v_row.status, 'scheduled')));
+
+  if gts_field_private.is_internal_assignment_type(v_type)
+     or v_conf <> 'confirmed'
+     or v_type = 'tentative'
+     or v_status in ('called_out', 'cancelled', 'completed') then
+    return null;
+  end if;
+
+  -- Check persisted scope/notes
+  v_has_scope := gts_field_private.is_meaningful_text(v_row.scope_summary, 4)
+              or gts_field_private.is_meaningful_text(v_row.notes, 4);
+
+  -- Check actual persisted shift tasks in gts_os_shift_tasks
+  if not v_has_scope and v_row.assignment_group_id is not null then
+    select exists (
       select 1 from public.gts_os_shift_tasks t
-      where t.organization_id = new.organization_id
-        and t.assignment_group_id = new.assignment_group_id
+      where t.organization_id = v_row.organization_id
+        and t.assignment_group_id = v_row.assignment_group_id
         and not t.is_archived
         and gts_field_private.is_meaningful_text(t.description, 2)
-    ) then
-      v_has_tasks := true;
-    end if;
-  end if;
-  if not v_has_tasks and current_setting('gts.shift_pending_tasks', true) = '1' then
-    v_has_tasks := true;
+    ) into v_has_tasks;
   end if;
 
-  -- Evaluate readiness
-  if not gts_field_private.is_meaningful_text(v_eff_address, 4) then
+  -- Also check linked service request tasks if linked
+  if not v_has_scope and not v_has_tasks and v_row.service_request_id is not null then
+    select exists (
+      select 1 from public.gts_os_service_requests sr
+      where sr.id = v_row.service_request_id
+        and sr.organization_id = v_row.organization_id
+        and jsonb_typeof(sr.tasks) = 'array'
+        and jsonb_array_length(sr.tasks) > 0
+    ) into v_has_tasks;
+  end if;
+
+  if not gts_field_private.is_meaningful_text(v_row.site_address, 4) then
     v_missing := array_append(v_missing, 'physical service address');
   end if;
-  if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
+  if not gts_field_private.is_meaningful_text(v_row.poc_name, 2) then
     v_missing := array_append(v_missing, 'point-of-contact name');
   end if;
-  if not gts_field_private.has_valid_contact_method(v_eff_poc_phone, v_eff_poc_email) then
+  if not gts_field_private.has_valid_contact_method(v_row.poc_phone, v_row.poc_email) then
     v_missing := array_append(v_missing, 'valid contact phone or email');
   end if;
-  if not gts_field_private.is_meaningful_text(v_eff_scope, 4) and not v_has_tasks then
+  if not v_has_scope and not v_has_tasks then
     v_missing := array_append(v_missing, 'meaningful scope of work or actionable shift tasks');
   end if;
 
@@ -421,33 +583,78 @@ begin
       using errcode = '23514';
   end if;
 
-  -- Persist resolved snapshot onto the published shift so historical records stay intact
-  if not gts_field_private.is_meaningful_text(new.site_address, 4) then
-    new.site_address := v_eff_address;
-  end if;
-  if not gts_field_private.is_meaningful_text(new.poc_name, 2) then
-    new.poc_name := v_eff_poc_name;
-  end if;
-  if not gts_field_private.is_valid_phone(new.poc_phone) and gts_field_private.is_valid_phone(v_eff_poc_phone) then
-    new.poc_phone := v_eff_poc_phone;
-  end if;
-  if not gts_field_private.is_valid_email(new.poc_email) and gts_field_private.is_valid_email(v_eff_poc_email) then
-    new.poc_email := v_eff_poc_email;
-  end if;
-  if not gts_field_private.is_meaningful_text(new.scope_summary, 4) and gts_field_private.is_meaningful_text(v_eff_scope, 4) then
-    new.scope_summary := v_eff_scope;
-  end if;
-
-  return new;
+  return null;
 end;
 $$;
 
-drop trigger if exists trg_guard_shift_operational_readiness on public.gts_os_shifts;
-create trigger trg_guard_shift_operational_readiness
-  before insert or update on public.gts_os_shifts
-  for each row execute function gts_field_private.guard_shift_operational_readiness();
+drop trigger if exists trg_guard_shift_readiness_deferred on public.gts_os_shifts;
+create constraint trigger trg_guard_shift_readiness_deferred
+  after insert or update of
+    employee_id, shift_date, start_time, end_time, notes, scope_summary,
+    site_address, poc_name, poc_phone, poc_email, project_id, service_request_id,
+    location_id, assignment_group_id, assignment_type, confirmation_status, status
+  on public.gts_os_shifts
+  deferrable initially deferred
+  for each row execute function gts_field_private.guard_shift_readiness_deferred();
 
--- 5. TIGHTEN TECHNICIAN RLS ON SHIFTS: UNPUBLISHED TENTATIVE DRAFTS NEVER APPEAR TO TECHNICIANS
+-- Guard against removing/archiving the final qualifying task from a published shift without scope
+create or replace function gts_field_private.guard_shift_task_removal()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_group_id uuid := coalesce(old.assignment_group_id, new.assignment_group_id);
+  v_org_id uuid := coalesce(old.organization_id, new.organization_id);
+  v_remaining integer := 0;
+  v_needs_tasks boolean := false;
+begin
+  if v_group_id is null then
+    return null;
+  end if;
+
+  if tg_op = 'UPDATE' and not new.is_archived and gts_field_private.is_meaningful_text(new.description, 2) then
+    return null;
+  end if;
+
+  select exists (
+    select 1 from public.gts_os_shifts s
+    where s.organization_id = v_org_id
+      and s.assignment_group_id = v_group_id
+      and s.confirmation_status = 'confirmed'
+      and s.status not in ('called_out', 'cancelled', 'completed')
+      and not gts_field_private.is_internal_assignment_type(s.assignment_type)
+      and s.assignment_type <> 'tentative'
+      and not gts_field_private.is_meaningful_text(s.scope_summary, 4)
+      and not gts_field_private.is_meaningful_text(s.notes, 4)
+  ) into v_needs_tasks;
+
+  if v_needs_tasks then
+    select count(*) into v_remaining
+    from public.gts_os_shift_tasks t
+    where t.organization_id = v_org_id
+      and t.assignment_group_id = v_group_id
+      and not t.is_archived
+      and gts_field_private.is_meaningful_text(t.description, 2);
+
+    if v_remaining = 0 then
+      raise exception 'Cannot remove the final qualifying task from a published shift that has no scope of work'
+        using errcode = '23514';
+    end if;
+  end if;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists trg_guard_shift_task_removal on public.gts_os_shift_tasks;
+create constraint trigger trg_guard_shift_task_removal
+  after update of is_archived, description or delete on public.gts_os_shift_tasks
+  deferrable initially deferred
+  for each row execute function gts_field_private.guard_shift_task_removal();
+
+-- 5. P0 #1: STRICT TECHNICIAN RLS ON SHIFTS (OWN CONFIRMED ASSIGNMENTS ONLY; ZERO ORG-WIDE LEAK)
 drop policy if exists os_shifts_select on public.gts_os_shifts;
 drop policy if exists os_shifts_read on public.gts_os_shifts;
 create policy os_shifts_select on public.gts_os_shifts
@@ -458,6 +665,13 @@ create policy os_shifts_select on public.gts_os_shifts
       gts_field_private.is_member(organization_id)
       and confirmation_status = 'confirmed'
       and assignment_type <> 'tentative'
+      and exists (
+        select 1 from public.gts_os_employees e
+        where e.id = employee_id
+          and e.organization_id = gts_os_shifts.organization_id
+          and e.user_id = (select auth.uid())
+          and e.active = true
+      )
     )
   );
 
@@ -578,8 +792,9 @@ $$;
 revoke all on function public.gts_os_convert_opportunity_to_customer(uuid, uuid, uuid, boolean) from public, anon;
 grant execute on function public.gts_os_convert_opportunity_to_customer(uuid, uuid, uuid, boolean) to authenticated;
 
--- 7. UPDATE SERVICE TICKET CREATION RPC (REQ-CL-13B): ADDRESS + POC + CONTACT + SCOPE OR TASKS
+-- 7. UPDATE SERVICE TICKET CREATION RPC (REQ-CL-13B): COHERENT POC + ADDRESS + SCOPE OR TASKS
 drop function if exists public.gts_os_create_service_call(uuid, uuid, text, text, text, text, uuid, uuid, date, boolean, boolean);
+drop function if exists public.gts_os_create_service_call(uuid, uuid, text, text, text, text, uuid, uuid, date, boolean, boolean, text, text, text, text, text, text[]);
 
 create or replace function public.gts_os_create_service_call(
   target_organization_id uuid,
@@ -613,10 +828,9 @@ declare
   v_cust public.gts_os_customers%rowtype;
   v_loc public.gts_os_customer_locations%rowtype;
   v_eff_address text := trim(coalesce(target_site_address, ''));
-  v_eff_poc_name text := trim(coalesce(target_poc_name, ''));
-  v_eff_poc_phone text := trim(coalesce(target_poc_phone, ''));
-  v_eff_poc_email text := trim(coalesce(target_poc_email, ''));
   v_eff_access text := trim(coalesce(target_access_instructions, ''));
+  v_layers jsonb := '[]'::jsonb;
+  v_poc jsonb;
   v_clean_tasks jsonb := '[]'::jsonb;
   v_task text;
   v_has_meaningful_task boolean := false;
@@ -633,6 +847,13 @@ begin
     raise exception 'Customer not found in active organization' using errcode = '42501';
   end if;
 
+  v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+    'name', coalesce(target_poc_name, ''),
+    'phone', coalesce(target_poc_phone, ''),
+    'email', coalesce(target_poc_email, ''),
+    'source', 'explicit'
+  ));
+
   if target_location_id is not null then
     select * into v_loc
     from public.gts_os_customer_locations l
@@ -646,19 +867,18 @@ begin
     if not gts_field_private.is_meaningful_text(v_eff_address, 4) then
       v_eff_address := trim(concat_ws(', ', nullif(trim(v_loc.address), ''), nullif(trim(v_loc.city), ''), nullif(trim(v_loc.state), ''), nullif(trim(v_loc.postal_code), '')));
     end if;
-    if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-      v_eff_poc_name := trim(coalesce(v_loc.site_contact_name, ''));
-    end if;
-    if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-      v_eff_poc_phone := trim(coalesce(v_loc.site_contact_phone, ''));
-    end if;
-    if not gts_field_private.is_valid_email(v_eff_poc_email) then
-      v_eff_poc_email := trim(coalesce(v_loc.site_contact_email, ''));
-    end if;
     if length(v_eff_access) = 0 then
       v_eff_access := trim(coalesce(nullif(trim(v_loc.access_instructions), ''), v_loc.site_notes, ''));
     end if;
+    v_layers := v_layers || jsonb_build_array(jsonb_build_object(
+      'name', coalesce(v_loc.site_contact_name, ''),
+      'phone', coalesce(v_loc.site_contact_phone, ''),
+      'email', coalesce(v_loc.site_contact_email, ''),
+      'source', 'location'
+    ));
   end if;
+
+  v_poc := gts_field_private.resolve_coherent_contact(v_layers);
 
   if target_severity not in ('routine', 'priority', 'urgent') then
     raise exception 'Severity must be routine, priority, or urgent' using errcode = '23514';
@@ -672,12 +892,12 @@ begin
     raise exception 'Physical service address is required before creating a service ticket' using errcode = '23514';
   end if;
 
-  if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-    raise exception 'Point-of-contact name is required before creating a service ticket' using errcode = '23514';
-  end if;
-
-  if not gts_field_private.has_valid_contact_method(v_eff_poc_phone, v_eff_poc_email) then
-    raise exception 'At least one valid contact method (phone or email) is required before creating a service ticket' using errcode = '23514';
+  if not coalesce((v_poc->>'complete')::boolean, false) then
+    if not gts_field_private.is_meaningful_text(v_poc->>'name', 2) then
+      raise exception 'Point-of-contact name is required before creating a service ticket' using errcode = '23514';
+    else
+      raise exception 'At least one valid contact method (phone or email) is required for point of contact %', v_poc->>'name' using errcode = '23514';
+    end if;
   end if;
 
   if target_tasks is not null and coalesce(array_length(target_tasks, 1), 0) > 0 then
@@ -709,10 +929,9 @@ begin
     trim(target_title), trim(target_title), coalesce(trim(target_description), ''),
     target_severity, v_eff_address,
     target_assigned_to, target_scheduled_for, coalesce(target_is_warranty, false), coalesce(target_billable, true), initial_status,
-    v_eff_poc_name, v_eff_poc_phone, v_eff_poc_email, v_eff_access, coalesce(trim(target_internal_notes), ''), v_clean_tasks
+    v_poc->>'name', v_poc->>'phone', v_poc->>'email', v_eff_access, coalesce(trim(target_internal_notes), ''), v_clean_tasks
   ) returning id into new_id;
 
-  -- Only notify assigned technician AFTER all operational readiness checks succeed
   if target_assigned_to is not null then
     perform gts_field_private.notify_user(
       target_organization_id, target_assigned_to, 'service_call',
@@ -727,9 +946,9 @@ begin
     'ticket_number', generated_ticket,
     'status', initial_status,
     'site_address', v_eff_address,
-    'poc_name', v_eff_poc_name,
-    'poc_phone', v_eff_poc_phone,
-    'poc_email', v_eff_poc_email,
+    'poc_name', v_poc->>'name',
+    'poc_phone', v_poc->>'phone',
+    'poc_email', v_poc->>'email',
     'tasks', v_clean_tasks
   );
 end;
@@ -738,9 +957,12 @@ $$;
 revoke all on function public.gts_os_create_service_call(uuid, uuid, text, text, text, text, uuid, uuid, date, boolean, boolean, text, text, text, text, text, text[]) from public, anon;
 grant execute on function public.gts_os_create_service_call(uuid, uuid, text, text, text, text, uuid, uuid, date, boolean, boolean, text, text, text, text, text, text[]) to authenticated;
 
--- 8. UPDATE PROPOSAL CREATION & PROJECT CONVERSION FOR POC INHERITANCE & READINESS
+-- 8. UPDATE PROPOSAL CREATION & PROJECT CONVERSION WITH COHERENT POC & READINESS
 drop function if exists public.gts_os_create_proposal(
   uuid, uuid, text, text, text, text, text, text, text[], text, text, integer, text, integer, integer, text, jsonb, jsonb, boolean, text, text, uuid, uuid[]
+);
+drop function if exists public.gts_os_create_proposal(
+  uuid, uuid, text, text, text, text, text, text, text[], text, text, integer, text, integer, integer, text, jsonb, jsonb, boolean, text, text, uuid, uuid[], text, text, text, text
 );
 
 create or replace function public.gts_os_create_proposal(
@@ -799,10 +1021,9 @@ declare
   v_valid_loc_count integer := 0;
   v_effective_site_name text;
   v_effective_site_location text;
-  v_eff_poc_name text := trim(coalesce(target_poc_name, ''));
-  v_eff_poc_phone text := trim(coalesce(target_poc_phone, ''));
-  v_eff_poc_email text := trim(coalesce(target_poc_email, ''));
   v_eff_access text := trim(coalesce(target_access_instructions, ''));
+  v_layers jsonb := '[]'::jsonb;
+  v_poc jsonb;
 begin
   if not gts_field_private.has_os_role(target_organization_id, array['admin', 'executive', 'project_manager', 'billing_manager', 'account_manager']) then
     raise exception 'Only authorized commercial staff can create proposals' using errcode = '42501';
@@ -842,7 +1063,6 @@ begin
     raise exception 'Active customer not found in the active organization' using errcode = '42501';
   end if;
 
-  -- Validate customer location ownership (REQ-CL-12)
   if target_primary_location_id is not null then
     select * into v_primary_loc
     from public.gts_os_customer_locations
@@ -889,30 +1109,23 @@ begin
     ''
   );
 
-  -- Inherit POC: explicit -> primary location -> customer contact
-  if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-    v_eff_poc_name := coalesce(nullif(trim(v_primary_loc.site_contact_name), ''), nullif(trim(v_cust.contact_name), ''), '');
-  end if;
-  if not gts_field_private.is_valid_phone(v_eff_poc_phone) then
-    v_eff_poc_phone := coalesce(nullif(trim(v_primary_loc.site_contact_phone), ''), nullif(trim(v_cust.contact_phone), ''), '');
-  end if;
-  if not gts_field_private.is_valid_email(v_eff_poc_email) then
-    v_eff_poc_email := coalesce(nullif(trim(v_primary_loc.site_contact_email), ''), nullif(trim(v_cust.contact_email), ''), '');
-  end if;
+  v_layers := jsonb_build_array(
+    jsonb_build_object('name', coalesce(target_poc_name, ''), 'phone', coalesce(target_poc_phone, ''), 'email', coalesce(target_poc_email, ''), 'source', 'explicit'),
+    jsonb_build_object('name', coalesce(v_primary_loc.site_contact_name, ''), 'phone', coalesce(v_primary_loc.site_contact_phone, ''), 'email', coalesce(v_primary_loc.site_contact_email, ''), 'source', 'location'),
+    jsonb_build_object('name', coalesce(v_cust.contact_name, ''), 'phone', coalesce(v_cust.contact_phone, ''), 'email', coalesce(v_cust.contact_email, ''), 'source', 'customer')
+  );
+  v_poc := gts_field_private.resolve_coherent_contact(v_layers);
+
   if length(v_eff_access) = 0 and v_primary_loc.id is not null then
     v_eff_access := trim(coalesce(nullif(trim(v_primary_loc.access_instructions), ''), v_primary_loc.site_notes, ''));
   end if;
 
-  -- Enforce operational readiness for formal proposals (submitted)
   if clean_status = 'submitted' then
     if not gts_field_private.is_meaningful_text(v_effective_site_location, 4) then
       raise exception 'Physical service location or address is required for a formal proposal' using errcode = '23514';
     end if;
-    if not gts_field_private.is_meaningful_text(v_eff_poc_name, 2) then
-      raise exception 'Point-of-contact name is required for a formal proposal' using errcode = '23514';
-    end if;
-    if not gts_field_private.has_valid_contact_method(v_eff_poc_phone, v_eff_poc_email) then
-      raise exception 'Valid contact phone or email is required for a formal proposal' using errcode = '23514';
+    if not coalesce((v_poc->>'complete')::boolean, false) then
+      raise exception 'Complete point of contact (name + phone or email) is required for a formal proposal' using errcode = '23514';
     end if;
     if not gts_field_private.is_meaningful_text(target_scope, 4) then
       raise exception 'Meaningful scope of work is required for a formal proposal' using errcode = '23514';
@@ -999,7 +1212,7 @@ begin
     coalesce(nullif(trim(target_billing_terms), ''), 'Single payment upon completion'),
     normalized_milestones, coalesce(target_site_plan_required, false), coalesce(trim(target_internal_notes), ''), clean_status,
     target_primary_location_id, v_effective_loc_ids,
-    v_eff_poc_name, v_eff_poc_phone, v_eff_poc_email, v_eff_access
+    coalesce(v_poc->>'name', ''), coalesce(v_poc->>'phone', ''), coalesce(v_poc->>'email', ''), v_eff_access
   ) returning id into new_estimate_id;
 
   if clean_pricing = 'itemized' then
@@ -1027,9 +1240,9 @@ begin
     'total_cents', computed_total,
     'primary_location_id', target_primary_location_id,
     'location_ids', v_effective_loc_ids,
-    'poc_name', v_eff_poc_name,
-    'poc_phone', v_eff_poc_phone,
-    'poc_email', v_eff_poc_email
+    'poc_name', coalesce(v_poc->>'name', ''),
+    'poc_phone', coalesce(v_poc->>'phone', ''),
+    'poc_email', coalesce(v_poc->>'email', '')
   );
 end;
 $$;
@@ -1037,7 +1250,7 @@ $$;
 revoke all on function public.gts_os_create_proposal(uuid, uuid, text, text, text, text, text, text, text[], text, text, integer, text, integer, integer, text, jsonb, jsonb, boolean, text, text, uuid, uuid[], text, text, text, text) from public, anon;
 grant execute on function public.gts_os_create_proposal(uuid, uuid, text, text, text, text, text, text, text[], text, text, integer, text, integer, integer, text, jsonb, jsonb, boolean, text, text, uuid, uuid[], text, text, text, text) to authenticated;
 
--- Carry POC & access instructions into projects and work orders on conversion
+-- Carry coherent POC & access instructions into projects and work orders on conversion
 create or replace function public.gts_os_convert_estimate_to_project(
   target_organization_id uuid,
   target_estimate_id uuid,
@@ -1064,10 +1277,9 @@ declare
   wf_requires_coverage boolean := false;
   wf_requires_plan boolean := false;
   wf_snapshot jsonb;
-  v_poc_name text;
-  v_poc_phone text;
-  v_poc_email text;
+  v_poc jsonb;
   v_access text;
+  v_eff_site_location text;
 begin
   if not gts_field_private.has_os_role(target_organization_id, array['admin', 'project_manager']) then
     raise exception 'Only an admin or project manager can convert a proposal to a project' using errcode = '42501';
@@ -1133,16 +1345,23 @@ begin
     raise exception 'Proposal must have a positive contract subtotal or line items before conversion' using errcode = '23514';
   end if;
 
-  -- Resolve POC snapshot from estimate -> primary location -> customer
   if est.primary_location_id is not null then
-    select * into v_loc from public.gts_os_customer_locations where id = est.primary_location_id;
+    select * into v_loc from public.gts_os_customer_locations where id = est.primary_location_id and organization_id = target_organization_id;
   end if;
-  select * into v_cust from public.gts_os_customers where id = est.customer_id;
+  select * into v_cust from public.gts_os_customers where id = est.customer_id and organization_id = target_organization_id;
 
-  v_poc_name := coalesce(nullif(trim(est.poc_name), ''), nullif(trim(v_loc.site_contact_name), ''), nullif(trim(v_cust.contact_name), ''), '');
-  v_poc_phone := coalesce(nullif(trim(est.poc_phone), ''), nullif(trim(v_loc.site_contact_phone), ''), nullif(trim(v_cust.contact_phone), ''), '');
-  v_poc_email := coalesce(nullif(trim(est.poc_email), ''), nullif(trim(v_loc.site_contact_email), ''), nullif(trim(v_cust.contact_email), ''), '');
+  v_poc := gts_field_private.resolve_coherent_contact(jsonb_build_array(
+    jsonb_build_object('name', coalesce(est.poc_name, ''), 'phone', coalesce(est.poc_phone, ''), 'email', coalesce(est.poc_email, ''), 'source', 'explicit'),
+    jsonb_build_object('name', coalesce(v_loc.site_contact_name, ''), 'phone', coalesce(v_loc.site_contact_phone, ''), 'email', coalesce(v_loc.site_contact_email, ''), 'source', 'location'),
+    jsonb_build_object('name', coalesce(v_cust.contact_name, ''), 'phone', coalesce(v_cust.contact_phone, ''), 'email', coalesce(v_cust.contact_email, ''), 'source', 'customer')
+  ));
   v_access := coalesce(nullif(trim(est.access_instructions), ''), nullif(trim(v_loc.access_instructions), ''), nullif(trim(v_loc.site_notes), ''), '');
+  v_eff_site_location := coalesce(
+    nullif(trim(est.site_location), ''),
+    nullif(trim(concat_ws(', ', nullif(trim(v_loc.address), ''), nullif(trim(v_loc.city), ''), nullif(trim(v_loc.state), ''), nullif(trim(v_loc.postal_code), ''))), ''),
+    nullif(trim(v_cust.billing_address), ''),
+    ''
+  );
 
   perform public.gts_os_ensure_default_service_templates(target_organization_id);
 
@@ -1181,10 +1400,10 @@ begin
   ) values (
     target_organization_id, clean_code,
     coalesce(nullif(trim(est.site_name), ''), nullif(trim(est.title), ''), clean_code),
-    coalesce(nullif(trim(est.site_location), ''), 'Site TBD'),
+    coalesce(nullif(v_eff_site_location, ''), 'Address pending'),
     coalesce(nullif(trim(est.scope), ''), est.title),
     assigned_to, scheduled_for, wf_requires_plan, 'active',
-    v_poc_name, v_poc_phone, v_poc_email, v_access
+    coalesce(v_poc->>'name', ''), coalesce(v_poc->>'phone', ''), coalesce(v_poc->>'email', ''), v_access
   ) returning id into new_work_order_id;
 
   insert into public.gts_os_projects (
@@ -1202,7 +1421,7 @@ begin
     wf_snapshot,
     est.primary_location_id,
     coalesce(est.location_ids, '{}'::uuid[]),
-    v_poc_name, v_poc_phone, v_poc_email, v_access
+    coalesce(v_poc->>'name', ''), coalesce(v_poc->>'phone', ''), coalesce(v_poc->>'email', ''), v_access
   ) returning id into new_project_id;
 
   update public.gts_os_estimates
@@ -1217,9 +1436,9 @@ begin
     'workflow_snapshot', wf_snapshot,
     'primary_location_id', est.primary_location_id,
     'location_ids', coalesce(est.location_ids, '{}'::uuid[]),
-    'poc_name', v_poc_name,
-    'poc_phone', v_poc_phone,
-    'poc_email', v_poc_email,
+    'poc_name', coalesce(v_poc->>'name', ''),
+    'poc_phone', coalesce(v_poc->>'phone', ''),
+    'poc_email', coalesce(v_poc->>'email', ''),
     'idempotent_replay', false
   );
 end;
@@ -1228,8 +1447,9 @@ $$;
 revoke all on function public.gts_os_convert_estimate_to_project(uuid, uuid, text, uuid, date) from public, anon;
 grant execute on function public.gts_os_convert_estimate_to_project(uuid, uuid, text, uuid, date) to authenticated;
 
--- 9. UPDATE SHIFT SCHEDULING, UPDATING & DUPLICATION RPCS (REQ-CL-13C)
+-- 9. UPDATE SHIFT SCHEDULING, UPDATING & DUPLICATION RPCS (P1 #6 TICKET TASKS + P1 #7 EXACT NOTIFICATIONS)
 drop function if exists public.gts_os_schedule_assignment_v2(uuid, uuid[], date, date, text, text, text, text, uuid, uuid, uuid, text, text, text, uuid, text[]);
+drop function if exists public.gts_os_schedule_assignment_v2(uuid, uuid[], date, date, text, text, text, text, uuid, uuid, uuid, text, text, text, uuid, text[], text, text, text, text, text, text);
 
 create or replace function public.gts_os_schedule_assignment_v2(
   target_organization_id uuid,
@@ -1268,14 +1488,15 @@ declare
   v_recurrence_id uuid := gen_random_uuid();
   v_day_group_id uuid;
   v_group_ids uuid[] := '{}'::uuid[];
+  v_created_user_ids uuid[] := '{}'::uuid[];
   v_group_ref public.gts_os_shifts%rowtype;
   created_count integer := 0;
   v_day_created integer := 0;
   conflicts jsonb := '[]'::jsonb;
   effective_code text;
+  v_effective_tasks text[] := target_tasks;
   v_task_text text;
   v_sort integer;
-  v_has_pending_tasks boolean := false;
 begin
   if not gts_field_private.has_os_role(target_organization_id, array['admin', 'executive', 'project_manager', 'service_manager']) then
     raise exception 'Only managers can create schedule assignments' using errcode = '42501';
@@ -1324,23 +1545,26 @@ begin
     end if;
   end if;
 
-  -- Check if caller supplied at least one meaningful task so the shift readiness trigger recognizes them
-  if target_tasks is not null and coalesce(array_length(target_tasks, 1), 0) > 0 then
-    foreach v_task_text in array target_tasks loop
-      if gts_field_private.is_meaningful_text(v_task_text, 2) then
-        v_has_pending_tasks := true;
-        exit;
-      end if;
-    end loop;
+  -- P1 #6: Inherit structured tasks from linked service ticket when no shift-specific tasks were supplied
+  if (v_effective_tasks is null or coalesce(array_length(v_effective_tasks, 1), 0) = 0)
+     and target_service_request_id is not null then
+    select array_agg(elem::text)
+    into v_effective_tasks
+    from public.gts_os_service_requests sr,
+         lateral jsonb_array_elements_text(coalesce(sr.tasks, '[]'::jsonb)) as elem
+    where sr.id = target_service_request_id
+      and sr.organization_id = target_organization_id;
   end if;
-  perform set_config('gts.shift_pending_tasks', case when v_has_pending_tasks then '1' else '0' end, true);
 
   effective_code := coalesce(
     nullif(trim(target_label), ''),
-    (select p.project_code from public.gts_os_projects p where p.id = target_project_id),
-    (select s.ticket_number from public.gts_os_service_requests s where s.id = target_service_request_id),
+    (select p.project_code from public.gts_os_projects p where p.id = target_project_id and p.organization_id = target_organization_id),
+    (select s.ticket_number from public.gts_os_service_requests s where s.id = target_service_request_id and s.organization_id = target_organization_id),
     upper(target_assignment_type)
   );
+
+  -- Defer shift readiness check until shift tasks are inserted in this same transaction
+  set constraints public.trg_guard_shift_readiness_deferred deferred;
 
   d := target_start_date;
   while d <= target_end_date loop
@@ -1399,14 +1623,17 @@ begin
         );
         created_count := created_count + 1;
         v_day_created := v_day_created + 1;
+        if not (u_id = any(v_created_user_ids)) then
+          v_created_user_ids := array_append(v_created_user_ids, u_id);
+        end if;
       end if;
     end loop;
 
     if v_day_created > 0 then
       v_group_ids := array_append(v_group_ids, v_day_group_id);
-      if target_assignment_group_id is null and target_tasks is not null and array_length(target_tasks, 1) > 0 then
+      if target_assignment_group_id is null and v_effective_tasks is not null and coalesce(array_length(v_effective_tasks, 1), 0) > 0 then
         v_sort := 0;
-        foreach v_task_text in array target_tasks loop
+        foreach v_task_text in array v_effective_tasks loop
           if gts_field_private.is_meaningful_text(v_task_text, 2) then
             insert into public.gts_os_shift_tasks (
               organization_id, assignment_group_id, description, sort_order, created_by_user_id
@@ -1422,13 +1649,14 @@ begin
     d := d + 1;
   end loop;
 
-  perform set_config('gts.shift_pending_tasks', '0', true);
+  -- Force deferred readiness constraint check NOW before sending any dispatch notifications
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
 
-  -- REQ-CL-13D: Only send dispatch notifications for PUBLISHED (confirmed) assignments after readiness passes
+  -- P1 #7: Notify ONLY employees for whom a published shift was actually created
   if lower(trim(coalesce(target_confirmation_status, 'confirmed'))) = 'confirmed'
      and lower(trim(coalesce(target_assignment_type, 'project'))) <> 'tentative'
-     and created_count > 0 then
-    foreach u_id in array target_user_ids loop
+     and coalesce(array_length(v_created_user_ids, 1), 0) > 0 then
+    foreach u_id in array v_created_user_ids loop
       perform gts_field_private.notify_user(
         target_organization_id, u_id, 'schedule',
         'Published Assignment: ' || effective_code,
@@ -1445,6 +1673,7 @@ begin
     'assignment_group_id', coalesce(v_group_ids[1], v_recurrence_id),
     'assignment_group_ids', v_group_ids,
     'created_count', created_count,
+    'notified_user_ids', v_created_user_ids,
     'conflicts', conflicts
   );
 end;
@@ -1453,8 +1682,9 @@ $$;
 revoke all on function public.gts_os_schedule_assignment_v2(uuid, uuid[], date, date, text, text, text, text, uuid, uuid, uuid, text, text, text, uuid, text[], text, text, text, text, text, text) from public, anon;
 grant execute on function public.gts_os_schedule_assignment_v2(uuid, uuid[], date, date, text, text, text, text, uuid, uuid, uuid, text, text, text, uuid, text[], text, text, text, text, text, text) to authenticated;
 
--- Update gts_os_update_shift_assignment to support dispatch fields and notify on tentative -> confirmed publication
+-- Update gts_os_update_shift_assignment: verify readiness before notifying on publication or reassignment
 drop function if exists public.gts_os_update_shift_assignment(uuid, uuid, uuid, date, text, text, text, text);
+drop function if exists public.gts_os_update_shift_assignment(uuid, uuid, uuid, date, text, text, text, text, text, text, text, text, text, text);
 
 create or replace function public.gts_os_update_shift_assignment(
   target_organization_id uuid,
@@ -1525,9 +1755,11 @@ begin
       access_instructions = coalesce(target_access_instructions, access_instructions)
   where id = target_shift_id and organization_id = target_organization_id;
 
-  -- Notify technician when a tentative draft is published to confirmed
-  if v_shift.confirmation_status <> 'confirmed' and v_next_conf = 'confirmed' then
-    select e.user_id into v_emp_user_id from public.gts_os_employees e where e.id = v_emp_id;
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
+
+  -- Notify technician on tentative->confirmed publication or reassignment of a published shift
+  if v_next_conf = 'confirmed' and (v_shift.confirmation_status <> 'confirmed' or v_emp_id <> v_shift.employee_id) then
+    select e.user_id into v_emp_user_id from public.gts_os_employees e where e.id = v_emp_id and e.organization_id = target_organization_id;
     if v_emp_user_id is not null then
       perform gts_field_private.notify_user(
         target_organization_id, v_emp_user_id, 'schedule',
@@ -1551,7 +1783,7 @@ $$;
 revoke all on function public.gts_os_update_shift_assignment(uuid, uuid, uuid, date, text, text, text, text, text, text, text, text, text, text) from public, anon;
 grant execute on function public.gts_os_update_shift_assignment(uuid, uuid, uuid, date, text, text, text, text, text, text, text, text, text, text) to authenticated;
 
--- Update gts_os_bulk_duplicate_shifts to carry forward dispatch snapshot fields and respect readiness trigger
+-- Update gts_os_bulk_duplicate_shifts: zero GUC flags; copies tasks in same tx before deferred constraint check
 create or replace function public.gts_os_bulk_duplicate_shifts(
   target_organization_id uuid,
   target_source_shift_id uuid,
@@ -1575,7 +1807,6 @@ declare
   v_created_count integer := 0;
   v_conflict_count integer := 0;
   v_tasks_copied integer := 0;
-  v_src_has_tasks boolean := false;
 begin
   if v_uid is null or not gts_field_private.has_os_role(target_organization_id, array['admin','executive','project_manager','service_manager']) then
     raise exception 'Not authorized to duplicate company schedules' using errcode = '42501';
@@ -1593,16 +1824,7 @@ begin
     raise exception 'Source shift not found' using errcode = 'P0002';
   end if;
 
-  if v_src.assignment_group_id is not null then
-    select exists (
-      select 1 from public.gts_os_shift_tasks t
-      where t.organization_id = target_organization_id
-        and t.assignment_group_id = v_src.assignment_group_id
-        and not t.is_archived
-        and gts_field_private.is_meaningful_text(t.description, 2)
-    ) into v_src_has_tasks;
-  end if;
-  perform set_config('gts.shift_pending_tasks', case when v_src_has_tasks then '1' else '0' end, true);
+  set constraints public.trg_guard_shift_readiness_deferred deferred;
 
   foreach v_day in array target_dates loop
     v_day_group_id := gen_random_uuid();
@@ -1677,7 +1899,7 @@ begin
     end if;
   end loop;
 
-  perform set_config('gts.shift_pending_tasks', '0', true);
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
 
   return jsonb_build_object(
     'created_count', v_created_count,
@@ -1692,7 +1914,7 @@ $$;
 revoke all on function public.gts_os_bulk_duplicate_shifts(uuid, uuid, date[], uuid[], text) from public, anon;
 grant execute on function public.gts_os_bulk_duplicate_shifts(uuid, uuid, date[], uuid[], text) to authenticated;
 
--- 10. REQ-CL-13D: AUTHORITATIVE TECHNICIAN DISPATCH FEED (PUBLISHED ONLY, ZERO FINANCIAL LEAKAGE)
+-- 10. P0 #1: FAIL-CLOSED TECHNICIAN DISPATCH FEED (EXPLICIT MANAGER VS TECHNICIAN BRANCHES)
 create or replace function public.gts_os_technician_dispatch_feed(
   target_organization_id uuid
 )
@@ -1704,18 +1926,31 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
+  v_is_manager boolean := false;
   v_emp_id uuid;
   v_items jsonb;
 begin
   if v_uid is null or not gts_field_private.is_member(target_organization_id) then
-    raise exception 'Organization membership required' using errcode = '42501';
+    raise exception 'Active organization membership required' using errcode = '42501';
   end if;
 
-  select e.id into v_emp_id
-  from public.gts_os_employees e
-  where e.organization_id = target_organization_id
-    and e.user_id = v_uid
-  limit 1;
+  v_is_manager := gts_field_private.has_os_role(
+    target_organization_id,
+    array['admin', 'executive', 'project_manager', 'service_manager', 'account_manager', 'billing_manager']
+  );
+
+  if not v_is_manager then
+    select e.id into v_emp_id
+    from public.gts_os_employees e
+    where e.organization_id = target_organization_id
+      and e.user_id = v_uid
+      and e.active = true
+    limit 1;
+
+    if v_emp_id is null then
+      raise exception 'Active employee association required for technician dispatch access' using errcode = '42501';
+    end if;
+  end if;
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', s.id,
@@ -1737,33 +1972,9 @@ begin
       nullif(trim(concat_ws(', ', nullif(trim(l.address), ''), nullif(trim(l.city), ''), nullif(trim(l.state), ''), nullif(trim(l.postal_code), ''))), ''),
       ''
     ),
-    'poc_name', coalesce(
-      nullif(trim(s.poc_name), ''),
-      nullif(trim(sr.poc_name), ''),
-      nullif(trim(wo.poc_name), ''),
-      nullif(trim(p.poc_name), ''),
-      nullif(trim(l.site_contact_name), ''),
-      nullif(trim(coalesce(c_sr.contact_name, c_p.contact_name, c_l.contact_name)), ''),
-      ''
-    ),
-    'poc_phone', coalesce(
-      nullif(trim(s.poc_phone), ''),
-      nullif(trim(sr.poc_phone), ''),
-      nullif(trim(wo.poc_phone), ''),
-      nullif(trim(p.poc_phone), ''),
-      nullif(trim(l.site_contact_phone), ''),
-      nullif(trim(coalesce(c_sr.contact_phone, c_p.contact_phone, c_l.contact_phone)), ''),
-      ''
-    ),
-    'poc_email', coalesce(
-      nullif(trim(s.poc_email), ''),
-      nullif(trim(sr.poc_email), ''),
-      nullif(trim(wo.poc_email), ''),
-      nullif(trim(p.poc_email), ''),
-      nullif(trim(l.site_contact_email), ''),
-      nullif(trim(coalesce(c_sr.contact_email, c_p.contact_email, c_l.contact_email)), ''),
-      ''
-    ),
+    'poc_name', coalesce(poc->>'name', ''),
+    'poc_phone', coalesce(poc->>'phone', ''),
+    'poc_email', coalesce(poc->>'email', ''),
     'scope_summary', coalesce(
       nullif(trim(s.scope_summary), ''),
       nullif(trim(sr.description), ''),
@@ -1784,18 +1995,28 @@ begin
   ) order by s.shift_date asc, s.start_time asc), '[]'::jsonb)
   into v_items
   from public.gts_os_shifts s
-  left join public.gts_os_projects p on p.id = s.project_id
-  left join public.gts_field_work_orders wo on wo.id = p.work_order_id
-  left join public.gts_os_service_requests sr on sr.id = s.service_request_id
-  left join public.gts_os_customer_locations l on l.id = coalesce(s.location_id, sr.location_id, p.primary_location_id)
-  left join public.gts_os_customers c_sr on c_sr.id = sr.customer_id
-  left join public.gts_os_customers c_p on c_p.id = p.customer_id
-  left join public.gts_os_customers c_l on c_l.id = l.customer_id
+  left join public.gts_os_projects p on p.id = s.project_id and p.organization_id = target_organization_id
+  left join public.gts_field_work_orders wo on wo.id = p.work_order_id and wo.organization_id = target_organization_id
+  left join public.gts_os_service_requests sr on sr.id = s.service_request_id and sr.organization_id = target_organization_id
+  left join public.gts_os_customer_locations l on l.id = coalesce(s.location_id, sr.location_id, p.primary_location_id) and l.organization_id = target_organization_id
+  left join public.gts_os_customers c_sr on c_sr.id = sr.customer_id and c_sr.organization_id = target_organization_id
+  left join public.gts_os_customers c_p on c_p.id = p.customer_id and c_p.organization_id = target_organization_id
+  left join public.gts_os_customers c_l on c_l.id = l.customer_id and c_l.organization_id = target_organization_id
+  cross join lateral (
+    select gts_field_private.resolve_coherent_contact(jsonb_build_array(
+      jsonb_build_object('name', coalesce(s.poc_name, ''), 'phone', coalesce(s.poc_phone, ''), 'email', coalesce(s.poc_email, ''), 'source', 'explicit'),
+      jsonb_build_object('name', coalesce(sr.poc_name, ''), 'phone', coalesce(sr.poc_phone, ''), 'email', coalesce(sr.poc_email, ''), 'source', 'ticket_or_order'),
+      jsonb_build_object('name', coalesce(wo.poc_name, ''), 'phone', coalesce(wo.poc_phone, ''), 'email', coalesce(wo.poc_email, ''), 'source', 'ticket_or_order'),
+      jsonb_build_object('name', coalesce(p.poc_name, ''), 'phone', coalesce(p.poc_phone, ''), 'email', coalesce(p.poc_email, ''), 'source', 'ticket_or_order'),
+      jsonb_build_object('name', coalesce(l.site_contact_name, ''), 'phone', coalesce(l.site_contact_phone, ''), 'email', coalesce(l.site_contact_email, ''), 'source', 'location'),
+      jsonb_build_object('name', coalesce(c_sr.contact_name, c_p.contact_name, c_l.contact_name, ''), 'phone', coalesce(c_sr.contact_phone, c_p.contact_phone, c_l.contact_phone, ''), 'email', coalesce(c_sr.contact_email, c_p.contact_email, c_l.contact_email, ''), 'source', 'customer')
+    )) as poc
+  ) resolved_poc
   where s.organization_id = target_organization_id
     and s.confirmation_status = 'confirmed'
     and s.assignment_type <> 'tentative'
     and s.status not in ('called_out', 'cancelled')
-    and (v_emp_id is null or s.employee_id = v_emp_id);
+    and (v_is_manager or s.employee_id = v_emp_id);
 
   return jsonb_build_object('shifts', v_items);
 end;
