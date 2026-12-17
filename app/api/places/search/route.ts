@@ -69,7 +69,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       results: [] satisfies PlaceSuggestion[],
       provider: "manual_only",
-      warning: "Saved customer locations & manual address entry active (configure GOOGLE_MAPS_API_KEY for live Google Places search).",
+      warning: "Saved customer locations & manual address entry active.",
     });
   }
 
