@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
 import ShiftTaskChecklist from "./ShiftTaskChecklist";
@@ -82,7 +82,7 @@ export default function TechnicianPortalTabs({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  async function loadPortalData() {
+  const loadPortalData = useCallback(async () => {
     const supabase = createSupabaseBrowserClient();
     const [teQ, drQ, shQ, lvQ, taskQ] = await Promise.all([
       supabase
@@ -123,11 +123,18 @@ export default function TechnicianPortalTabs({
     if (shQ.data) setShifts(shQ.data as MyShiftRow[]);
     if (lvQ.data) setLeaves(lvQ.data as MyLeaveRow[]);
     if (!taskQ.error && Array.isArray(taskQ.data)) setShiftTasks(taskQ.data as ShiftTaskRow[]);
-  }
+  }, [organizationId, userId]);
 
   useEffect(() => {
-    void loadPortalData();
-  }, [organizationId, userId, activeTab]);
+    let active = true;
+    void (async () => {
+      if (!active) return;
+      await loadPortalData();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadPortalData, activeTab]);
 
   const activeEntry = timeEntries.find((e) => !e.clock_out_at) ?? null;
 

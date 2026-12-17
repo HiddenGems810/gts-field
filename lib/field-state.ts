@@ -178,14 +178,6 @@ async function deleteValue(key: string): Promise<void> {
   });
 }
 
-export function loadRecord(key = RECORD_KEY): Promise<FieldRecord | null> {
-  return readValue<FieldRecord>(key);
-}
-
-export function saveRecord(record: FieldRecord, key = RECORD_KEY): Promise<void> {
-  return writeValue(key, record);
-}
-
 export function loadTeamDraft(key: string): Promise<TeamDraft | null> {
   return readValue<TeamDraft>(key);
 }

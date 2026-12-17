@@ -8,10 +8,17 @@ export default function AcceptInvite() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     const hash = new URLSearchParams(window.location.hash.slice(1)).get("token");
-    if (hash) setToken(hash);
     window.history.replaceState(null, "", window.location.pathname);
-    setReady(true);
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (hash) setToken(hash);
+      setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (

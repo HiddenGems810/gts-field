@@ -11,12 +11,32 @@ export type PlaceSuggestion = {
   source: "maps" | "saved";
 };
 
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_REQUESTS = 30;
+const rateBuckets = new Map<string, number[]>();
+
+function isRateLimited(userId: string, now: number): boolean {
+  const cutoff = now - RATE_WINDOW_MS;
+  const prev = (rateBuckets.get(userId) ?? []).filter((ts) => ts > cutoff);
+  if (prev.length >= RATE_MAX_REQUESTS) {
+    rateBuckets.set(userId, prev);
+    return true;
+  }
+  prev.push(now);
+  rateBuckets.set(userId, prev);
+  if (rateBuckets.size > 500) {
+    for (const [key, timestamps] of rateBuckets) {
+      if (timestamps.every((ts) => ts <= cutoff)) rateBuckets.delete(key);
+    }
+  }
+  return false;
+}
+
 /**
  * Policy-compliant Place & Address Autocomplete endpoint.
- * - Requires an authenticated GTS session.
- * - NEVER calls public nominatim.openstreetmap.org (in compliance with OSMF usage policy).
- * - Uses authorized Google Places API (New) when GOOGLE_MAPS_API_KEY is configured by the owner.
- * - Falls back cleanly to saved customer locations + manual address entry when no paid provider key is set.
+ * - Requires an authenticated GTS session and enforces per-user rate limiting.
+ * - Uses authorized Google Places API (New) when GOOGLE_MAPS_API_KEY is configured.
+ * - Falls back to saved customer locations + manual address entry when no key is set.
  */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -25,14 +45,23 @@ export async function GET(request: Request) {
     return NextResponse.json({ results: [] satisfies PlaceSuggestion[] });
   }
 
+  let userId: string;
   try {
     const supabase = await createSupabaseServerClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       return NextResponse.json({ results: [], warning: "Sign in required for map lookup." }, { status: 401 });
     }
+    userId = user.id;
   } catch {
-    return NextResponse.json({ results: [] satisfies PlaceSuggestion[] });
+    return NextResponse.json({ results: [], warning: "Unable to verify session." }, { status: 401 });
+  }
+
+  if (isRateLimited(userId, Date.now())) {
+    return NextResponse.json(
+      { results: [], warning: "Too many map lookups — pause briefly or enter the address manually." },
+      { status: 429 },
+    );
   }
 
   const googleKey = process.env.GOOGLE_MAPS_API_KEY?.trim();

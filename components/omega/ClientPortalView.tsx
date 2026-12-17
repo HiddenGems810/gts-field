@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/theme-toggle";
+import { formatUsdCents as money } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 export type PortalSnapshot = {
@@ -21,10 +22,6 @@ export type PortalSnapshot = {
   documents: Array<{ id: string; project_id: string; folder_code: string; file_name: string; object_path?: string; created_at: string }>;
   service_calls: Array<{ id: string; ticket_number: string; title: string; severity: string; status: string; site_address: string; created_at: string }>;
 };
-
-function money(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
-}
 
 export default function ClientPortalView({ snapshot, userEmail }: { snapshot: PortalSnapshot; userEmail: string }) {
   const router = useRouter();

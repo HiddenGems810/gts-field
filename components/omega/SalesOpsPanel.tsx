@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { formatUsdCents as money, parseDollarsToCents } from "@/lib/format";
 import { PROJECT_JOB_FOLDERS } from "@/lib/omega-scheduling";
 import TeamAccessPanel from "./TeamAccessPanel";
 import {
@@ -102,10 +103,6 @@ const OPP_STAGES = [
   { id: "declined", label: "Declined" },
 ];
 
-function money(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
-}
-
 export default function SalesOpsPanel({
   organizationId,
   displayName,
@@ -163,7 +160,7 @@ export default function SalesOpsPanel({
 
   // PO form
   const [poVendor, setPoVendor] = useState("");
-  const [poNumber, setPoNumber] = useState(`PO-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [poNumber, setPoNumber] = useState(() => `PO-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
   const [poDesc, setPoDesc] = useState("");
   const [poTotalDollars, setPoTotalDollars] = useState("");
 
@@ -174,7 +171,7 @@ export default function SalesOpsPanel({
   const [poInvDueDate, setPoInvDueDate] = useState("");
 
   async function handleRecordPoInvoice(po: PurchaseOrderRow) {
-    const cents = Math.round((Number.parseFloat(poInvAmountDollars) || 0) * 100);
+    const cents = parseDollarsToCents(poInvAmountDollars, { allowNegative: true });
     if (cents === 0) {
       setErrorMsg("Enter a non-zero supplier invoice or credit amount.");
       return;
@@ -212,7 +209,7 @@ export default function SalesOpsPanel({
   const [matQty, setMatQty] = useState("1");
 
   // Change order form
-  const [coNumber, setCoNumber] = useState(`CO-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
+  const [coNumber, setCoNumber] = useState(() => `CO-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
   const [coTitle, setCoTitle] = useState("");
   const [coAmountDollars, setCoAmountDollars] = useState("");
 
@@ -226,9 +223,6 @@ export default function SalesOpsPanel({
   const [projectDocs, setProjectDocs] = useState<ProjectDocRow[]>([]);
   const [docFolderCode, setDocFolderCode] = useState<string>(PROJECT_JOB_FOLDERS[1].code);
   const [docFile, setDocFile] = useState<File | null>(null);
-
-  // Admin Team Role state
-  const [teamList, setTeamList] = useState<TeamMemberOption[]>(team);
 
   useEffect(() => {
     if (subTab !== "docs" || !selectedProjectId) return;
@@ -297,35 +291,6 @@ export default function SalesOpsPanel({
     window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
-  async function handleUpdateMemberRole(member: TeamMemberOption, nextRole: string, active: boolean) {
-    setBusy(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const baseRole = nextRole === "admin" ? "admin" : nextRole === "technician" ? "technician" : "project_manager";
-      const osRoles = [nextRole];
-      const { error } = await createSupabaseBrowserClient().rpc("gts_os_update_member_access", {
-        target_organization_id: organizationId,
-        target_user_id: member.user_id,
-        target_role: baseRole,
-        target_active: active,
-        target_os_roles: osRoles,
-        target_custom_permissions: {},
-      });
-      if (error) throw new Error(error.message);
-      setTeamList((prev) =>
-        active
-          ? prev.map((m) => (m.user_id === member.user_id ? { ...m, role: nextRole } : m))
-          : prev.filter((m) => m.user_id !== member.user_id),
-      );
-      setStatusMsg(active ? `Updated ${member.display_name} to ${nextRole.replaceAll("_", " ")}.` : `Deactivated ${member.display_name}.`);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not update member access.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleCreateOpportunity(e: FormEvent) {
     e.preventDefault();
     if (!oppTitle.trim()) return;
@@ -336,7 +301,7 @@ export default function SalesOpsPanel({
     setStatusMsg(null);
     try {
       const supabase = createSupabaseBrowserClient();
-      const cents = Math.max(0, Math.round((Number.parseFloat(oppValueDollars) || 0) * 100));
+      const cents = parseDollarsToCents(oppValueDollars);
       const payload =
         oppMode === "existing"
           ? {
@@ -489,7 +454,7 @@ export default function SalesOpsPanel({
     setStatusMsg(null);
     try {
       const supabase = createSupabaseBrowserClient();
-      const cents = Math.round((Number.parseFloat(poTotalDollars) || 0) * 100);
+      const cents = parseDollarsToCents(poTotalDollars);
       if (cents <= 0) throw new Error("Enter a purchase order amount greater than $0.");
       const { data, error } = await supabase
         .from("gts_os_purchase_orders")
@@ -599,7 +564,7 @@ export default function SalesOpsPanel({
     setErrorMsg(null);
     try {
       const supabase = createSupabaseBrowserClient();
-      const cents = Math.round((Number.parseFloat(coAmountDollars) || 0) * 100);
+      const cents = parseDollarsToCents(coAmountDollars, { allowNegative: true });
       if (cents === 0) throw new Error("Enter a non-zero change order amount.");
       const { data, error } = await supabase
         .from("gts_os_change_orders")
@@ -723,7 +688,7 @@ export default function SalesOpsPanel({
         </button>
         {isAdmin && (
           <button type="button" role="tab" aria-selected={subTab === "team"} className={`hub-nav-btn${subTab === "team" ? " is-active" : ""}`} onClick={() => setSubTab("team")}>
-            Team &amp; Roles <em>{teamList.length}</em>
+            Team &amp; Roles <em>{team.length}</em>
           </button>
         )}
       </div>

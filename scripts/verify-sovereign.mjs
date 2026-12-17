@@ -72,8 +72,10 @@ function runGate(name, command, args, options = {}) {
   console.log(`${ok ? "PASS" : "FAIL"} [Secret Pattern Scan] (${files.length} files)`);
 }
 
-// 2. Typecheck, Unit Tests, Dependency Audit, Build
+// 2. Typecheck, Lint, Dead-Code Scan, Unit Tests, Dependency Audit, Build
 runGate("TypeScript Strict Check", "npm", ["run", "typecheck"]);
+runGate("ESLint (Next.js + TypeScript + React Hooks + A11y)", "npm", ["run", "lint"]);
+runGate("Knip Dead-Code & Dependency Hygiene", "npm", ["run", "knip"]);
 runGate("Domain & RBAC Unit Tests", "npm", ["test"]);
 runGate("Dependency Vulnerability Scan", "npm", ["audit", "--audit-level=high"]);
 runGate("Next.js Production Build", "npm", ["run", "build"]);

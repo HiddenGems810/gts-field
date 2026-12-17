@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import {
   parseMultilineTaskPaste,
@@ -55,9 +55,11 @@ export default function ShiftTaskChecklist({
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
 
-  useEffect(() => {
+  const [prevInitialTasks, setPrevInitialTasks] = useState(initialTasks);
+  if (prevInitialTasks !== initialTasks) {
+    setPrevInitialTasks(initialTasks);
     setTasks([...initialTasks].sort((a, b) => a.sort_order - b.sort_order));
-  }, [initialTasks]);
+  }
 
   const progress = summarizeShiftTasks(tasks);
 

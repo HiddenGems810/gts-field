@@ -1,11 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { sendTeamInvitation } from "@/app/workspace/send-invitation";
 import InviteLink from "@/components/invite-link";
 import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import AddressAutocomplete from "@/components/omega/AddressAutocomplete";
-import ThemeToggle from "@/components/theme-toggle";
-import ArrowIcon from "./arrow-icon";
 
 import { Fragment, type ReactNode, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CHECKLIST, clearRecord, createDefaultRecord, EvidenceItem, FieldRecord, loadTeamDraft, saveTeamDraft, type SubmissionRequirements, TeamDraft, validateEvidenceFile, validateForSubmission } from "@/lib/field-state";
@@ -42,6 +41,7 @@ function dateLabel(value: string | null) { return value ? new Date(value).toLoca
 function scheduleLabel(value: string | null) { return value ? new Date(`${value}T12:00:00`).toLocaleDateString([], { dateStyle: "medium" }) : "No date set"; }
 
 export default function TeamWorkspace({ userId, email, organizationId, displayName, role, workOrders: initialOrders, team }: { userId: string; email: string; organizationId: string; displayName: string; role: Role; workOrders: WorkOrder[]; team: TeamMember[] }) {
+  const router = useRouter();
   const manager = role !== "technician";
   const steps = manager ? MANAGER_STEPS : TECH_STEPS;
   const [step, setStep] = useState(0);
@@ -83,9 +83,11 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   const liveRecord = useRef(record);
   const liveMeta = useRef(meta);
   const conflictDraftRef = useRef(conflictDraft);
-  liveRecord.current = record;
-  liveMeta.current = meta;
-  conflictDraftRef.current = conflictDraft;
+  useEffect(() => {
+    liveRecord.current = record;
+    liveMeta.current = meta;
+    conflictDraftRef.current = conflictDraft;
+  }, [record, meta, conflictDraft]);
   const currentOrder = workOrders.find((order) => order.id === selectedOrderId) ?? null;
   const visibleOrders = workOrders.filter((order) => workOrderGroup(order.status, order.scheduled_for) === orderFilter);
   const selectedRow = records.find((row) => row.work_order_id === selectedOrderId) ?? null;
@@ -106,11 +108,11 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   }, [currentOrder?.workflow_snapshot]);
   const missing = useMemo(
     () => validateForSubmission(record, !currentOrder?.site_plan_required || !!approvedSitePlan, submissionRequirements),
-    [record, currentOrder?.site_plan_required, approvedSitePlan?.id, submissionRequirements],
+    [record, currentOrder?.site_plan_required, approvedSitePlan, submissionRequirements],
   );
 
   useEffect(() => {
-    setOnline(navigator.onLine);
+    queueMicrotask(() => setOnline(navigator.onLine));
     const onOnline = () => { setOnline(true); setSyncState("Connection restored · syncing draft"); };
     const onOffline = () => { setOnline(false); setSyncState("Offline · draft saved on this device"); };
     window.addEventListener("online", onOnline);
@@ -161,13 +163,22 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
 
   useEffect(() => {
     let live = true;
-    if (!selectedOrderId) { setSitePlans([]); setSitePlansOrderId(""); setSitePlansLoading(false); setSitePlansError(""); return; }
-    setSitePlansLoading(true);
-    setSitePlansOrderId("");
-    setSitePlansError("");
+    if (!selectedOrderId) {
+      queueMicrotask(() => {
+        if (!live) return;
+        setSitePlans([]);
+        setSitePlansOrderId("");
+        setSitePlansLoading(false);
+        setSitePlansError("");
+      });
+      return () => { live = false; };
+    }
     const client = browser.current ?? createSupabaseBrowserClient();
     browser.current = client;
     async function refreshPlans() {
+      setSitePlansLoading(true);
+      setSitePlansOrderId("");
+      setSitePlansError("");
       const { data, error } = await client.from("gts_field_site_plans").select("id,organization_id,work_order_id,revision,file_name,media_type,byte_size,object_path,status,uploaded_by,uploaded_at,approved_by,approved_at").eq("work_order_id", selectedOrderId).order("uploaded_at", { ascending: false });
       if (!live) return;
       if (error) {
@@ -189,12 +200,22 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
 
   useEffect(() => {
     let live = true;
-    setDraftReady(false);
-    setSyncError("");
-    setRecord(createDefaultRecord());
-    setMeta(EMPTY_META);
-    if (!selectedOrderId) { setDraftReady(true); setSyncState("Choose an assignment to begin"); return; }
+    if (!selectedOrderId) {
+      queueMicrotask(() => {
+        if (!live) return;
+        setSyncError("");
+        setRecord(createDefaultRecord());
+        setMeta(EMPTY_META);
+        setDraftReady(true);
+        setSyncState("Choose an assignment to begin");
+      });
+      return () => { live = false; };
+    }
     async function load() {
+      setDraftReady(false);
+      setSyncError("");
+      setRecord(createDefaultRecord());
+      setMeta(EMPTY_META);
       try {
         const client = browser.current ?? createSupabaseBrowserClient();
         browser.current = client;
@@ -289,7 +310,7 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
     void refreshSelectedRecord();
     const interval = window.setInterval(() => void refreshSelectedRecord(), 20_000);
     return () => { live = false; window.clearInterval(interval); };
-  }, [manager, selectedRow?.id, selectedRow?.version, selectedRow?.phase, selectedOrderId, userId]);
+  }, [manager, selectedRow, selectedOrderId, userId]);
 
   const syncDraft = useCallback(async (source: FieldRecord, sourceMeta: TeamDraft, orderId: string) => {
     if (!navigator.onLine || !browser.current || !orderId) return false;
@@ -398,24 +419,30 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
     }
   }, [organizationId, userId]);
 
-  syncLatest.current = () => {
-    if (draftReady && selectedOrderId && !manager) void syncDraft(liveRecord.current, liveMeta.current, selectedOrderId);
-  };
+  useEffect(() => {
+    syncLatest.current = () => {
+      if (draftReady && selectedOrderId && !manager) void syncDraft(liveRecord.current, liveMeta.current, selectedOrderId);
+    };
+  }, [draftReady, selectedOrderId, manager, syncDraft]);
 
   useEffect(() => {
     if (manager || !draftReady || !selectedOrderId || (!meta.recordId && step === 0)) return;
     if (!meta.pending && meta.record === record) return;
     const snapshot = record;
     const nextMeta = { ...meta, record: snapshot, pending: true };
-    setMeta(nextMeta);
-    setSyncState(online ? "Draft saved on this device" : "Offline · draft saved on this device");
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setMeta(nextMeta);
+      setSyncState(online ? "Draft saved on this device" : "Offline · draft saved on this device");
+    });
     if (syncTimer.current) clearTimeout(syncTimer.current);
     syncTimer.current = setTimeout(() => {
       void saveTeamDraft(`team:${userId}:${selectedOrderId}`, nextMeta).catch(() => setSyncError("Browser storage could not save this draft."));
       void syncDraft(snapshot, nextMeta, selectedOrderId);
     }, 500);
-    return () => { if (syncTimer.current) clearTimeout(syncTimer.current); };
-  }, [manager, record, draftReady, online, selectedOrderId, userId, step, meta.recordId, meta.baseVersion, syncDraft]);
+    return () => { active = false; if (syncTimer.current) clearTimeout(syncTimer.current); };
+  }, [manager, record, draftReady, online, selectedOrderId, userId, step, meta, syncDraft]);
 
   useEffect(() => {
     if (manager || !online || !meta.pending || !selectedOrderId || !draftReady || syncState.startsWith("Version conflict")) return;
@@ -425,11 +452,16 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
 
   useEffect(() => {
     if (!selectedOrderId || !selectedRow) return;
-    if (manager && selectedRow.phase === "closed") setStep(3);
-    if (manager && selectedRow.phase === "approved") setStep(3);
-    if (manager && selectedRow.phase === "changes-requested") setStep(2);
-    if (!manager && selectedRow.phase === "submitted") setStep(3);
-  }, [selectedRow?.phase, selectedOrderId, manager]);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      if (manager && selectedRow.phase === "closed") setStep(3);
+      if (manager && selectedRow.phase === "approved") setStep(3);
+      if (manager && selectedRow.phase === "changes-requested") setStep(2);
+      if (!manager && selectedRow.phase === "submitted") setStep(3);
+    });
+    return () => { active = false; };
+  }, [selectedRow, selectedOrderId, manager]);
 
   function updateRecord(change: Partial<FieldRecord>) { revision.current += 1; setRecord((current) => ({ ...current, ...change })); }
 
@@ -670,7 +702,7 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   async function signOut() {
     setSignedOut(true);
     const { error } = await (browser.current ?? createSupabaseBrowserClient()).auth.signOut();
-    if (!error) window.location.assign("/login"); else { setSignedOut(false); setSyncError("Sign out could not finish. Refresh the page and retry."); }
+    if (!error) router.push("/login"); else { setSignedOut(false); setSyncError("Sign out could not finish. Refresh the page and retry."); }
   }
 
   if (signedOut) return <main className="team-shell"><p className="team-loading">Closing your secure session…</p></main>;
@@ -759,7 +791,7 @@ export default function TeamWorkspace({ userId, email, organizationId, displayNa
   </main>;
 }
 
-function TechnicianStep({ step, workOrders, orderFilter, currentOrder, selectedRow, record, team, audit, missing, requirements, fileKind, setFileKind, onSelectOrder, onChange, onFiles, onSubmit, busy, ready, online }: { step: number; workOrders: WorkOrder[]; orderFilter: WorkOrderGroup; currentOrder: WorkOrder | null; selectedRow: RemoteRecord | null; record: FieldRecord; team: TeamMember[]; audit: AuditEvent[]; missing: string[]; requirements: SubmissionRequirements; fileKind: EvidenceItem["kind"]; setFileKind: (kind: EvidenceItem["kind"]) => void; onSelectOrder: (id: string) => void; onChange: (change: Partial<FieldRecord>) => void; onFiles: (files: FileList | null) => void; onSubmit: () => void; busy: boolean; ready: boolean; online: boolean }) {
+function TechnicianStep({ step, workOrders, orderFilter, currentOrder, selectedRow, record, team, audit, missing, requirements, fileKind, setFileKind, onSelectOrder, onChange, onFiles, onSubmit, busy, ready: _ready, online }: { step: number; workOrders: WorkOrder[]; orderFilter: WorkOrderGroup; currentOrder: WorkOrder | null; selectedRow: RemoteRecord | null; record: FieldRecord; team: TeamMember[]; audit: AuditEvent[]; missing: string[]; requirements: SubmissionRequirements; fileKind: EvidenceItem["kind"]; setFileKind: (kind: EvidenceItem["kind"]) => void; onSelectOrder: (id: string) => void; onChange: (change: Partial<FieldRecord>) => void; onFiles: (files: FileList | null) => void; onSubmit: () => void; busy: boolean; ready: boolean; online: boolean }) {
   const needsCoverage = requirements.requiresCoveragePhotos ?? true;
   const needsDevices = requirements.requiresDevices ?? true;
   if (step === 0) return <div className="step-panel">
@@ -928,7 +960,12 @@ function WorkOrderFilters({ orders, selected, onSelect }: { orders: WorkOrder[];
 function EvidenceGallery({ evidence }: { evidence: EvidenceItem[] }) { return <div className="manager-evidence"><span className="team-kicker">SUBMITTED EVIDENCE</span><div>{evidence.map((item) => <figure key={item.id}>{item.imageUrl ? <img src={item.imageUrl} alt={item.caption || item.name} /> : item.blob ? <LocalPhoto blob={item.blob} alt={item.caption || item.name} /> : <span className="evidence-placeholder">{item.name}</span>}<figcaption>{prettyAction(item.kind)} · {item.caption || item.name}</figcaption></figure>)}{!evidence.length && <p>No evidence uploaded.</p>}</div></div>; }
 function LocalPhoto({ blob, alt }: { blob: Blob; alt: string }) {
   const [url, setUrl] = useState("");
-  useEffect(() => { const objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); return () => URL.revokeObjectURL(objectUrl); }, [blob]);
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(blob);
+    let active = true;
+    queueMicrotask(() => { if (active) setUrl(objectUrl); });
+    return () => { active = false; URL.revokeObjectURL(objectUrl); };
+  }, [blob]);
   return url ? <img src={url} alt={alt} /> : <span className="evidence-placeholder">PHOTO</span>;
 }
 

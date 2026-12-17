@@ -80,8 +80,32 @@ export default function TimesheetRevisionPanel({ organizationId, mode }: Props) 
   }, [organizationId, mode]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    void (async () => {
+      const supabase = createSupabaseBrowserClient();
+      const { data: revData } = await supabase
+        .from("gts_os_timesheet_revisions")
+        .select("id,time_entry_id,user_id,status,original_clock_in,original_clock_out,original_break_minutes,requested_clock_in,requested_clock_out,requested_break_minutes,reason,review_notes,created_at")
+        .eq("organization_id", organizationId)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (cancelled) return;
+      setRevisions((revData ?? []) as RevisionRow[]);
+
+      if (mode === "technician") {
+        const { data: teData } = await supabase
+          .from("gts_os_time_entries")
+          .select("id,clock_in_at,clock_out_at,break_minutes,job_reference")
+          .eq("organization_id", organizationId)
+          .order("clock_in_at", { ascending: false })
+          .limit(15);
+        if (!cancelled) setEntries((teData ?? []) as TimeEntryRow[]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [organizationId, mode]);
 
   async function handleSubmitRevision(e: FormEvent) {
     e.preventDefault();

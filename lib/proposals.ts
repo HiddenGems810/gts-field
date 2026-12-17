@@ -3,16 +3,6 @@ export const PROPOSAL_DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
 export type ProposalEntryMode = "pdf_upload" | "manual";
 export type ProposalPricingMode = "lump_sum" | "itemized";
 export type ProposalTaxTreatment = "taxable" | "tax_exempt" | "custom";
-export type ProposalStatus =
-  | "draft"
-  | "submitted"
-  | "sent"
-  | "accepted"
-  | "approved"
-  | "converted"
-  | "declined"
-  | "withdrawn"
-  | "superseded";
 
 export type ContractualMilestone = {
   id: string;

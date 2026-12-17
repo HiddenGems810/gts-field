@@ -51,10 +51,6 @@ export function canEditRecord(workOrder: WorkOrder, record: FieldRecord): boolea
   return record.phase === "work" || record.phase === "changes-requested";
 }
 
-export function isRecordLocked(record: FieldRecord): boolean {
-  return record.phase === "submitted" || record.phase === "approved" || record.phase === "closed";
-}
-
 export function getApprovedSitePlan(workOrder: WorkOrder): SitePlanRevision | null {
   return workOrder.sitePlans.find((plan) => plan.status === "approved") ?? null;
 }

@@ -147,15 +147,14 @@ export default function WorkflowWalkthrough() {
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReducedMotion(query.matches);
-    update();
+    const update = () => {
+      setReducedMotion(query.matches);
+      if (query.matches) setPlaying(false);
+    };
+    queueMicrotask(update);
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-
-  useEffect(() => {
-    if (reducedMotion && playing) setPlaying(false);
-  }, [reducedMotion, playing]);
 
   useEffect(() => {
     if (!playing || reducedMotion) return;

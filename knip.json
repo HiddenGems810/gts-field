@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "app/**/{page,layout,loading,error,not-found,route,template,default}.{ts,tsx}",
+    "proxy.ts",
+    "next.config.ts",
+    "scripts/*.{js,mjs}",
+    "tests/*.{ts,mjs}",
+    "supabase/tests/*.mjs"
+  ],
+  "project": [
+    "app/**/*.{ts,tsx}",
+    "components/**/*.{ts,tsx}",
+    "lib/**/*.{ts,tsx,mjs}",
+    "scripts/**/*.{js,mjs}",
+    "tests/**/*.{ts,mjs}",
+    "supabase/tests/**/*.{js,mjs}"
+  ],
+  "ignore": [
+    ".agent/**",
+    "supabase/functions/**",
+    "next-env.d.ts"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "ignoreBinaries": ["psql", "initdb", "pg_ctl", "createdb", "taskkill"]
+}

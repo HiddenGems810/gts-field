@@ -79,8 +79,10 @@ export default function FieldConsole() {
   const pendingFlushRef = useRef<(() => Promise<boolean>) | null>(null);
   const workOrdersRef = useRef(workOrders);
   const recordsRef = useRef(recordsByOrderId);
-  workOrdersRef.current = workOrders;
-  recordsRef.current = recordsByOrderId;
+  useEffect(() => {
+    workOrdersRef.current = workOrders;
+    recordsRef.current = recordsByOrderId;
+  }, [workOrders, recordsByOrderId]);
 
   const hydrateFromIdb = useCallback(async () => {
     try {
@@ -110,7 +112,13 @@ export default function FieldConsole() {
   }, []);
 
   useEffect(() => {
-    void hydrateFromIdb();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void hydrateFromIdb();
+    });
+    return () => {
+      active = false;
+    };
   }, [hydrateFromIdb]);
 
   // Cross-tab BroadcastChannel listener
@@ -128,7 +136,7 @@ export default function FieldConsole() {
   // Online / Offline listeners
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
-    update();
+    queueMicrotask(update);
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     return () => {
@@ -140,7 +148,7 @@ export default function FieldConsole() {
   // Scoped Service Worker registration for offline app shell loading
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
-      setSwState("unsupported");
+      queueMicrotask(() => setSwState("unsupported"));
       return;
     }
     let active = true;
@@ -210,43 +218,46 @@ export default function FieldConsole() {
   );
   const activeRecord = activeOrder ? recordsByOrderId[activeOrder.id] ?? null : null;
 
-  const previews = useMemo(() => {
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+
+  useEffect(() => {
     const urls: Record<string, string> = {};
     const neededBlobIds = new Set<string>();
+    const objectUrls = objectUrlsRef.current;
     for (const rec of Object.values(recordsByOrderId)) {
       for (const item of rec.evidence) {
         if (item.previewUrl) {
           urls[item.id] = item.previewUrl;
         } else if (item.blobId) {
           neededBlobIds.add(item.blobId);
-          let objUrl = objectUrlsRef.current.get(item.blobId);
+          let objUrl = objectUrls.get(item.blobId);
           if (!objUrl) {
             const blob = blobsRef.current.get(item.blobId);
             if (blob) {
               objUrl = URL.createObjectURL(blob);
-              objectUrlsRef.current.set(item.blobId, objUrl);
+              objectUrls.set(item.blobId, objUrl);
             }
           }
           if (objUrl) urls[item.id] = objUrl;
         }
       }
     }
-    // Revoke unused URLs
-    for (const [blobId, url] of objectUrlsRef.current.entries()) {
+    for (const [blobId, url] of objectUrls.entries()) {
       if (!neededBlobIds.has(blobId)) {
         URL.revokeObjectURL(url);
-        objectUrlsRef.current.delete(blobId);
+        objectUrls.delete(blobId);
       }
     }
-    return urls;
+    queueMicrotask(() => setPreviews(urls));
   }, [recordsByOrderId]);
 
   useEffect(() => {
+    const objectUrls = objectUrlsRef.current;
     return () => {
-      for (const url of objectUrlsRef.current.values()) {
+      for (const url of objectUrls.values()) {
         URL.revokeObjectURL(url);
       }
-      objectUrlsRef.current.clear();
+      objectUrls.clear();
     };
   }, []);
 

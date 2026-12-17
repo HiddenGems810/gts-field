@@ -16,7 +16,7 @@ export default function TeamMessages({ userId, organizationId, team, onClose }: 
     const priority = (role: Role) => role === "project_manager" ? 0 : role === "admin" ? 1 : 2;
     return priority(a.role) - priority(b.role) || a.display_name.localeCompare(b.display_name);
   }), [team, userId]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(() => contacts[0]?.user_id ?? "");
   const [messages, setMessages] = useState<TeamMessage[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -30,24 +30,21 @@ export default function TeamMessages({ userId, organizationId, team, onClose }: 
   const browser = useRef<ReturnType<typeof createSupabaseBrowserClient> | null>(null);
   const feed = useRef<HTMLDivElement>(null);
   const scrollBeforeLoad = useRef<{ height: number; top: number } | null>(null);
-  const selected = contacts.find((member) => member.user_id === selectedId) ?? null;
-  const conversation = useMemo(() => selectedId ? messages.filter((message) =>
-    (message.sender_id === userId && message.recipient_id === selectedId)
-    || (message.sender_id === selectedId && message.recipient_id === userId)
-  ) : [], [messages, selectedId, userId]);
+  const effectiveSelectedId = selectedId || contacts[0]?.user_id || "";
+  const selected = contacts.find((member) => member.user_id === effectiveSelectedId) ?? null;
+  const conversation = useMemo(() => effectiveSelectedId ? messages.filter((message) =>
+    (message.sender_id === userId && message.recipient_id === effectiveSelectedId)
+    || (message.sender_id === effectiveSelectedId && message.recipient_id === userId)
+  ) : [], [messages, effectiveSelectedId, userId]);
 
   useEffect(() => {
-    setOnline(navigator.onLine);
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
+    queueMicrotask(() => setOnline(navigator.onLine));
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => { window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline); };
   }, []);
-
-  useEffect(() => {
-    if (!selectedId && contacts[0]) setSelectedId(contacts[0].user_id);
-  }, [contacts, selectedId]);
 
   useEffect(() => {
     let live = true;
