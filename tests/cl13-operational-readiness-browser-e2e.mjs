@@ -207,7 +207,6 @@ async function run() {
       organization_id: orgId,
       customer_id: phoneCust.id,
       user_id: portalUser.id,
-      email: portalEmail,
       active: true,
     })).error);
 
