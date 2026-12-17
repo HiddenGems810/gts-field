@@ -442,7 +442,67 @@ begin
     raise exception 'P0 #2 FAILED: Archiving final qualifying task on a tasks-only published shift was allowed!';
   end if;
 
-  raise notice 'PASS: REQ-CL-13 Operational Readiness SQL Acceptance Suite (All P0/P1 Integrity Closure Checks Verified)';
+  -- Mig #26 Regression 1: Direct Data API INSERT against a tasks-only service ticket (assignment_group_id = NULL)
+  -- MUST auto-assign assignment_group_id, materialize sr.tasks into gts_os_shift_tasks, and surface task_count = 2 to Tech A
+  perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+  insert into public.gts_os_shifts (
+    organization_id, employee_id, service_request_id, work_order_code,
+    shift_date, start_time, end_time, assignment_type, confirmation_status, status
+  ) values (
+    v_org_a,
+    (select id from public.gts_os_employees where organization_id = v_org_a and user_id = v_tech_a limit 1),
+    (v_svc_res->>'service_request_id')::uuid,
+    'DIRECT-API-TASKS-ONLY',
+    current_date + 14, '08:00', '12:00', 'service_call', 'confirmed', 'scheduled'
+  ) returning id, assignment_group_id into v_shift_id, v_shift_group_id;
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
+
+  if v_shift_group_id is null then
+    raise exception 'Mig #26 FAILED: Direct shift insert left assignment_group_id NULL!';
+  end if;
+
+  select count(*) into v_seeded_tasks
+  from public.gts_os_shift_tasks
+  where organization_id = v_org_a and assignment_group_id = v_shift_group_id and not is_archived;
+  if v_seeded_tasks <> 2 then
+    raise exception 'Mig #26 FAILED: Direct shift insert against tasks-only ticket materialized % tasks (expected 2)!', v_seeded_tasks;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', v_tech_a::text, true);
+  v_feed := public.gts_os_technician_dispatch_feed(v_org_a);
+  if not exists (
+    select 1 from jsonb_array_elements(v_feed->'shifts') s
+    where (s->>'id')::uuid = v_shift_id
+      and coalesce((s->>'task_count')::integer, 0) = 2
+  ) then
+    raise exception 'Mig #26 FAILED: Tech A dispatch feed did not report task_count=2 for direct-inserted shift: %', v_feed;
+  end if;
+
+  -- Mig #26 Regression 2: Direct Data API INSERT against a ticket with ONLY placeholder tasks ("TBD") MUST FAIL
+  perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+  update public.gts_os_service_requests
+  set description = '', tasks = '["TBD", "---"]'::jsonb
+  where id = (v_svc_res->>'service_request_id')::uuid;
+
+  v_failed := false;
+  begin
+    insert into public.gts_os_shifts (
+      organization_id, employee_id, service_request_id, work_order_code,
+      shift_date, start_time, end_time, assignment_type, confirmation_status, status
+    ) values (
+      v_org_a,
+      (select id from public.gts_os_employees where organization_id = v_org_a and user_id = v_tech_a limit 1),
+      (v_svc_res->>'service_request_id')::uuid,
+      'DIRECT-API-PLACEHOLDER-TASKS',
+      current_date + 15, '08:00', '12:00', 'service_call', 'confirmed', 'scheduled'
+    );
+    set constraints public.trg_guard_shift_readiness_deferred immediate;
+  exception when check_violation then v_failed := true; end;
+  if not v_failed then
+    raise exception 'Mig #26 FAILED: Direct shift insert against placeholder-only service ticket tasks was allowed!';
+  end if;
+
+  raise notice 'PASS: REQ-CL-13 Operational Readiness SQL Acceptance Suite (All P0/P1 + Mig #26 Direct Data API Checks Verified)';
 end $$;
 
 rollback;

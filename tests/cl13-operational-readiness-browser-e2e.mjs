@@ -373,6 +373,64 @@ async function run() {
     const portalFeed = await portalApi.rpc("gts_os_technician_dispatch_feed", { target_organization_id: orgId });
     assert.ok(portalFeed.error, "Customer portal user MUST be denied internal workforce dispatch feed");
 
+    // Mig #26: Direct Data API shift insert against a tasks-only service ticket MUST materialize
+    // technician-visible checkable tasks in gts_os_shift_tasks and expose task_count > 0 in dispatch feed.
+    const tasksOnlyTicket = await adminApi.rpc("gts_os_create_service_call", {
+      target_organization_id: orgId,
+      target_customer_id: phoneCust.id,
+      target_title: "Direct API Tasks-Only Ticket",
+      target_description: "",
+      target_severity: "priority",
+      target_site_address: "712 Thompson St, Homer, GA 30547",
+      target_location_id: locRow.id,
+      target_poc_name: "Sarah Jenkins",
+      target_poc_phone: "706-555-0192",
+      target_tasks: ["Replace roof junction box", "Re-aim north parking camera"],
+    });
+    assert.ifError(tasksOnlyTicket.error);
+
+    const { data: techAEmp } = await adminClient
+      .from("gts_os_employees")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("user_id", techAId)
+      .single();
+    assert.ok(techAEmp?.id, "Tech A employee row must exist");
+
+    const directShiftRes = await adminApi
+      .from("gts_os_shifts")
+      .insert({
+        organization_id: orgId,
+        employee_id: techAEmp.id,
+        service_request_id: tasksOnlyTicket.data.service_request_id,
+        work_order_code: "DIRECT-API-SVC",
+        shift_date: new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
+        start_time: "09:00",
+        end_time: "13:00",
+        assignment_type: "service_call",
+        confirmation_status: "confirmed",
+        status: "scheduled",
+      })
+      .select("id, assignment_group_id")
+      .single();
+    assert.ifError(directShiftRes.error);
+    assert.ok(directShiftRes.data?.assignment_group_id, "Direct Data API shift insert must auto-assign assignment_group_id");
+
+    const techADirectTasks = await techAApi
+      .from("gts_os_shift_tasks")
+      .select("id, description")
+      .eq("organization_id", orgId)
+      .eq("assignment_group_id", directShiftRes.data.assignment_group_id)
+      .eq("is_archived", false);
+    assert.ifError(techADirectTasks.error);
+    assert.equal(techADirectTasks.data.length, 2, "Tech A must see both materialized tasks from direct Data API shift insert");
+
+    const techADirectFeed = await techAApi.rpc("gts_os_technician_dispatch_feed", { target_organization_id: orgId });
+    assert.ifError(techADirectFeed.error);
+    const directFeedItem = (techADirectFeed.data.shifts ?? []).find((s) => s.id === directShiftRes.data.id);
+    assert.ok(directFeedItem, "Direct-inserted shift must appear in Tech A dispatch feed");
+    assert.equal(directFeedItem.task_count, 2, "Dispatch feed must report task_count = 2 for direct-inserted tasks-only shift");
+
     // Client portal service intake compatibility
     const portalIntake = await portalApi.rpc("gts_os_client_submit_service_request", {
       target_title: "Portal Intake Camera Glare",
