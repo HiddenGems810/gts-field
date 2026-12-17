@@ -1,22 +1,22 @@
 {
-  "generatedAt": "2026-12-17T17:05:13.118Z",
-  "branch": "omega/employee-onboarding-reactivation",
-  "commit": "3055cf9",
+  "generatedAt": "2026-12-17T19:33:04.209Z",
+  "branch": "omega/admin-portal-access",
+  "commit": "be5a9a1",
   "gates": [
     {
       "name": "Secret Pattern Scan",
       "command": "git ls-files pattern scan",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 217,
-      "summary": "Scanned 323 tracked files: 0 secret patterns"
+      "durationMs": 238,
+      "summary": "Scanned 326 tracked files: 0 secret patterns"
     },
     {
       "name": "TypeScript Strict Check",
       "command": "npm run typecheck",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 2699,
+      "durationMs": 13702,
       "summary": "> gts-field@0.1.0 typecheck | > tsc --noEmit"
     },
     {
@@ -24,15 +24,15 @@
       "command": "npm test",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 1133,
-      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 543.6329"
+      "durationMs": 1210,
+      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 586.9597"
     },
     {
       "name": "Dependency Vulnerability Scan",
       "command": "npm audit --audit-level=high",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 1379,
+      "durationMs": 2041,
       "summary": "found 0 vulnerabilities"
     },
     {
@@ -40,7 +40,7 @@
       "command": "npm run build",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 6351,
+      "durationMs": 17981,
       "summary": " | ƒ Proxy (Middleware) |  | ○  (Static)   prerendered as static content | ƒ  (Dynamic)  server-rendered on demand"
     },
     {
@@ -48,23 +48,23 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/pg17-compat-fixture.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 214,
+      "durationMs": 210,
       "summary": ""
     },
     {
       "name": "PG17 Full Migration Replay",
-      "command": "replay 23 migrations",
+      "command": "replay 24 migrations",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 3450,
-      "summary": "23 migrations replayed"
+      "durationMs": 4715,
+      "summary": "24 migrations replayed"
     },
     {
       "name": "SQL Atomic Closeout Suite",
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/field_atomic_closeout.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 146,
+      "durationMs": 144,
       "summary": " |                               set_config                                | ----------------------------------------------------------------------- |  {\"sub\":\"00000000-0000-4000-8000-000000000001\",\"role\":\"authenticated\"} | (1 row)"
     },
     {
@@ -72,7 +72,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/sovereign_vertical_slice.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 253,
+      "durationMs": 153,
       "summary": ""
     },
     {
@@ -80,7 +80,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/client_refinements_p0.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 136,
+      "durationMs": 152,
       "summary": ""
     },
     {
@@ -88,7 +88,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/customer_lifecycle_shift_tasks.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 260,
+      "durationMs": 238,
       "summary": ""
     },
     {
@@ -96,7 +96,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/cl09a_cl11_cl12.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 410,
+      "durationMs": 252,
       "summary": " |   set_config    | --------------- |  authenticated | (1 row)"
     },
     {
@@ -104,7 +104,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/cl02a_cl06a_costing_docs.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 174,
+      "durationMs": 168,
       "summary": " |   set_config    | --------------- |  authenticated | (1 row)"
     },
     {
@@ -112,7 +112,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/employee_onboarding_reactivation.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 89,
+      "durationMs": 96,
       "summary": " |   set_config    | --------------- |  authenticated | (1 row)"
     },
     {
@@ -120,7 +120,7 @@
       "command": "node supabase/tests/concurrency-stress.mjs",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 833,
+      "durationMs": 897,
       "summary": "PASS [Concurrency 1]: 5 parallel estimate conversions -> 1 created, 4 idempotent replays, 0 errors. | PASS [Concurrency 2]: 5 parallel same-idempotency-key invoices -> 1 issued, 4 clean replays, 0 duplicate errors. | PASS [Concurrency 3]: 5 parallel competing $400 invoices -> 1 succeeded, 4 blocked by contract cap (90,000 <= 100,000 cents). | PASS [Concurrency 4]: Zero/negative invoices and issued-invoice tampering all blocked."
     },
     {
@@ -128,7 +128,7 @@
       "command": "node supabase/tests/cl09-cl10-concurrency.mjs",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 467,
+      "durationMs": 505,
       "summary": "PASS: True multi-connection concurrency tests for REQ-CL-09 merge & REQ-CL-10 task completion."
     },
     {
@@ -136,8 +136,8 @@
       "command": "npm run test:browser",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 8264,
-      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 7696.4647"
+      "durationMs": 9734,
+      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 9198.9636"
     }
   ],
   "passed": true
