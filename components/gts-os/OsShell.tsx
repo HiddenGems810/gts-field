@@ -51,7 +51,6 @@ import {
 import {
   commitMigrationBatch,
   rollbackMigrationBatch,
-  type MigrationDryRunPreview,
 } from "@/lib/os/migration-adapters";
 import {
   clockInEmployee,
@@ -65,10 +64,8 @@ import {
 } from "@/lib/os/operations-engine";
 import { createSeedOsWorkspace } from "@/lib/os/seed-os";
 import type {
-  ExpenseRecord,
   GtsOsWorkspace,
   OsRole,
-  PaymentRecord,
   ServiceRequestRecord,
 } from "@/lib/os/types";
 import ClientPortalViewPanel from "./ClientPortalViewPanel";
@@ -179,7 +176,10 @@ export default function OsShell() {
   }, []);
 
   useEffect(() => {
-    void hydrateAll();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void hydrateAll();
+    });
     const unsubOs = subscribeOsSync(() => void hydrateAll());
     let fieldChannel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== "undefined") {
@@ -191,6 +191,7 @@ export default function OsShell() {
       }
     }
     return () => {
+      active = false;
       unsubOs();
       fieldChannel?.close();
     };
@@ -198,15 +199,17 @@ export default function OsShell() {
 
   useEffect(() => {
     const requestedMod = new URLSearchParams(window.location.search).get("module");
-    if (
-      requestedMod &&
-      NAV_MODULES.some((m) => m.id === requestedMod) &&
-      ALLOWED_MODULES_FOR_ROLE[activeRole].includes(requestedMod as OsModuleId)
-    ) {
-      setActiveModule(requestedMod as OsModuleId);
-    }
     const syncNet = () => setOnline(navigator.onLine);
-    syncNet();
+    queueMicrotask(() => {
+      if (
+        requestedMod &&
+        NAV_MODULES.some((m) => m.id === requestedMod) &&
+        ALLOWED_MODULES_FOR_ROLE[activeRole].includes(requestedMod as OsModuleId)
+      ) {
+        setActiveModule(requestedMod as OsModuleId);
+      }
+      syncNet();
+    });
     window.addEventListener("online", syncNet);
     window.addEventListener("offline", syncNet);
     if ("serviceWorker" in navigator) {
@@ -216,7 +219,7 @@ export default function OsShell() {
       window.removeEventListener("online", syncNet);
       window.removeEventListener("offline", syncNet);
     };
-  }, []);
+  }, [activeRole]);
 
   const persistOs = useCallback(
     async (

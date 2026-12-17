@@ -1,5 +1,4 @@
 import { createDefaultDevicesForOrder } from "../domain/seed.ts";
-import { CHECKLIST } from "../domain/checklist.ts";
 import { createEmptyRecord } from "../domain/workflow.ts";
 import type {
   DeviceVerification,

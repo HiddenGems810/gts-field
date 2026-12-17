@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { formatUsdCents as formatMoney } from "@/lib/format";
 import AuthenticatedHeader from "@/components/chrome/AuthenticatedHeader";
 import type { NavDestination } from "@/lib/navigation";
 import ScheduleManpowerPanel, { type TimeEntrySummaryRow } from "@/components/omega/ScheduleManpowerPanel";
@@ -175,10 +177,6 @@ type CustomMilestoneDraft = {
   amountDollars: string;
   requiresOpsApproval: boolean;
 };
-
-function formatMoney(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
-}
 
 function defaultDueDate(daysOut: number): string {
   return new Date(Date.now() + daysOut * 86_400_000).toISOString().slice(0, 10);
@@ -399,11 +397,12 @@ export default function SovereignPipeline({
     return () => window.removeEventListener("popstate", onPopState);
   }, [canManageBilling, canManageProjects]);
 
+  const router = useRouter();
   async function handleSignOut() {
     setSignedOut(true);
     const { error } = await createSupabaseBrowserClient().auth.signOut();
     if (!error) {
-      window.location.assign("/login");
+      router.push("/login");
     } else {
       setSignedOut(false);
       setErrorMessage("Sign out could not finish. Refresh and retry.");

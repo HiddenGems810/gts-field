@@ -1,10 +1,12 @@
 "use client";
 
 import { FormEvent, useActionState, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { setInvitePassword } from "./action";
 
 export default function SetInvitePassword() {
+  const router = useRouter();
   const [serverMessage, action, serverPending] = useActionState(setInvitePassword, "");
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [recoveryReady, setRecoveryReady] = useState(false);
@@ -23,20 +25,25 @@ export default function SetInvitePassword() {
     const refreshToken = params.get("refresh_token");
     const type = params.get("type");
 
+    let cancelled = false;
+
     if (hashError) {
       window.history.replaceState(null, "", window.location.pathname);
-      setRecoveryMode(true);
-      setRecoveryError("That password reset link is invalid or has expired. Request a new link from the sign-in page.");
-      return;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        setRecoveryMode(true);
+        setRecoveryError("That password reset link is invalid or has expired. Request a new link from the sign-in page.");
+      });
+      return () => {
+        cancelled = true;
+      };
     }
 
     if (accessToken && refreshToken && (type === "recovery" || type === "invite")) {
-      setRecoveryMode(true);
       window.history.replaceState(null, "", window.location.pathname);
-
-      let cancelled = false;
       const supabase = createSupabaseBrowserClient();
       void (async () => {
+        setRecoveryMode(true);
         try {
           const { error } = await supabase.auth.setSession({
             access_token: accessToken,
@@ -86,7 +93,7 @@ export default function SetInvitePassword() {
         setRecoveryError("Your password could not be saved. Try a different password or request a new reset link.");
         return;
       }
-      window.location.assign("/workspace");
+      router.push("/workspace");
     } catch {
       setRecoveryError("Your password could not be saved right now. Check your connection and try again.");
     } finally {

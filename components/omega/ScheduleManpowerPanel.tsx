@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
@@ -201,12 +201,12 @@ export default function ScheduleManpowerPanel({
 
   const hasUnsavedAssignDraft = Boolean(label.trim() || crewLabel.trim() || notes.trim() || createTasksRaw.trim());
 
-  function requestCloseAssignDrawer() {
+  const requestCloseAssignDrawer = useCallback(() => {
     if (hasUnsavedAssignDraft && typeof window !== "undefined") {
       if (!window.confirm("Discard unsaved shift assignment details?")) return;
     }
     setDrawerOpen(false);
-  }
+  }, [hasUnsavedAssignDraft]);
 
   useEffect(() => {
     if (!drawerOpen || typeof document === "undefined") return;
@@ -223,7 +223,7 @@ export default function ScheduleManpowerPanel({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [drawerOpen, hasUnsavedAssignDraft]);
+  }, [drawerOpen, requestCloseAssignDrawer]);
 
   const horizonRange = useMemo(
     () => buildHorizonRange(weekStart, horizon, customEndDate),
@@ -320,12 +320,9 @@ export default function ScheduleManpowerPanel({
     };
   }, [employees, shifts, timeEntries, activeClockInByUser, todayIso]);
 
-  // Weekly Timesheets summary (Video 1: Regular, OT >40h, Total)
+  // Weekly Timesheets summary (Regular, OT >40h, Total)
   const weeklyTimesheets = useMemo(() => {
     const weekSet = new Set(fullWeekDays);
-    let totalRegularMins = 0;
-    let totalOtMins = 0;
-
     const rows = filteredEmployees.map((emp) => {
       const entries = timeEntries.filter((t) => t.user_id === emp.user_id && weekSet.has(t.work_date));
       const totalMins = entries.reduce((sum, t) => {
@@ -337,10 +334,10 @@ export default function ScheduleManpowerPanel({
       }, 0);
       const regularMins = Math.min(2400, totalMins);
       const otMins = Math.max(0, totalMins - 2400);
-      totalRegularMins += regularMins;
-      totalOtMins += otMins;
       return { emp, totalMins, regularMins, otMins, entryCount: entries.length };
     });
+    const totalRegularMins = rows.reduce((sum, r) => sum + r.regularMins, 0);
+    const totalOtMins = rows.reduce((sum, r) => sum + r.otMins, 0);
 
     return { rows, totalRegularMins, totalOtMins, totalMins: totalRegularMins + totalOtMins };
   }, [filteredEmployees, timeEntries, fullWeekDays]);

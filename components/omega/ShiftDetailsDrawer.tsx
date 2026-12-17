@@ -130,7 +130,10 @@ export default function ShiftDetailsDrawer({
     [dupMode, shift.shift_date, dupRangeStart, dupRangeEnd, dupWeekdaysOnly, dupRepeatWeeks],
   );
 
-  const dupUserIds = dupScope === "crew" ? crewUserIds : [shift.user_id];
+  const dupUserIds = useMemo(
+    () => (dupScope === "crew" ? crewUserIds : [shift.user_id]),
+    [dupScope, crewUserIds, shift.user_id],
+  );
   const dupPreview = useMemo(
     () =>
       computeBulkDuplicatePreview({

@@ -88,8 +88,29 @@ export default function TeamAccessPanel({ organizationId }: { organizationId: st
   }, [organizationId]);
 
   useEffect(() => {
-    void loadDirectory();
-  }, [loadDirectory]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await createSupabaseBrowserClient().rpc("gts_os_list_team_directory", {
+          target_organization_id: organizationId,
+        });
+        if (cancelled) return;
+        if (error || !data) throw new Error(error?.message || "Could not load team directory.");
+        const parsed = data as { members?: DirectoryMember[]; invites?: DirectoryInvite[] };
+        setMembers(parsed.members ?? []);
+        setInvites(parsed.invites ?? []);
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMsg(err instanceof Error ? err.message : "Could not load team directory.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [organizationId]);
 
   const activeMembers = members.filter((m) => m.active);
   const deactivatedMembers = members.filter((m) => !m.active);

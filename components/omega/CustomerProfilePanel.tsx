@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { formatUsdCents as money } from "@/lib/format";
 import { parseBulkLocationsCsv } from "@/lib/omega-scheduling";
 import {
   CUSTOMER_CLASSIFICATIONS,
@@ -89,10 +90,6 @@ type AccountSummaryRpc = {
   actual_cost_cents: number;
   cost_data_recorded: boolean;
 };
-
-function money(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
-}
 
 export default function CustomerProfilePanel({
   organizationId,
@@ -199,10 +196,7 @@ export default function CustomerProfilePanel({
 
   // Load authoritative account/location summary whenever customer or location filter changes
   useEffect(() => {
-    if (!selectedCustomerId) {
-      setSummary(null);
-      return;
-    }
+    if (!selectedCustomerId) return;
     let active = true;
     createSupabaseBrowserClient()
       .rpc("gts_os_customer_account_summary", {

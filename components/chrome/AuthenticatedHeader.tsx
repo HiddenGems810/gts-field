@@ -101,7 +101,8 @@ export default function AuthenticatedHeader({
   }, [orderedDestinations.length]);
 
   useLayoutEffect(() => {
-    recalculateLayout();
+    const raf = window.requestAnimationFrame(recalculateLayout);
+    return () => window.cancelAnimationFrame(raf);
   }, [recalculateLayout, orderedDestinations]);
 
   useEffect(() => {
@@ -122,13 +123,15 @@ export default function AuthenticatedHeader({
     };
   }, [recalculateLayout]);
 
-  // Close popovers if switching between mobile & desktop or when overflow empties
   useEffect(() => {
-    if (isMobileViewport) {
-      setMoreOpen(false);
-    } else {
-      setDrawerOpen(false);
-    }
+    const raf = window.requestAnimationFrame(() => {
+      if (isMobileViewport) {
+        setMoreOpen(false);
+      } else {
+        setDrawerOpen(false);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [isMobileViewport]);
 
   // Escape key & outside-click dismissal with focus restoration

@@ -37,13 +37,20 @@ export default function SitePlanPanel({ manager, organizationId, order, plans, l
 
   useEffect(() => {
     let live = true;
-    setSignedUrl("");
-    setActionError("");
     const objectPath = currentPlan?.object_path;
-    if (!objectPath) return () => { live = false; };
+    if (!objectPath) {
+      queueMicrotask(() => {
+        if (!live) return;
+        setSignedUrl("");
+        setActionError("");
+      });
+      return () => { live = false; };
+    }
     async function prepareLink() {
+      setSignedUrl("");
+      setActionError("");
       try {
-        const result = await createSupabaseBrowserClient().storage.from("gts-field-site-plans").createSignedUrl(objectPath, 3600);
+        const result = await createSupabaseBrowserClient().storage.from("gts-field-site-plans").createSignedUrl(objectPath!, 3600);
         if (!live) return;
         setSignedUrl(result.data?.signedUrl ?? "");
         if (result.error) setActionError("The approved plan link could not be prepared. Refresh the workspace and try again.");
@@ -53,7 +60,7 @@ export default function SitePlanPanel({ manager, organizationId, order, plans, l
     }
     void prepareLink();
     return () => { live = false; };
-  }, [currentPlan?.id]);
+  }, [currentPlan?.id, currentPlan?.object_path]);
 
   async function addPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

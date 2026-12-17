@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { formatUsdCents as money, parseDollarsToCents } from "@/lib/format";
 import { buildCsvDocument } from "@/lib/omega-finance";
 
 export type ExpenseRow = {
@@ -111,10 +112,6 @@ type FinancialSummaryResult = {
   contributing_expenses?: ContributingExpense[];
 };
 
-function money(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
-}
-
 export default function FinanceReportsPanel({
   organizationId,
   projects,
@@ -140,6 +137,9 @@ export default function FinanceReportsPanel({
   const [inventory, setInventory] = useState<InventoryItemRow[]>(initialInventory);
   const [summary, setSummary] = useState<FinancialSummaryResult | null>(null);
   const [summaryProjectId, setSummaryProjectId] = useState(projects[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const summaryReqRef = useRef(0);
 
   const loadProfitability = useCallback(async (projectId: string) => {
@@ -167,14 +167,31 @@ export default function FinanceReportsPanel({
   }, [organizationId]);
 
   useEffect(() => {
-    if (subTab === "profitability" && summaryProjectId) {
-      void loadProfitability(summaryProjectId);
-    }
-  }, [subTab, summaryProjectId, loadProfitability]);
-
-  const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    if (subTab !== "profitability" || !summaryProjectId) return;
+    let active = true;
+    const reqId = ++summaryReqRef.current;
+    void (async () => {
+      setBusy(true);
+      setErrorMsg(null);
+      try {
+        const { data, error } = await createSupabaseBrowserClient().rpc("gts_os_project_financial_summary", {
+          target_organization_id: organizationId,
+          target_project_id: summaryProjectId,
+        });
+        if (!active || reqId !== summaryReqRef.current) return;
+        if (error || !data) throw new Error(error?.message || "Could not load project profitability.");
+        setSummary(data as FinancialSummaryResult);
+      } catch (err) {
+        if (!active || reqId !== summaryReqRef.current) return;
+        setErrorMsg(err instanceof Error ? err.message : "Could not load project profitability.");
+      } finally {
+        if (active && reqId === summaryReqRef.current) setBusy(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [subTab, summaryProjectId, organizationId]);
 
   // Payment form
   const openInvoices = invoices.filter((inv) => inv.status !== "paid" && inv.status !== "void" && inv.balance_cents > 0);
@@ -198,7 +215,7 @@ export default function FinanceReportsPanel({
   const [agrCustomerId, setAgrCustomerId] = useState(customers[0]?.id ?? "");
   const [agrTitle, setAgrTitle] = useState("");
   const [agrCadence, setAgrCadence] = useState<"monthly" | "quarterly" | "semiannual" | "annual">("quarterly");
-  const [agrNextDate, setAgrNextDate] = useState(new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+  const [agrNextDate, setAgrNextDate] = useState(() => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
   const [agrAnnualDollars, setAgrAnnualDollars] = useState("");
 
   // Inventory form
@@ -213,7 +230,7 @@ export default function FinanceReportsPanel({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const cents = Math.round((Number.parseFloat(payAmountDollars) || 0) * 100);
+      const cents = parseDollarsToCents(payAmountDollars);
       if (cents <= 0) throw new Error("Enter a payment amount greater than $0.");
       const supabase = createSupabaseBrowserClient();
       const { data, error } = await supabase.rpc("gts_os_record_payment", {
@@ -243,7 +260,7 @@ export default function FinanceReportsPanel({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const cents = Math.round((Number.parseFloat(expAmountDollars) || 0) * 100);
+      const cents = parseDollarsToCents(expAmountDollars);
       if (cents <= 0) throw new Error("Enter an expense amount greater than $0.");
       const supabase = createSupabaseBrowserClient();
       let receiptPath: string | null = null;
@@ -346,25 +363,6 @@ export default function FinanceReportsPanel({
     }
   }
 
-  async function handleLoadProfitability(projectId: string) {
-    if (!projectId) return;
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const supabase = createSupabaseBrowserClient();
-      const { data, error } = await supabase.rpc("gts_os_project_financial_summary", {
-        target_organization_id: organizationId,
-        target_project_id: projectId,
-      });
-      if (error || !data) throw new Error(error?.message || "Could not load executive profitability.");
-      setSummary(data as FinancialSummaryResult);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not load profitability.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function handleExportCsv() {
     const csv = buildCsvDocument(
       ["Project Code", "Title", "Contract ($)", "Invoiced ($)", "Collected ($)", "AR Balance ($)"],
@@ -399,7 +397,7 @@ export default function FinanceReportsPanel({
     setErrorMsg(null);
     try {
       const supabase = createSupabaseBrowserClient();
-      const cents = Math.max(0, Math.round((Number.parseFloat(agrAnnualDollars) || 0) * 100));
+      const cents = parseDollarsToCents(agrAnnualDollars);
       const { data, error } = await supabase
         .from("gts_os_service_agreements")
         .insert({

@@ -60,12 +60,16 @@ export default function AddressAutocomplete({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
+  const trimmedQuery = val.trim();
+  const hasMinQuery = trimmedQuery.length >= 3;
+  const visibleResults = hasMinQuery ? results : [];
+  const visibleWarning = hasMinQuery ? warning : null;
+  const visibleLoading = hasMinQuery ? loading : false;
+
   useEffect(() => {
     const q = val.trim();
     if (q.length < 3) {
-      setResults((prev) => (prev.length === 0 ? prev : []));
-      setWarning((prev) => (prev === null ? prev : null));
-      setLoading((prev) => (prev ? false : prev));
+      abortRef.current?.abort();
       return;
     }
 
@@ -126,7 +130,7 @@ export default function AddressAutocomplete({
         placeholder={placeholder}
         autoComplete="off"
         role="combobox"
-        aria-expanded={open && (results.length > 0 || loading || !!warning)}
+        aria-expanded={open && (visibleResults.length > 0 || visibleLoading || !!visibleWarning)}
         aria-controls={listId}
         aria-autocomplete="list"
         onFocus={() => setOpen(true)}
@@ -135,22 +139,22 @@ export default function AddressAutocomplete({
           setOpen(true);
         }}
         onKeyDown={(e) => {
-          if (!open || results.length === 0) return;
+          if (!open || visibleResults.length === 0) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setActiveIndex((i) => Math.min(i + 1, results.length - 1));
+            setActiveIndex((i) => Math.min(i + 1, visibleResults.length - 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
             setActiveIndex((i) => Math.max(i - 1, 0));
           } else if (e.key === "Enter" && activeIndex >= 0) {
             e.preventDefault();
-            choose(results[activeIndex]);
+            choose(visibleResults[activeIndex]);
           } else if (e.key === "Escape") {
             setOpen(false);
           }
         }}
       />
-      {open && (loading || results.length > 0 || warning) && (
+      {open && (visibleLoading || visibleResults.length > 0 || visibleWarning) && (
         <div
           id={listId}
           role="listbox"
@@ -168,17 +172,17 @@ export default function AddressAutocomplete({
             overflowY: "auto",
           }}
         >
-          {loading && (
+          {visibleLoading && (
             <div style={{ padding: "10px 12px", fontSize: "0.82rem", color: "var(--muted)" }}>
               Searching maps…
             </div>
           )}
-          {!loading && warning && (
+          {!visibleLoading && visibleWarning && (
             <div style={{ padding: "8px 12px", fontSize: "0.8rem", color: "var(--muted)" }}>
-              {warning}
+              {visibleWarning}
             </div>
           )}
-          {results.map((item, idx) => (
+          {visibleResults.map((item, idx) => (
             <button
               key={item.placeId}
               type="button"

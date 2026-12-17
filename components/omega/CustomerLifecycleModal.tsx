@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { CUSTOMER_CLASSIFICATIONS, normalizeBusinessClassification } from "@/lib/customer-classifications";
+import { formatUsdCents as money } from "@/lib/format";
 import type { CustomerLocationRow } from "./CustomerProfilePanel";
 
 export type CustomerLifecycleRecord = {
@@ -53,10 +54,6 @@ export type CustomerImpactSummary = {
 };
 
 export type CustomerLifecycleMode = "edit" | "archive" | "restore" | "delete" | "merge";
-
-function money(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
-}
 
 export default function CustomerLifecycleModal({
   organizationId,
@@ -151,27 +148,23 @@ export default function CustomerLifecycleModal({
   const [convContactEmail, setConvContactEmail] = useState(customer.contact_email || "");
 
   useEffect(() => {
-    if (mode === "edit" || mode === "restore") {
-      setLoadingImpact(false);
-      return;
-    }
+    if (mode === "edit" || mode === "restore") return;
     let alive = true;
-    setLoadingImpact(true);
-    setError(null);
-    createSupabaseBrowserClient()
-      .rpc("gts_os_customer_lifecycle_impact", {
+    void (async () => {
+      setLoadingImpact(true);
+      setError(null);
+      const res = await createSupabaseBrowserClient().rpc("gts_os_customer_lifecycle_impact", {
         target_organization_id: organizationId,
         target_customer_id: customer.id,
-      })
-      .then((res: { data: unknown; error: { message: string } | null }) => {
-        if (!alive) return;
-        if (res.error) {
-          setError(res.error.message);
-        } else if (res.data) {
-          setImpact(res.data as CustomerImpactSummary);
-        }
-        setLoadingImpact(false);
       });
+      if (!alive) return;
+      if (res.error) {
+        setError(res.error.message);
+      } else if (res.data) {
+        setImpact(res.data as CustomerImpactSummary);
+      }
+      setLoadingImpact(false);
+    })();
     return () => {
       alive = false;
     };

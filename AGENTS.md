@@ -29,6 +29,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Consult `design-system/MASTER.md` (and applicable `design-system/pages/*.md` overrides) and run targeted `.agent/skills/ui-ux-pro-max/scripts/search.py` queries before material frontend design, component architecture, responsive corrections, or accessibility audits. Do not invoke it for unrelated backend or infrastructure work.
 - Follow the GTS Design Authority Hierarchy in `design-system/MASTER.md`: Client requirements → Operational simplicity → WCAG 2.2 AA accessibility → Approved GTS branding → Existing architecture → Skill recommendations. Never adopt conflicting palettes, fonts, or unapproved UI libraries blindly.
 
+## Source Code Craftsmanship & Engineering Maturity Standard
+
+- **Objective Quality Gates:** Every change must pass `npm run typecheck`, `npm run lint` (ESLint 9 + `eslint-config-next/core-web-vitals` + `typescript` + React 19 Hooks + JSX A11y), `npm run knip` (unused files, exports, and dependencies), and `npm run verify:sovereign` before merge.
+- **No Low-Quality Patterns:** Do not introduce `any`, TypeScript suppressions, `console.log` in application code, dead exports/files, duplicated currency/domain helpers (use `lib/format.ts` for integer-cent USD formatting and parsing), or synchronous `setState`/ref mutations inside React render or `useEffect`.
+- **Documentation Discipline:** Comments explain *why* (business invariants, security boundaries, financial rules, compatibility constraints) — never narrate obvious code or include promotional filler.
+- **Backend & Migration Discipline:** Never rewrite deployed migrations (`supabase/migrations/`); use additive migrations for schema/RPC corrections. Validate inputs, enforce authorization and rate limits on API routes, and preserve QuickBooks as the accounting authority.
+- **Controlled Evolution:** Prefer cohesive extractions over arbitrary file splitting, preserve the approved GTS visual baseline (`351a869`), and record baseline exceptions in `docs/CRAFTSMANSHIP_AUDIT.md`.
+
 <!-- BEGIN:nextjs-agent-upgrade -->
 
 ## Next.js upgrade reminders
