@@ -1,22 +1,22 @@
 {
-  "generatedAt": "2026-12-17T19:54:50.901Z",
-  "branch": "omega/craftsmanship-standard",
-  "commit": "d9bfdda",
+  "generatedAt": "2026-12-17T20:46:27.498Z",
+  "branch": "omega/client-portal-polish",
+  "commit": "5859554",
   "gates": [
     {
       "name": "Secret Pattern Scan",
       "command": "git ls-files pattern scan",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 187,
-      "summary": "Scanned 326 tracked files: 0 secret patterns"
+      "durationMs": 206,
+      "summary": "Scanned 330 tracked files: 0 secret patterns"
     },
     {
       "name": "TypeScript Strict Check",
       "command": "npm run typecheck",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 10103,
+      "durationMs": 3968,
       "summary": "> gts-field@0.1.0 typecheck | > tsc --noEmit"
     },
     {
@@ -24,7 +24,7 @@
       "command": "npm run lint",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 18400,
+      "durationMs": 21516,
       "summary": "  617:15  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element |   672:13  warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element |   843:9   warning  Using `<img>` could result in slower LCP and higher bandwidth. Consider using `<Image />` from `next/image` or a custom image loader to automatically optimize images. This may incur additional usage or cost from your provider. See: https://nextjs.org/docs/messages/no-img-element  @next/next/no-img-element |  | ✖ 25 problems (0 errors, 25 warnings)"
     },
     {
@@ -32,7 +32,7 @@
       "command": "npm run knip",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 1813,
+      "durationMs": 2207,
       "summary": "> gts-field@0.1.0 knip | > knip --reporter compact"
     },
     {
@@ -40,15 +40,15 @@
       "command": "npm test",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 919,
-      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 427.2793"
+      "durationMs": 1042,
+      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 423.1328"
     },
     {
       "name": "Dependency Vulnerability Scan",
       "command": "npm audit --audit-level=high",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 1478,
+      "durationMs": 1492,
       "summary": "found 0 vulnerabilities"
     },
     {
@@ -56,7 +56,7 @@
       "command": "npm run build",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 15563,
+      "durationMs": 7530,
       "summary": " | ƒ Proxy (Middleware) |  | ○  (Static)   prerendered as static content | ƒ  (Dynamic)  server-rendered on demand"
     },
     {
@@ -64,7 +64,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/pg17-compat-fixture.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 143,
+      "durationMs": 110,
       "summary": ""
     },
     {
@@ -72,7 +72,7 @@
       "command": "replay 24 migrations",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 3202,
+      "durationMs": 3271,
       "summary": "24 migrations replayed"
     },
     {
@@ -80,7 +80,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/field_atomic_closeout.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 136,
+      "durationMs": 132,
       "summary": " |                               set_config                                | ----------------------------------------------------------------------- |  {\"sub\":\"00000000-0000-4000-8000-000000000001\",\"role\":\"authenticated\"} | (1 row)"
     },
     {
@@ -88,7 +88,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/sovereign_vertical_slice.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 184,
+      "durationMs": 249,
       "summary": ""
     },
     {
@@ -96,7 +96,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/client_refinements_p0.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 291,
+      "durationMs": 131,
       "summary": ""
     },
     {
@@ -104,7 +104,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/customer_lifecycle_shift_tasks.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 248,
+      "durationMs": 207,
       "summary": ""
     },
     {
@@ -112,7 +112,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/cl09a_cl11_cl12.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 260,
+      "durationMs": 224,
       "summary": " |   set_config    | --------------- |  authenticated | (1 row)"
     },
     {
@@ -120,7 +120,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/cl02a_cl06a_costing_docs.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 260,
+      "durationMs": 145,
       "summary": " |   set_config    | --------------- |  authenticated | (1 row)"
     },
     {
@@ -128,7 +128,7 @@
       "command": "C:\\Program Files\\PostgreSQL\\17\\bin\\psql.exe -h 127.0.0.1 -p 55433 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -q -f supabase/tests/employee_onboarding_reactivation.sql",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 93,
+      "durationMs": 85,
       "summary": " |   set_config    | --------------- |  authenticated | (1 row)"
     },
     {
@@ -136,7 +136,7 @@
       "command": "node supabase/tests/concurrency-stress.mjs",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 968,
+      "durationMs": 1024,
       "summary": "PASS [Concurrency 1]: 5 parallel estimate conversions -> 1 created, 4 idempotent replays, 0 errors. | PASS [Concurrency 2]: 5 parallel same-idempotency-key invoices -> 1 issued, 4 clean replays, 0 duplicate errors. | PASS [Concurrency 3]: 5 parallel competing $400 invoices -> 1 succeeded, 4 blocked by contract cap (90,000 <= 100,000 cents). | PASS [Concurrency 4]: Zero/negative invoices and issued-invoice tampering all blocked."
     },
     {
@@ -144,7 +144,7 @@
       "command": "node supabase/tests/cl09-cl10-concurrency.mjs",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 559,
+      "durationMs": 600,
       "summary": "PASS: True multi-connection concurrency tests for REQ-CL-09 merge & REQ-CL-10 task completion."
     },
     {
@@ -152,8 +152,8 @@
       "command": "npm run test:browser",
       "exitCode": 0,
       "passed": true,
-      "durationMs": 8619,
-      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 8143.6413"
+      "durationMs": 8127,
+      "summary": "ℹ fail 0 | ℹ cancelled 0 | ℹ skipped 0 | ℹ todo 0 | ℹ duration_ms 7506.8466"
     }
   ],
   "passed": true

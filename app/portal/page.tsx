@@ -54,46 +54,36 @@ export default async function ClientPortalPage({
     const customers = snap.available_customers ?? [];
     return (
       <>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            padding: "10px 20px",
-            borderBottom: "1px solid var(--line)",
-            background: "var(--surface-2, var(--panel))",
-            fontSize: 13,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span className="step-count">ADMIN PORTAL ACCESS</span>
-            <span>
-              Viewing Client Portal as: <strong>{snap.customer?.name ?? "Customer"}</strong>
-            </span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            {customers.length > 1 && (
-              <form method="get" action="/portal" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <select
-                  name="customerId"
-                  defaultValue={snap.customer?.id ?? ""}
-                  aria-label="Switch customer portal preview"
-                  style={{ minHeight: 32, padding: "4px 8px", fontSize: 12.5 }}
-                >
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-                <button type="submit" className="secondary-inline-btn" style={{ width: "auto", minHeight: 32, padding: "4px 10px", fontSize: 12 }}>
-                  Switch
-                </button>
-              </form>
-            )}
-            <Link className="secondary-inline-btn" href="/workspace/pipeline" style={{ width: "auto", minHeight: 32, padding: "4px 10px", fontSize: 12 }}>
-              ← Business Hub
-            </Link>
+        <div className="portal-admin-bar" role="region" aria-label="Admin Portal Preview Controls">
+          <div className="portal-admin-bar-inner">
+            <div className="portal-admin-meta">
+              <span className="portal-admin-pill">Admin Preview</span>
+              <span>
+                Viewing portal for <strong>{snap.customer?.name ?? "Customer"}</strong>
+              </span>
+            </div>
+            <div className="portal-admin-controls">
+              {customers.length > 1 && (
+                <form method="get" action="/portal" className="portal-admin-form">
+                  <select
+                    name="customerId"
+                    defaultValue={snap.customer?.id ?? ""}
+                    aria-label="Switch customer portal preview"
+                    className="portal-select"
+                  >
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <button type="submit" className="portal-btn">
+                    Switch
+                  </button>
+                </form>
+              )}
+              <Link className="portal-btn" href="/workspace/pipeline">
+                ← Business Hub
+              </Link>
+            </div>
           </div>
         </div>
         <ClientPortalView snapshot={snap} userEmail={user.email ?? ""} />
