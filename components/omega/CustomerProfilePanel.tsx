@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { formatUsdCents as money } from "@/lib/format";
+import { evaluateCustomerReadiness } from "@/lib/operational-readiness";
 import { parseBulkLocationsCsv } from "@/lib/omega-scheduling";
 import {
   CUSTOMER_CLASSIFICATIONS,
@@ -145,6 +146,7 @@ export default function CustomerProfilePanel({
   const [newTier, setNewTier] = useState<"standard" | "regional" | "national">("standard");
   const [newClassification, setNewClassification] = useState<CustomerBusinessClassification>("uncategorized");
   const [newContact, setNewContact] = useState("");
+  const [newPhone, setNewPhone] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newAddress, setNewAddress] = useState("");
   const [newTerms, setNewTerms] = useState("Net 30");
@@ -216,7 +218,16 @@ export default function CustomerProfilePanel({
 
   async function handleCreateCustomer(e: FormEvent) {
     e.preventDefault();
-    if (!newName.trim()) return;
+    const check = evaluateCustomerReadiness({
+      name: newName,
+      contactName: newContact,
+      contactPhone: newPhone,
+      contactEmail: newEmail,
+    });
+    if (!check.ready) {
+      setErrorMsg(`Complete required customer details: ${check.missing.join(", ")}.`);
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -228,9 +239,10 @@ export default function CustomerProfilePanel({
           name: newName.trim(),
           account_tier: newTier,
           business_classification: newClassification,
-          contact_name: newContact.trim() || "Primary Contact",
-          contact_email: newEmail.trim() || "billing@customer.local",
-          billing_address: newAddress.trim() || "Address on file",
+          contact_name: newContact.trim(),
+          contact_phone: newPhone.trim(),
+          contact_email: newEmail.trim(),
+          billing_address: newAddress.trim(),
           payment_terms: newTerms.trim() || "Net 30",
         })
         .select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,business_classification,master_agreement_ref,status,version")
@@ -240,6 +252,7 @@ export default function CustomerProfilePanel({
       setNewName("");
       setNewClassification("uncategorized");
       setNewContact("");
+      setNewPhone("");
       setNewEmail("");
       setNewAddress("");
       setShowAddCustomer(false);
@@ -773,8 +786,9 @@ export default function CustomerProfilePanel({
                 <option value="national">National Multi-Location Account</option>
               </select>
             </label>
-            <label className="onboarding-field"><span>PRIMARY CONTACT</span><input value={newContact} onChange={(e) => setNewContact(e.target.value)} placeholder="Jordan Hayes" /></label>
-            <label className="onboarding-field"><span>EMAIL</span><input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="ap@company.com" /></label>
+            <label className="onboarding-field"><span>PRIMARY CONTACT *</span><input value={newContact} onChange={(e) => setNewContact(e.target.value)} placeholder="Jordan Hayes" required /></label>
+            <label className="onboarding-field"><span>PHONE (PHONE OR EMAIL REQUIRED) *</span><input type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="706-555-0142" /></label>
+            <label className="onboarding-field"><span>EMAIL (PHONE OR EMAIL REQUIRED) *</span><input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="ap@company.com" /></label>
             <label className="onboarding-field"><span>BILLING ADDRESS</span><input value={newAddress} onChange={(e) => setNewAddress(e.target.value)} placeholder="500 Peachtree St, Atlanta GA" /></label>
             <label className="onboarding-field"><span>PAYMENT TERMS</span><input value={newTerms} onChange={(e) => setNewTerms(e.target.value)} placeholder="Net 30" /></label>
           </div>

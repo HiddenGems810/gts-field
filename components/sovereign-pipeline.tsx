@@ -1265,7 +1265,14 @@ export default function SovereignPipeline({
         {section === "service" && canManageProjects && (
           <ServiceCallsPanel
             organizationId={organizationId}
-            customers={activeCustomers.map((c) => ({ id: c.id, name: c.name, billing_address: c.billing_address }))}
+            customers={activeCustomers.map((c) => ({
+              id: c.id,
+              name: c.name,
+              billing_address: c.billing_address,
+              contact_name: c.contact_name,
+              contact_email: c.contact_email,
+            }))}
+            locations={locations}
             technicians={technicians}
             initialCalls={initialServiceCalls}
           />

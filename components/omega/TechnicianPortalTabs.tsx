@@ -43,6 +43,15 @@ type MyShiftRow = {
   confirmation_status: string;
   status?: string;
   assignment_group_id?: string | null;
+  customer_name?: string;
+  site_name?: string;
+  site_address?: string;
+  poc_name?: string;
+  poc_phone?: string;
+  poc_email?: string;
+  scope_summary?: string;
+  access_instructions?: string;
+  priority?: string;
 };
 
 type MyLeaveRow = {
@@ -99,12 +108,9 @@ export default function TechnicianPortalTabs({
         .eq("user_id", userId)
         .order("submitted_at", { ascending: false })
         .limit(15),
-      supabase
-        .from("gts_os_shifts")
-        .select("id,work_order_code,shift_date,start_time,end_time,assignment_type,confirmation_status,status,assignment_group_id")
-        .eq("organization_id", organizationId)
-        .order("shift_date", { ascending: true })
-        .limit(30),
+      supabase.rpc("gts_os_technician_dispatch_feed", {
+        target_organization_id: organizationId,
+      }),
       supabase
         .from("gts_os_leave_requests")
         .select("id,start_date,end_date,reason,status")
@@ -120,7 +126,12 @@ export default function TechnicianPortalTabs({
     ]);
     if (teQ.data) setTimeEntries(teQ.data as TimeEntryRow[]);
     if (drQ.data) setReports(drQ.data as DailyReportRow[]);
-    if (shQ.data) setShifts(shQ.data as MyShiftRow[]);
+    if (shQ.data && typeof shQ.data === "object" && "shifts" in (shQ.data as Record<string, unknown>)) {
+      const feed = shQ.data as { shifts?: MyShiftRow[] };
+      setShifts(Array.isArray(feed.shifts) ? feed.shifts : []);
+    } else if (Array.isArray(shQ.data)) {
+      setShifts(shQ.data as MyShiftRow[]);
+    }
     if (lvQ.data) setLeaves(lvQ.data as MyLeaveRow[]);
     if (!taskQ.error && Array.isArray(taskQ.data)) setShiftTasks(taskQ.data as ShiftTaskRow[]);
   }, [organizationId, userId]);
@@ -456,19 +467,82 @@ export default function TechnicianPortalTabs({
             const groupId = s.assignment_group_id || s.id;
             const myShiftTasks = shiftTasks.filter((t) => t.assignment_group_id === groupId && !t.is_archived);
             const isLocked = ["cancelled", "called_out", "completed"].includes(s.status ?? "");
+            const mapsHref = s.site_address
+              ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.site_address)}`
+              : null;
             return (
-              <div className="pipeline-card" key={s.id} style={{ display: "grid", gap: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+              <div className="pipeline-card tech-dispatch-card" key={s.id}>
+                <div className="tech-dispatch-head">
                   <div>
-                    <strong>{s.shift_date} · {s.work_order_code}</strong>
-                    <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
-                      {s.start_time} – {s.end_time} · {s.assignment_type.replaceAll("_", " ")}
+                    <span className="team-kicker">
+                      {s.customer_name || s.assignment_type.replaceAll("_", " ").toUpperCase()}
+                      {s.priority && s.priority !== "routine" ? ` · ${s.priority.toUpperCase()}` : ""}
+                    </span>
+                    <strong className="tech-dispatch-title">
+                      {s.shift_date} · {s.site_name || s.work_order_code}
+                    </strong>
+                    <div className="tech-dispatch-time">
+                      {s.start_time} – {s.end_time} · {s.work_order_code}
                     </div>
                   </div>
                   <span className="step-count">
-                    {isLocked ? (s.status || "LOCKED").toUpperCase() : s.confirmation_status.toUpperCase()}
+                    {isLocked ? (s.status || "LOCKED").toUpperCase() : "PUBLISHED"}
                   </span>
                 </div>
+
+                {(s.site_address || s.poc_name || s.scope_summary || s.access_instructions) && (
+                  <div className="tech-dispatch-details">
+                    {s.site_address && (
+                      <div className="tech-dispatch-row">
+                        <span className="tech-dispatch-label">SITE ADDRESS</span>
+                        <strong>{s.site_address}</strong>
+                      </div>
+                    )}
+                    {s.poc_name && (
+                      <div className="tech-dispatch-row">
+                        <span className="tech-dispatch-label">POINT OF CONTACT</span>
+                        <strong>
+                          {s.poc_name}
+                          {s.poc_phone ? ` · ${s.poc_phone}` : ""}
+                          {s.poc_email ? ` · ${s.poc_email}` : ""}
+                        </strong>
+                      </div>
+                    )}
+                    {s.scope_summary && (
+                      <div className="tech-dispatch-row">
+                        <span className="tech-dispatch-label">SCOPE OF WORK</span>
+                        <p>{s.scope_summary}</p>
+                      </div>
+                    )}
+                    {s.access_instructions && (
+                      <div className="tech-dispatch-row">
+                        <span className="tech-dispatch-label">SITE ACCESS</span>
+                        <p>{s.access_instructions}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(mapsHref || s.poc_phone || s.poc_email) && (
+                  <div className="pipeline-row-actions">
+                    {mapsHref && (
+                      <a className="secondary-inline-btn" href={mapsHref} target="_blank" rel="noopener noreferrer">
+                        Open Directions ↗
+                      </a>
+                    )}
+                    {s.poc_phone && (
+                      <a className="secondary-inline-btn" href={`tel:${s.poc_phone.replace(/[^+\d]/g, "")}`}>
+                        Call {s.poc_name || "POC"}
+                      </a>
+                    )}
+                    {s.poc_email && (
+                      <a className="secondary-inline-btn" href={`mailto:${s.poc_email}`}>
+                        Email POC
+                      </a>
+                    )}
+                  </div>
+                )}
+
                 {myShiftTasks.length > 0 && (
                   <ShiftTaskChecklist
                     mode="technician"
@@ -490,8 +564,8 @@ export default function TechnicianPortalTabs({
           })}
           {shifts.length === 0 && (
             <div className="team-empty">
-              <strong>No upcoming scheduled shifts yet.</strong>
-              <p>When a project or service manager schedules you, your assignments will appear here automatically.</p>
+              <strong>No published assignments yet.</strong>
+              <p>When a project or service manager publishes a verified assignment for you, full site details and tasks will appear here automatically.</p>
             </div>
           )}
         </div>

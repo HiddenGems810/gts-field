@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import TimesheetRevisionPanel from "./TimesheetRevisionPanel";
+import { evaluateShiftPublishReadiness, isInternalAssignmentType, type ShiftAssignmentType } from "@/lib/operational-readiness";
 import ShiftDetailsDrawer, { type InteractiveShiftRow } from "./ShiftDetailsDrawer";
 import { isDuplicateModifierActive } from "@/lib/omega-scheduling";
 import {
@@ -183,11 +184,17 @@ export default function ScheduleManpowerPanel({
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>(() =>
     employees.length > 0 ? [employees[0].user_id] : [],
   );
-  const [assignmentType, setAssignmentType] = useState<"project" | "service_call" | "shop" | "tentative">("project");
+  const [assignmentType, setAssignmentType] = useState<ShiftAssignmentType>("project");
   const [confirmationStatus, setConfirmationStatus] = useState<"confirmed" | "tentative">("confirmed");
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [serviceId, setServiceId] = useState(serviceCalls[0]?.id ?? "");
   const [shiftLocationId, setShiftLocationId] = useState("");
+  const [shiftAddress, setShiftAddress] = useState("");
+  const [shiftPocName, setShiftPocName] = useState("");
+  const [shiftPocPhone, setShiftPocPhone] = useState("");
+  const [shiftPocEmail, setShiftPocEmail] = useState("");
+  const [shiftScope, setShiftScope] = useState("");
+  const [shiftAccess, setShiftAccess] = useState("");
   const [startDate, setStartDate] = useState(weekStart);
   const [endDate, setEndDate] = useState(weekStart);
   const [startTime, setStartTime] = useState("07:00");
@@ -199,7 +206,53 @@ export default function ScheduleManpowerPanel({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  const hasUnsavedAssignDraft = Boolean(label.trim() || crewLabel.trim() || notes.trim() || createTasksRaw.trim());
+  const parsedDrawerTasks = useMemo(() => parseMultilineTaskPaste(createTasksRaw), [createTasksRaw]);
+  const selectedDrawerLoc = locations.find((l) => l.id === shiftLocationId) ?? null;
+
+  const drawerReadiness = useMemo(
+    () =>
+      evaluateShiftPublishReadiness({
+        assignmentType,
+        confirmationStatus,
+        projectId: assignmentType === "project" ? projectId || null : null,
+        serviceRequestId: assignmentType === "service_call" ? serviceId || null : null,
+        siteAddress:
+          shiftAddress.trim() ||
+          (selectedDrawerLoc
+            ? [selectedDrawerLoc.address, selectedDrawerLoc.city, selectedDrawerLoc.state, selectedDrawerLoc.postal_code]
+                .filter(Boolean)
+                .join(", ")
+            : ""),
+        pocName: shiftPocName.trim() || selectedDrawerLoc?.site_contact_name || "",
+        pocPhone: shiftPocPhone.trim() || selectedDrawerLoc?.site_contact_phone || "",
+        pocEmail: shiftPocEmail.trim() || selectedDrawerLoc?.site_contact_email || "",
+        scopeSummary: shiftScope.trim(),
+        notes: notes.trim(),
+        tasks: parsedDrawerTasks,
+        startTime,
+        endTime,
+        assignedUserCount: selectedUserIds.length,
+      }),
+    [
+      assignmentType,
+      confirmationStatus,
+      projectId,
+      serviceId,
+      shiftAddress,
+      selectedDrawerLoc,
+      shiftPocName,
+      shiftPocPhone,
+      shiftPocEmail,
+      shiftScope,
+      notes,
+      parsedDrawerTasks,
+      startTime,
+      endTime,
+      selectedUserIds.length,
+    ],
+  );
+
+  const hasUnsavedAssignDraft = Boolean(label.trim() || crewLabel.trim() || notes.trim() || createTasksRaw.trim() || shiftAddress.trim() || shiftPocName.trim());
 
   const requestCloseAssignDrawer = useCallback(() => {
     if (hasUnsavedAssignDraft && typeof window !== "undefined") {
@@ -419,6 +472,10 @@ export default function ScheduleManpowerPanel({
       setError("Select at least one team member to schedule.");
       return;
     }
+    if (!drawerReadiness.ready) {
+      setError(`Complete the required job information before publishing (${drawerReadiness.missing.join(", ")}).`);
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
@@ -441,6 +498,12 @@ export default function ScheduleManpowerPanel({
         target_crew_label: crewLabel.trim(),
         target_notes: notes.trim(),
         target_tasks: parsedTasks.length > 0 ? parsedTasks : null,
+        target_site_address: shiftAddress.trim(),
+        target_poc_name: shiftPocName.trim(),
+        target_poc_phone: shiftPocPhone.trim(),
+        target_poc_email: shiftPocEmail.trim(),
+        target_scope_summary: shiftScope.trim(),
+        target_access_instructions: shiftAccess.trim(),
       });
       if (rpcErr) {
         setError(rpcErr.message);
@@ -449,7 +512,9 @@ export default function ScheduleManpowerPanel({
       const res = (data ?? {}) as { created_count?: number; conflicts?: Array<{ date: string; reason: string }> };
       const conflictCount = Array.isArray(res.conflicts) ? res.conflicts.length : 0;
       setNotice(
-        `Published ${res.created_count ?? 0} shift(s) and notified assigned crew.${
+        `${confirmationStatus === "confirmed" ? "Published" : "Saved tentative draft for"} ${res.created_count ?? 0} shift(s)${
+          confirmationStatus === "confirmed" ? " and notified assigned crew." : " (unpublished — no technician notification sent)."
+        }${
           parsedTasks.length > 0 ? ` Attached ${parsedTasks.length} shared shift task(s).` : ""
         }${
           conflictCount > 0 ? ` ${conflictCount} day(s) skipped due to approved time off.` : ""
@@ -459,6 +524,12 @@ export default function ScheduleManpowerPanel({
       setLabel("");
       setCrewLabel("");
       setNotes("");
+      setShiftAddress("");
+      setShiftPocName("");
+      setShiftPocPhone("");
+      setShiftPocEmail("");
+      setShiftScope("");
+      setShiftAccess("");
       setCreateTasksRaw("");
       await refreshSchedule();
     } finally {
@@ -1052,11 +1123,15 @@ export default function ScheduleManpowerPanel({
               <div className="onboarding-grid">
                 <label className="onboarding-field">
                   <span>ASSIGNMENT TYPE</span>
-                  <select value={assignmentType} onChange={(e) => setAssignmentType(e.target.value as typeof assignmentType)}>
-                    <option value="project">Project / Job</option>
-                    <option value="service_call">Service Call</option>
-                    <option value="shop">Shop / Office</option>
-                    <option value="tentative">Tentative Hold</option>
+                  <select value={assignmentType} onChange={(e) => setAssignmentType(e.target.value as ShiftAssignmentType)}>
+                    <option value="project">Project / Job (Customer-Facing)</option>
+                    <option value="service_call">Service Call (Customer-Facing)</option>
+                    <option value="shop">Internal — Shop</option>
+                    <option value="warehouse">Internal — Warehouse</option>
+                    <option value="training">Internal — Training</option>
+                    <option value="office">Internal — Office</option>
+                    <option value="pto">Internal — PTO / Leave</option>
+                    <option value="tentative">Tentative Hold (Unpublished)</option>
                   </select>
                 </label>
                 <label className="onboarding-field">
@@ -1107,18 +1182,60 @@ export default function ScheduleManpowerPanel({
                 </div>
               </div>
 
-              {locations.length > 0 && (
-                <label className="onboarding-field">
-                  <span>PHYSICAL SITE / LOCATION (OPTIONAL)</span>
-                  <select value={shiftLocationId} onChange={(e) => setShiftLocationId(e.target.value)}>
-                    <option value="">Default job site…</option>
-                    {locations.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.location_code ? `${l.location_code} — ` : ""}{l.label} ({l.city || l.address})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              {!isInternalAssignmentType(assignmentType) && (
+                <>
+                  {locations.length > 0 && (
+                    <label className="onboarding-field">
+                      <span>SAVED PHYSICAL SITE / LOCATION</span>
+                      <select
+                        value={shiftLocationId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setShiftLocationId(nextId);
+                          const loc = locations.find((l) => l.id === nextId);
+                          if (loc) {
+                            setShiftAddress([loc.address, loc.city, loc.state, loc.postal_code].filter(Boolean).join(", "));
+                            if (loc.site_contact_name) setShiftPocName(loc.site_contact_name);
+                            if (loc.site_contact_phone) setShiftPocPhone(loc.site_contact_phone);
+                            if (loc.site_contact_email) setShiftPocEmail(loc.site_contact_email);
+                            if (loc.site_notes) setShiftAccess(loc.site_notes);
+                          }
+                        }}
+                      >
+                        <option value="">Select saved site or enter address below…</option>
+                        {locations.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.location_code ? `${l.location_code} — ` : ""}{l.label} ({l.city || l.address})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  <label className="onboarding-field">
+                    <span>PHYSICAL SERVICE ADDRESS *</span>
+                    <input value={shiftAddress} onChange={(e) => setShiftAddress(e.target.value)} placeholder="712 Thompson St, Homer, GA 30547" />
+                  </label>
+
+                  <div className="onboarding-grid">
+                    <label className="onboarding-field">
+                      <span>ONSITE POINT OF CONTACT *</span>
+                      <input value={shiftPocName} onChange={(e) => setShiftPocName(e.target.value)} placeholder="Site supervisor name" />
+                    </label>
+                    <label className="onboarding-field">
+                      <span>POC PHONE (PREFERRED) *</span>
+                      <input type="tel" value={shiftPocPhone} onChange={(e) => setShiftPocPhone(e.target.value)} placeholder="706-555-0142" />
+                    </label>
+                    <label className="onboarding-field">
+                      <span>POC EMAIL (PHONE OR EMAIL)</span>
+                      <input type="email" value={shiftPocEmail} onChange={(e) => setShiftPocEmail(e.target.value)} placeholder="poc@site.com" />
+                    </label>
+                    <label className="onboarding-field">
+                      <span>ACCESS INSTRUCTIONS</span>
+                      <input value={shiftAccess} onChange={(e) => setShiftAccess(e.target.value)} placeholder="Check in at front office" />
+                    </label>
+                  </div>
+                </>
               )}
 
               <label className="onboarding-field">
@@ -1127,27 +1244,49 @@ export default function ScheduleManpowerPanel({
               </label>
 
               <label className="onboarding-field">
-                <span>SITE ADDRESS / CREW NOTE</span>
+                <span>SCOPE OF WORK / WORK INSTRUCTIONS {!isInternalAssignmentType(assignmentType) ? "(REQUIRED UNLESS TASKS BELOW)" : ""}</span>
+                <textarea rows={2} value={shiftScope} onChange={(e) => setShiftScope(e.target.value)} placeholder="Describe the exact work expected from the crew on site…" />
+              </label>
+
+              <label className="onboarding-field">
+                <span>CREW NOTE (OPTIONAL)</span>
                 <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Meet site supervisor at 7:00 AM, check in at front desk…" />
               </label>
 
               <label className="onboarding-field">
-                <span>SHIFT TASKS CHECKLIST (OPTIONAL — ONE TASK PER LINE; PASTE FROM NOTES)</span>
+                <span>SHIFT TASKS CHECKLIST (ONE TASK PER LINE; PASTE FROM NOTES)</span>
                 <textarea
                   rows={4}
                   value={createTasksRaw}
                   onChange={(e) => setCreateTasksRaw(e.target.value)}
                   placeholder={"Pull cable C17 to DMARC Location\nTest & Label all cables\nGenerate Asbuilt, return to office\nMount 98\" TV in main conference room"}
                 />
-                {parseMultilineTaskPaste(createTasksRaw).length > 0 && (
+                {parsedDrawerTasks.length > 0 && (
                   <small style={{ color: "var(--muted)", fontSize: 11.5 }}>
-                    {parseMultilineTaskPaste(createTasksRaw).length} shared crew task(s) will be attached to each scheduled day.
+                    {parsedDrawerTasks.length} shared crew task(s) will be attached to each scheduled day.
                   </small>
                 )}
               </label>
 
+              <div className={`readiness-gate-box${drawerReadiness.ready ? " is-ready" : " is-blocked"}`} role="status">
+                <strong>
+                  {drawerReadiness.ready
+                    ? confirmationStatus === "confirmed"
+                      ? "Ready to publish:"
+                      : "Tentative draft (unpublished):"
+                    : "Complete the required job information before publishing."}
+                </strong>
+                <ul>
+                  {drawerReadiness.checks.map((chk) => (
+                    <li key={chk.key} className={chk.ok ? "is-ok" : "is-missing"}>
+                      {chk.ok ? "✓" : "○"} {chk.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
               <div className="pipeline-row-actions">
-                <button type="submit" className="inline-primary" disabled={busy}>
+                <button type="submit" className="inline-primary" disabled={busy || !drawerReadiness.ready}>
                   {busy ? "Publishing…" : confirmationStatus === "confirmed" ? "Publish & Notify Crew" : "Save Tentative Draft"}
                 </button>
                 <button type="button" className="secondary-inline-btn" onClick={requestCloseAssignDrawer}>Cancel</button>

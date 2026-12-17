@@ -5019,3 +5019,104 @@ html[data-theme="light"] .portal-btn--primary:hover {
     min-height: 44px;
   }
 }
+
+/* ============================================================================
+ * REQ-CL-13 — Operational Readiness Gate & Technician Dispatch Card
+ * ============================================================================ */
+
+.readiness-gate-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.readiness-gate-box.is-ready {
+  border-color: var(--light-green-line, rgba(94, 216, 79, 0.35));
+  background: var(--light-green-wash, rgba(20, 42, 23, 0.45));
+}
+
+.readiness-gate-box.is-blocked {
+  border-color: rgba(227, 167, 73, 0.45);
+  background: rgba(227, 167, 73, 0.08);
+}
+
+.readiness-gate-box strong {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.readiness-gate-box ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+}
+
+.readiness-gate-box li.is-ok {
+  color: var(--green);
+}
+
+.readiness-gate-box li.is-missing {
+  color: var(--amber);
+}
+
+.tech-dispatch-card {
+  display: grid;
+  gap: 14px;
+}
+
+.tech-dispatch-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tech-dispatch-title {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.tech-dispatch-time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.tech-dispatch-details {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.tech-dispatch-row {
+  display: grid;
+  gap: 2px;
+}
+
+.tech-dispatch-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+}
+
+.tech-dispatch-row strong,
+.tech-dispatch-row p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
