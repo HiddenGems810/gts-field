@@ -2024,3 +2024,103 @@ $$;
 
 revoke all on function public.gts_os_technician_dispatch_feed(uuid) from public, anon;
 grant execute on function public.gts_os_technician_dispatch_feed(uuid) to authenticated;
+
+-- 13. CLIENT PORTAL SERVICE REQUEST INTAKE COMPATIBILITY
+-- Fixes legacy omission of NOT NULL subject and invalid 'standard' severity in gts_os_client_submit_service_request,
+-- while populating coherent POC and location address when available so portal requests integrate with operational readiness.
+create or replace function public.gts_os_client_submit_service_request(
+  target_title text,
+  target_description text,
+  target_site_address text default '',
+  target_location_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_portal public.gts_os_client_portal_users%rowtype;
+  v_loc public.gts_os_customer_locations%rowtype;
+  v_cust public.gts_os_customers%rowtype;
+  v_eff_address text := trim(coalesce(target_site_address, ''));
+  v_poc jsonb;
+  v_ticket text;
+  v_id uuid;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+
+  select * into v_portal
+  from public.gts_os_client_portal_users
+  where user_id = v_uid and active = true
+  order by created_at desc
+  limit 1;
+
+  if not found then
+    raise exception 'No active client portal access' using errcode = '42501';
+  end if;
+
+  if length(trim(coalesce(target_title, ''))) < 3 then
+    raise exception 'Service request title is required' using errcode = '23514';
+  end if;
+
+  select * into v_cust
+  from public.gts_os_customers
+  where id = v_portal.customer_id
+    and organization_id = v_portal.organization_id;
+
+  if target_location_id is not null then
+    select * into v_loc
+    from public.gts_os_customer_locations
+    where id = target_location_id
+      and customer_id = v_portal.customer_id
+      and organization_id = v_portal.organization_id
+      and active = true;
+    if not found then
+      raise exception 'Location does not belong to your customer account' using errcode = '42501';
+    end if;
+    if coalesce(array_length(v_portal.location_ids, 1), 0) > 0 and not (target_location_id = any(v_portal.location_ids)) then
+      raise exception 'Not authorized for this service location' using errcode = '42501';
+    end if;
+    if length(v_eff_address) = 0 then
+      v_eff_address := trim(concat_ws(', ', nullif(trim(v_loc.address), ''), nullif(trim(v_loc.city), ''), nullif(trim(v_loc.state), ''), nullif(trim(v_loc.postal_code), '')));
+    end if;
+  end if;
+
+  v_poc := gts_field_private.resolve_coherent_contact(jsonb_build_array(
+    jsonb_build_object(
+      'name', coalesce(v_loc.site_contact_name, ''),
+      'phone', coalesce(v_loc.site_contact_phone, ''),
+      'email', coalesce(v_loc.site_contact_email, ''),
+      'source', 'location'
+    ),
+    jsonb_build_object(
+      'name', coalesce(v_cust.contact_name, ''),
+      'phone', coalesce(v_cust.contact_phone, ''),
+      'email', coalesce(v_cust.contact_email, ''),
+      'source', 'customer'
+    )
+  ));
+
+  v_ticket := 'SVC-' || to_char(clock_timestamp(), 'YYYY') || '-' || upper(substring(replace(gen_random_uuid()::text, '-', ''), 1, 6));
+
+  insert into public.gts_os_service_requests (
+    organization_id, customer_id, location_id, ticket_number,
+    subject, title, description, severity, site_address, status,
+    poc_name, poc_phone, poc_email
+  ) values (
+    v_portal.organization_id, v_portal.customer_id, target_location_id, v_ticket,
+    trim(target_title), trim(target_title), trim(coalesce(target_description, '')), 'routine', v_eff_address, 'open',
+    coalesce(v_poc->>'name', ''), coalesce(v_poc->>'phone', ''), coalesce(v_poc->>'email', '')
+  )
+  returning id into v_id;
+
+  return jsonb_build_object('service_request_id', v_id, 'ticket_number', v_ticket);
+end;
+$$;
+
+revoke all on function public.gts_os_client_submit_service_request(text, text, text, uuid) from public, anon;
+grant execute on function public.gts_os_client_submit_service_request(text, text, text, uuid) to authenticated;
