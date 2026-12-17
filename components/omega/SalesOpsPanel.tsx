@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { PROJECT_JOB_FOLDERS } from "@/lib/omega-scheduling";
+import TeamAccessPanel from "./TeamAccessPanel";
 import {
   CUSTOMER_CLASSIFICATIONS,
   normalizeBusinessClassification,
@@ -1134,49 +1135,7 @@ export default function SalesOpsPanel({
       )}
 
       {subTab === "team" && isAdmin && (
-        <section className="pipeline-section">
-          <div className="step-panel-heading">
-            <span className="team-kicker">EMPLOYEE ROLES &amp; ACCESS CONTROL (6-ROLE RBAC)</span>
-            <span className="step-count">{teamList.length} ACTIVE</span>
-          </div>
-          <div className="manager-order-list">
-            {teamList.map((member) => (
-              <div className="pipeline-row" key={member.user_id}>
-                <div>
-                  <strong>{member.display_name}</strong>
-                  <small>Current role: {member.role.replaceAll("_", " ")}</small>
-                </div>
-                <div className="pipeline-row-actions">
-                  <select
-                    aria-label={`Role for ${member.display_name}`}
-                    value={member.role}
-                    disabled={busy}
-                    onChange={(e) => void handleUpdateMemberRole(member, e.target.value, true)}
-                  >
-                    <option value="admin">Admin / Executive</option>
-                    <option value="account_manager">Account Manager</option>
-                    <option value="project_manager">Project Manager</option>
-                    <option value="service_manager">Service Manager</option>
-                    <option value="billing_manager">Billing / Accounting</option>
-                    <option value="technician">Field Technician</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="secondary-inline-btn"
-                    disabled={busy}
-                    onClick={() => {
-                      if (window.confirm(`Deactivate ${member.display_name}'s access?`)) {
-                        void handleUpdateMemberRole(member, member.role, false);
-                      }
-                    }}
-                  >
-                    Deactivate
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+        <TeamAccessPanel organizationId={organizationId} />
       )}
 
       {subTab === "comms" && (

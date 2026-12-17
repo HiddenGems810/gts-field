@@ -125,6 +125,7 @@ if (existsSync(psqlExe)) {
     runGate("SQL Customer Lifecycle & Shift Tasks Suite (C01-C10, T01-T16)", psqlExe, [...pgArgs, "-f", "supabase/tests/customer_lifecycle_shift_tasks.sql"]);
     runGate("SQL Consolidation, Classifications & Proposal Locations (CL09A, CL11, CL12)", psqlExe, [...pgArgs, "-f", "supabase/tests/cl09a_cl11_cl12.sql"]);
     runGate("SQL Live Job Costing & Post-Creation Contract Docs (CL06A, CL02A)", psqlExe, [...pgArgs, "-f", "supabase/tests/cl02a_cl06a_costing_docs.sql"]);
+    runGate("SQL Employee Onboarding & Account Reactivation (ONB-01..ONB-14)", psqlExe, [...pgArgs, "-f", "supabase/tests/employee_onboarding_reactivation.sql"]);
     runGate("PG17 Parallel Financial Concurrency Stress Test", "node", ["supabase/tests/concurrency-stress.mjs"], {
       env: { ...process.env, GTS_PSQL_BIN: psqlExe, GTS_PG_PORT: "55433", GTS_PG_DB: "gts_sovereign" },
     });
