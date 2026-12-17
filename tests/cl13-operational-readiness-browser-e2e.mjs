@@ -431,6 +431,46 @@ async function run() {
     assert.ok(directFeedItem, "Direct-inserted shift must appear in Tech A dispatch feed");
     assert.equal(directFeedItem.task_count, 2, "Dispatch feed must report task_count = 2 for direct-inserted tasks-only shift");
 
+    // Mig #26 Preflight: Draft-to-confirmed UPDATE materializes tasks once; repeated UPDATEs never duplicate
+    const draftShiftRes = await adminApi
+      .from("gts_os_shifts")
+      .insert({
+        organization_id: orgId,
+        employee_id: techAEmp.id,
+        service_request_id: tasksOnlyTicket.data.service_request_id,
+        work_order_code: "DIRECT-DRAFT-CONFIRM",
+        shift_date: new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10),
+        start_time: "08:00",
+        end_time: "12:00",
+        assignment_type: "service_call",
+        confirmation_status: "tentative",
+        status: "scheduled",
+      })
+      .select("id, assignment_group_id")
+      .single();
+    assert.ifError(draftShiftRes.error);
+
+    const confirmRes = await adminApi
+      .from("gts_os_shifts")
+      .update({ confirmation_status: "confirmed" })
+      .eq("id", draftShiftRes.data.id);
+    assert.ifError(confirmRes.error);
+
+    const repeatUpdateRes = await adminApi
+      .from("gts_os_shifts")
+      .update({ start_time: "09:00", end_time: "13:00" })
+      .eq("id", draftShiftRes.data.id);
+    assert.ifError(repeatUpdateRes.error);
+
+    const draftConfirmedTasks = await techAApi
+      .from("gts_os_shift_tasks")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("assignment_group_id", draftShiftRes.data.assignment_group_id)
+      .eq("is_archived", false);
+    assert.ifError(draftConfirmedTasks.error);
+    assert.equal(draftConfirmedTasks.data.length, 2, "Draft-to-confirmed + repeated updates must materialize exactly 2 tasks with zero duplicates");
+
     // Client portal service intake compatibility
     const portalIntake = await portalApi.rpc("gts_os_client_submit_service_request", {
       target_title: "Portal Intake Camera Glare",

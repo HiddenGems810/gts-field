@@ -478,7 +478,58 @@ begin
     raise exception 'Mig #26 FAILED: Tech A dispatch feed did not report task_count=2 for direct-inserted shift: %', v_feed;
   end if;
 
-  -- Mig #26 Regression 2: Direct Data API INSERT against a ticket with ONLY placeholder tasks ("TBD") MUST FAIL
+  -- Mig #26 Regression 2: Draft-to-confirmed UPDATE materializes tasks once, and repeated UPDATEs never duplicate them
+  perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
+  insert into public.gts_os_shifts (
+    organization_id, employee_id, service_request_id, work_order_code,
+    shift_date, start_time, end_time, assignment_type, confirmation_status, status
+  ) values (
+    v_org_a,
+    (select id from public.gts_os_employees where organization_id = v_org_a and user_id = v_tech_a limit 1),
+    (v_svc_res->>'service_request_id')::uuid,
+    'DIRECT-DRAFT-TO-CONFIRMED',
+    current_date + 15, '08:00', '12:00', 'service_call', 'tentative', 'scheduled'
+  ) returning id, assignment_group_id into v_tentative_id, v_shift_group_id;
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
+
+  select count(*) into v_seeded_tasks
+  from public.gts_os_shift_tasks
+  where organization_id = v_org_a and assignment_group_id = v_shift_group_id and not is_archived;
+  if v_seeded_tasks <> 0 then
+    raise exception 'Mig #26 FAILED: Tentative draft shift should not materialize tasks before confirmation, got %', v_seeded_tasks;
+  end if;
+
+  update public.gts_os_shifts
+  set confirmation_status = 'confirmed'
+  where id = v_tentative_id and organization_id = v_org_a;
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
+
+  select count(*) into v_seeded_tasks
+  from public.gts_os_shift_tasks
+  where organization_id = v_org_a and assignment_group_id = v_shift_group_id and not is_archived;
+  if v_seeded_tasks <> 2 then
+    raise exception 'Mig #26 FAILED: Draft-to-confirmed UPDATE materialized % tasks (expected 2)!', v_seeded_tasks;
+  end if;
+
+  -- Repeated updates on the confirmed shift MUST NOT duplicate tasks
+  update public.gts_os_shifts
+  set start_time = '09:00', end_time = '13:00'
+  where id = v_tentative_id and organization_id = v_org_a;
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
+
+  update public.gts_os_shifts
+  set confirmation_status = 'confirmed', notes = ''
+  where id = v_tentative_id and organization_id = v_org_a;
+  set constraints public.trg_guard_shift_readiness_deferred immediate;
+
+  select count(*) into v_seeded_tasks
+  from public.gts_os_shift_tasks
+  where organization_id = v_org_a and assignment_group_id = v_shift_group_id and not is_archived;
+  if v_seeded_tasks <> 2 then
+    raise exception 'Mig #26 FAILED: Repeated UPDATEs duplicated tasks (got %, expected 2)!', v_seeded_tasks;
+  end if;
+
+  -- Mig #26 Regression 3: Direct Data API INSERT against placeholder-only tasks ("TBD") MUST FAIL
   perform set_config('request.jwt.claim.sub', v_admin_a::text, true);
   update public.gts_os_service_requests
   set description = '', tasks = '["TBD", "---"]'::jsonb
@@ -494,7 +545,7 @@ begin
       (select id from public.gts_os_employees where organization_id = v_org_a and user_id = v_tech_a limit 1),
       (v_svc_res->>'service_request_id')::uuid,
       'DIRECT-API-PLACEHOLDER-TASKS',
-      current_date + 15, '08:00', '12:00', 'service_call', 'confirmed', 'scheduled'
+      current_date + 16, '08:00', '12:00', 'service_call', 'confirmed', 'scheduled'
     );
     set constraints public.trg_guard_shift_readiness_deferred immediate;
   exception when check_violation then v_failed := true; end;
@@ -502,7 +553,30 @@ begin
     raise exception 'Mig #26 FAILED: Direct shift insert against placeholder-only service ticket tasks was allowed!';
   end if;
 
-  raise notice 'PASS: REQ-CL-13 Operational Readiness SQL Acceptance Suite (All P0/P1 + Mig #26 Direct Data API Checks Verified)';
+  -- Mig #26 Regression 4: Malformed JSON task values (objects, numbers, booleans, nested arrays, null) MUST FAIL
+  update public.gts_os_service_requests
+  set description = '', tasks = '[{"task": "fake"}, 12345, true, ["nested"], null]'::jsonb
+  where id = (v_svc_res->>'service_request_id')::uuid;
+
+  v_failed := false;
+  begin
+    insert into public.gts_os_shifts (
+      organization_id, employee_id, service_request_id, work_order_code,
+      shift_date, start_time, end_time, assignment_type, confirmation_status, status
+    ) values (
+      v_org_a,
+      (select id from public.gts_os_employees where organization_id = v_org_a and user_id = v_tech_a limit 1),
+      (v_svc_res->>'service_request_id')::uuid,
+      'DIRECT-API-MALFORMED-JSON-TASKS',
+      current_date + 17, '08:00', '12:00', 'service_call', 'confirmed', 'scheduled'
+    );
+    set constraints public.trg_guard_shift_readiness_deferred immediate;
+  exception when check_violation then v_failed := true; end;
+  if not v_failed then
+    raise exception 'Mig #26 FAILED: Malformed JSON values (objects/numbers/booleans/arrays) qualified as actionable tasks!';
+  end if;
+
+  raise notice 'PASS: REQ-CL-13 Operational Readiness SQL Acceptance Suite (All P0/P1 + Mig #26 Preflight Checks Verified)';
 end $$;
 
 rollback;

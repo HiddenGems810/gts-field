@@ -251,17 +251,19 @@ begin
   end if;
 
   -- If this published shift links a service ticket and has no persisted shift tasks yet
-  -- (e.g., direct Data API insert/update bypassing gts_os_schedule_assignment_v2),
-  -- materialize all meaningful ticket tasks into gts_os_shift_tasks so technicians see them.
+  -- (e.g., direct Data API insert or draft-to-confirmed update bypassing gts_os_schedule_assignment_v2),
+  -- materialize ONLY genuine JSON string elements (rejecting objects, numbers, booleans, arrays, null)
+  -- that pass is_meaningful_text into gts_os_shift_tasks so technicians see them.
   if not v_has_tasks and v_row.service_request_id is not null and v_row.assignment_group_id is not null then
     for v_elem in
-      select elem::text
+      select elem #>> '{}'
       from public.gts_os_service_requests sr,
-           lateral jsonb_array_elements_text(
+           lateral jsonb_array_elements(
              case when jsonb_typeof(sr.tasks) = 'array' then sr.tasks else '[]'::jsonb end
            ) as elem
       where sr.id = v_row.service_request_id
         and sr.organization_id = v_row.organization_id
+        and jsonb_typeof(elem) = 'string'
     loop
       if gts_field_private.is_meaningful_text(v_elem, 2) then
         insert into public.gts_os_shift_tasks (
