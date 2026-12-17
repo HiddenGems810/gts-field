@@ -5120,3 +5120,77 @@ html[data-theme="light"] .portal-btn--primary:hover {
   line-height: 1.45;
   color: var(--ink);
 }
+
+/* Address Autocomplete — opaque elevated dropdown & non-overlapping inline hint */
+.gts-addr-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.gts-addr-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.gts-addr-status {
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  background: var(--panel);
+}
+
+.gts-addr-status-note {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gts-addr-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.gts-addr-option:last-child {
+  border-bottom: none;
+}
+
+.gts-addr-option:hover,
+.gts-addr-option.is-active {
+  background: var(--green-soft, rgba(71, 134, 65, 0.14));
+}
+
+.gts-addr-option strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.gts-addr-option small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.gts-addr-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
