@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { CUSTOMER_CLASSIFICATIONS, normalizeBusinessClassification } from "@/lib/customer-classifications";
 import { formatUsdCents as money } from "@/lib/format";
+import { evaluateCustomerReadiness } from "@/lib/operational-readiness";
 import type { CustomerLocationRow } from "./CustomerProfilePanel";
 
 export type CustomerLifecycleRecord = {
@@ -119,6 +120,7 @@ export default function CustomerLifecycleModal({
     normalizeBusinessClassification(customer.business_classification),
   );
   const [newMasterContact, setNewMasterContact] = useState(customer.contact_name || "");
+  const [newMasterPhone, setNewMasterPhone] = useState("");
   const [newMasterEmail, setNewMasterEmail] = useState(customer.contact_email || "");
   const [newMasterBillingAddress, setNewMasterBillingAddress] = useState(customer.billing_address || "");
   const [creatingMaster, setCreatingMaster] = useState(false);
@@ -274,8 +276,14 @@ export default function CustomerLifecycleModal({
   }
 
   async function handleCreateInlineMaster() {
-    if (newMasterName.trim().length < 2) {
-      setError("Master account name must be at least 2 characters.");
+    const check = evaluateCustomerReadiness({
+      name: newMasterName,
+      contactName: newMasterContact,
+      contactPhone: newMasterPhone,
+      contactEmail: newMasterEmail,
+    });
+    if (!check.ready) {
+      setError(`Complete required master account details: ${check.missing.join(", ")}.`);
       return;
     }
     setCreatingMaster(true);
@@ -288,9 +296,10 @@ export default function CustomerLifecycleModal({
           name: newMasterName.trim(),
           account_tier: "regional",
           business_classification: newMasterClassification,
-          contact_name: newMasterContact.trim() || "Primary Contact",
-          contact_email: newMasterEmail.trim() || "billing@customer.local",
-          billing_address: newMasterBillingAddress.trim() || "Address pending",
+          contact_name: newMasterContact.trim(),
+          contact_phone: newMasterPhone.trim(),
+          contact_email: newMasterEmail.trim(),
+          billing_address: newMasterBillingAddress.trim(),
           payment_terms: customer.payment_terms || "Net 30",
         })
         .select("id,name,contact_name,contact_email,billing_address,payment_terms,tax_exempt,account_tier,business_classification,master_agreement_ref,status,version")
@@ -302,6 +311,7 @@ export default function CustomerLifecycleModal({
       setLocationResolution({});
       setShowCreateMaster(false);
       setNewMasterName("");
+      setNewMasterPhone("");
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : "Could not create master account.");
     } finally {
@@ -661,11 +671,15 @@ export default function CustomerLifecycleModal({
                     </div>
                     <div className="onboarding-grid">
                       <label className="onboarding-field">
-                        <span>PRIMARY CONTACT</span>
+                        <span>PRIMARY CONTACT *</span>
                         <input value={newMasterContact} onChange={(e) => setNewMasterContact(e.target.value)} placeholder="District / Corporate Contact" />
                       </label>
                       <label className="onboarding-field">
-                        <span>CONTACT EMAIL</span>
+                        <span>CONTACT PHONE (PHONE OR EMAIL) *</span>
+                        <input type="tel" value={newMasterPhone} onChange={(e) => setNewMasterPhone(e.target.value)} placeholder="706-555-0142" />
+                      </label>
+                      <label className="onboarding-field">
+                        <span>CONTACT EMAIL (PHONE OR EMAIL) *</span>
                         <input type="email" value={newMasterEmail} onChange={(e) => setNewMasterEmail(e.target.value)} placeholder="ap@organization.gov" />
                       </label>
                     </div>

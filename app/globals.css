@@ -5019,3 +5019,178 @@ html[data-theme="light"] .portal-btn--primary:hover {
     min-height: 44px;
   }
 }
+
+/* ============================================================================
+ * REQ-CL-13 — Operational Readiness Gate & Technician Dispatch Card
+ * ============================================================================ */
+
+.readiness-gate-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.readiness-gate-box.is-ready {
+  border-color: var(--light-green-line, rgba(94, 216, 79, 0.35));
+  background: var(--light-green-wash, rgba(20, 42, 23, 0.45));
+}
+
+.readiness-gate-box.is-blocked {
+  border-color: rgba(227, 167, 73, 0.45);
+  background: rgba(227, 167, 73, 0.08);
+}
+
+.readiness-gate-box strong {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.readiness-gate-box ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+}
+
+.readiness-gate-box li.is-ok {
+  color: var(--green);
+}
+
+.readiness-gate-box li.is-missing {
+  color: var(--amber);
+}
+
+.tech-dispatch-card {
+  display: grid;
+  gap: 14px;
+}
+
+.tech-dispatch-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tech-dispatch-title {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.tech-dispatch-time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.tech-dispatch-details {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.tech-dispatch-row {
+  display: grid;
+  gap: 2px;
+}
+
+.tech-dispatch-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+}
+
+.tech-dispatch-row strong,
+.tech-dispatch-row p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+/* Address Autocomplete — opaque elevated dropdown & non-overlapping inline hint */
+.gts-addr-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.gts-addr-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.gts-addr-status {
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  background: var(--panel);
+}
+
+.gts-addr-status-note {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gts-addr-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.gts-addr-option:last-child {
+  border-bottom: none;
+}
+
+.gts-addr-option:hover,
+.gts-addr-option.is-active {
+  background: var(--green-soft, rgba(71, 134, 65, 0.14));
+}
+
+.gts-addr-option strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.gts-addr-option small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.gts-addr-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}

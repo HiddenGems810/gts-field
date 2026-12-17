@@ -120,8 +120,10 @@ export default function AddressAutocomplete({
     setOpen(false);
   };
 
+  const showDropdown = open && (visibleLoading || visibleResults.length > 0);
+
   return (
-    <div ref={wrapRef} style={{ position: "relative", width: "100%" }}>
+    <div ref={wrapRef} className="gts-addr-wrap">
       <input
         name={name}
         value={val}
@@ -130,7 +132,7 @@ export default function AddressAutocomplete({
         placeholder={placeholder}
         autoComplete="off"
         role="combobox"
-        aria-expanded={open && (visibleResults.length > 0 || visibleLoading || !!visibleWarning)}
+        aria-expanded={showDropdown}
         aria-controls={listId}
         aria-autocomplete="list"
         onFocus={() => setOpen(true)}
@@ -154,33 +156,13 @@ export default function AddressAutocomplete({
           }
         }}
       />
-      {open && (visibleLoading || visibleResults.length > 0 || visibleWarning) && (
-        <div
-          id={listId}
-          role="listbox"
-          style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            left: 0,
-            right: 0,
-            zIndex: 50,
-            background: "var(--surface)",
-            border: "1px solid var(--border-strong, var(--border))",
-            borderRadius: "8px",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.18)",
-            maxHeight: "260px",
-            overflowY: "auto",
-          }}
-        >
+      {showDropdown && (
+        <div id={listId} role="listbox" className="gts-addr-dropdown">
           {visibleLoading && (
-            <div style={{ padding: "10px 12px", fontSize: "0.82rem", color: "var(--muted)" }}>
-              Searching maps…
-            </div>
+            <div className="gts-addr-status">Searching maps…</div>
           )}
           {!visibleLoading && visibleWarning && (
-            <div style={{ padding: "8px 12px", fontSize: "0.8rem", color: "var(--muted)" }}>
-              {visibleWarning}
-            </div>
+            <div className="gts-addr-status gts-addr-status-note">{visibleWarning}</div>
           )}
           {visibleResults.map((item, idx) => (
             <button
@@ -189,28 +171,21 @@ export default function AddressAutocomplete({
               role="option"
               aria-selected={idx === activeIndex}
               onClick={() => choose(item)}
-              style={{
-                display: "block",
-                width: "100%",
-                textAlign: "left",
-                padding: "10px 12px",
-                border: "none",
-                borderBottom: "1px solid var(--border)",
-                background: idx === activeIndex ? "var(--accent-soft, rgba(16,185,129,0.12))" : "transparent",
-                color: "var(--ink)",
-                cursor: "pointer",
-              }}
+              className={`gts-addr-option${idx === activeIndex ? " is-active" : ""}`}
             >
-              <strong style={{ display: "block", fontSize: "0.88rem" }}>
+              <strong>
                 {item.source === "saved" ? "★ " : "📍 "}
                 {item.siteName}
               </strong>
-              <small style={{ display: "block", fontSize: "0.78rem", color: "var(--muted)", marginTop: "2px" }}>
-                {item.address}
-              </small>
+              <small>{item.address}</small>
             </button>
           ))}
         </div>
+      )}
+      {!showDropdown && !visibleLoading && visibleWarning && (
+        <p className="gts-addr-hint" role="status">
+          {visibleWarning}
+        </p>
       )}
     </div>
   );

@@ -69,6 +69,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -f supabase/tests/cl09a_recovery_rehearsal.sql
           psql -h 127.0.0.1 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -f supabase/tests/cl02a_cl06a_costing_docs.sql
           psql -h 127.0.0.1 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -f supabase/tests/employee_onboarding_reactivation.sql
+          psql -h 127.0.0.1 -U postgres -d gts_sovereign -v ON_ERROR_STOP=1 -f supabase/tests/cl13_operational_readiness.sql
           node supabase/tests/concurrency-stress.mjs
           node supabase/tests/cl09-cl10-concurrency.mjs
 
@@ -120,5 +121,6 @@ jobs:
           SRV_PID=$!
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:3097/login >/dev/null && break || sleep 1; done
           npm run test:e2e:cl09a
+          npm run test:e2e:cl13
           kill $SRV_PID || true
           supabase stop --no-backup || true

@@ -141,7 +141,7 @@ export default async function WorkspacePipelinePage({
     supabase.from("gts_os_shifts").select("id,employee_id,project_id,service_request_id,location_id,work_order_code,shift_date,start_time,end_time,status,assignment_type,confirmation_status,crew_label,notes,assignment_group_id").eq("organization_id", orgId).order("shift_date", { ascending: true }),
     supabase.from("gts_os_leave_requests").select("id,employee_id,start_date,end_date,reason,status").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_employee_availability").select("id,user_id,unavailable_date,all_day,reason").eq("organization_id", orgId),
-    supabase.from("gts_os_service_requests").select("id,customer_id,location_id,ticket_number,title,description,severity,site_address,assigned_to,scheduled_for,is_warranty,billable,return_visit_required,status,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
+    supabase.from("gts_os_service_requests").select("*").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_employees").select("id,user_id").eq("organization_id", orgId),
     supabase.from("gts_os_opportunities").select("id,customer_id,title,description,estimated_value_cents,anticipated_award_date,follow_up_date,status,prospect_business_classification,created_at").eq("organization_id", orgId).order("created_at", { ascending: false }),
     supabase.from("gts_os_project_milestones").select("id,project_id,sort_order,code,label,completed,completed_by_name,completed_at").eq("organization_id", orgId).order("sort_order", { ascending: true }),

@@ -70,7 +70,8 @@ async function main() {
       v_sched := public.gts_os_schedule_assignment_v2(
         v_org, array[v_t1, v_t2], current_date + 5, current_date + 5,
         '08:00', '16:00', 'project', 'confirmed', null, null, null,
-        'CONC-SHIFT', '', '', null, array['Pull cable C17 to DMARC Location']
+        'CONC-SHIFT', '', '', null, array['Pull cable C17 to DMARC Location'],
+        '100 Main St, Homer, GA 30547', 'Site Lead', '706-555-0199', 'lead@synth.local', '', ''
       );
     end $$;
     select id from public.gts_os_shift_tasks where organization_id = '99999999-0000-4000-8000-000000000001' limit 1;
